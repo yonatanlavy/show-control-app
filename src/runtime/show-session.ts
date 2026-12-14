@@ -149,6 +149,17 @@ export function validResumePoint(value: unknown, snapshot: RunSnapshot): ResumeP
   return Object.freeze({ cueId: raw.cueId, positionMs, durationMs });
 }
 
+/** Matches the native tail rule: a place in a song's last half second belongs to the next song. */
+export const RESUME_TAIL_MS = 500;
+/** A saved place used to arm again: a song's last moment moves to the next one, as after a call. */
+export function armablePlace(place: ResumePoint | null, snapshot: Pick<RunSnapshot, 'cues' | 'cueOrder'>): ResumePoint | null {
+  if (!place || place.positionMs === null || place.durationMs === null || place.durationMs - place.positionMs > RESUME_TAIL_MS) return place;
+  const cue = snapshot.cues[place.cueId];
+  if (cue?.type === 'audio' && cue.endBehavior === 'loop') return place;
+  const next = snapshot.cueOrder[snapshot.cueOrder.indexOf(place.cueId) + 1];
+  return next ? Object.freeze({ cueId: next, positionMs: null, durationMs: null }) : place;
+}
+
 const maxPreparedSnapshotCharacters = 8 * 1024 * 1024;
 function restoredSnapshot(json: string): { snapshot: RunSnapshot; purpose: SessionPurpose } {
   if (typeof json !== 'string' || !json.length || json.length > maxPreparedSnapshotCharacters) throw new Error('Native snapshot size is invalid');
@@ -326,7 +337,7 @@ export class ShowSession {
     }
 
     const snapshot = cloneAndFreeze(compiled.snapshot);
-    return this.prepareCompiled(snapshot, sessionPurpose, generation, validResumePoint(place, snapshot));
+    return this.prepareCompiled(snapshot, sessionPurpose, generation, armablePlace(validResumePoint(place, snapshot), snapshot));
   }
 
   /** True when the same immutable run can be made ready again in place. */
@@ -493,7 +504,8 @@ export class ShowSession {
     if (!cueId || !snapshot) return null;
     const cue = snapshot.cues[cueId];
     if (!cue) return null;
-    return this.enqueue(cue.type === 'group' ? { type: 'TRIGGER_GROUP', cueId } : { type: 'TRIGGER_CUE', cueId }, inputFingerprint);
+    // Replay always starts the song again, even when its place was kept after a call.
+    return this.enqueue(cue.type === 'group' ? { type: 'TRIGGER_GROUP', cueId, fromStart: true } : { type: 'TRIGGER_CUE', cueId, fromStart: true }, inputFingerprint);
   }
 
   triggerHit(cueId: Id, inputFingerprint?: string): number | null {

@@ -4,6 +4,10 @@
 
 **State:** `modules/show-audio/ios/ShowAudioModule.swift` was changed and `ResumePoint.swift` was added. Compile errors are possible.
 
+## Second pass (14 December)
+
+`trigger` gained a `fromStart` argument so that **Replay** in an older cue-stack show starts the song again instead of continuing from a kept place. A second careful reading found no compile errors. Two things to watch when it is built: the large run-state dictionary literal could hit Swift's "unable to type-check in reasonable time" limit, and continuing a song inside its fade-in restarts the fade from a straight-line fraction, so smooth and equal-power curves can jump slightly in level there (Android follows the original curve).
+
 ## What should happen on iPhone
 
 - A call stops the song and keeps its place. **Get ready**, then **GO**, continues from there.

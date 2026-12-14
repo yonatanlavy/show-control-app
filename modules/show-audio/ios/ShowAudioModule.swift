@@ -567,7 +567,7 @@ public final class ShowAudioModule: Module {
         catch { if !isRecoverableRefusal(error) { fault("SEMANTIC_REJECTED", error.localizedDescription) } }
         break
       }
-      accepted = trigger(cueId, allowGroup: true, suppressAutoFollow: type == "TRIGGER_HIT", mainTransport: type != "TRIGGER_HIT")
+      accepted = trigger(cueId, allowGroup: true, suppressAutoFollow: type == "TRIGGER_HIT", mainTransport: type != "TRIGGER_HIT", fromStart: command["fromStart"] as? Bool == true)
       if accepted && type != "TRIGGER_HIT" { synchronizeCuePointer(after: cueId); selectedIndex = cueOrder.firstIndex(of: cueId) ?? selectedIndex; mainCueId = cueId }
     case "PAUSE":
       guard safetyState == .normal else {
@@ -1080,14 +1080,15 @@ public final class ShowAudioModule: Module {
   // MARK: - Cue execution
 
   @discardableResult
-  private func trigger(_ cueId: String, allowGroup: Bool, suppressAutoFollow: Bool, mainTransport: Bool = true, mainSequence: Bool? = nil) -> Bool {
+  private func trigger(_ cueId: String, allowGroup: Bool, suppressAutoFollow: Bool, mainTransport: Bool = true, mainSequence: Bool? = nil, fromStart: Bool = false) -> Bool {
     let belongsToMainSequence = mainSequence ?? mainTransport
     guard let cue = cues[cueId], let type = cue["type"] as? String else {
       fault("CUE_MISSING", "The requested cue is unavailable.")
       return false
     }
 
-    let resumeAtMs = mainTransport ? resumePosition(cueId) : nil
+    // A deliberate replay starts from the beginning; only GO continues from a kept place.
+    let resumeAtMs = mainTransport && !fromStart ? resumePosition(cueId) : nil
     if mainTransport, resumeAtMs == nil { resumePoint = nil }
     switch type {
     case "audio":

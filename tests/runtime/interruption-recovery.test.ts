@@ -1,7 +1,7 @@
 import type { AudioEngine, EngineCommand, EngineEvent, NativeRunState, PrepareOptions, SessionPurpose } from '../../src/audio'
 import { sampleControllerProfiles, sampleShow, type RunSnapshot, type Show } from '../../src/domain'
 import { ShowSession } from '../../src/runtime'
-import { validResumePoint } from '../../src/runtime/show-session'
+import { armablePlace, validResumePoint } from '../../src/runtime/show-session'
 import { canGetReadyAgain, getReadyLabel, goContinuesAt } from '../../src/ui/resume-place'
 import { normalizeQuietMode } from '../../src/platform/quiet-mode'
 
@@ -62,6 +62,21 @@ describe('getting the same run ready after a call', () => {
     expect(engine.prepare).toHaveBeenLastCalledWith(expect.anything(), 'performance', { resumePoint: place })
     expect(goContinuesAt(session.getState(), order[0]!)).toBe('0:42'); expect(session.currentPlace()).toEqual(place)
     expect(engine.dispatch).not.toHaveBeenCalled()
+  })
+
+  it('arms the next song when the app was killed in the last half second of a song', async () => {
+    const engine = new Engine(); const session = new ShowSession({ engine }); const place = { cueId: order[0]!, positionMs: 77_700, durationMs: 78_000 }
+    await session.prepareShow(oms, 'set-main', sampleControllerProfiles, 'performance', place)
+    expect(engine.prepare).toHaveBeenLastCalledWith(expect.anything(), 'performance', { resumePoint: { cueId: order[1], positionMs: null, durationMs: null } })
+    expect(engine.dispatch).not.toHaveBeenCalled()
+  })
+
+  it('replays an older cue-stack song from its beginning even when its place was kept', async () => {
+    const { engine, session } = await running(legacy); call(engine, legacy)
+    await session.recoverShow()
+    engine.emit({ ...engine.nativeState, ...own(legacy, 3), phase: 'ready', currentCueId: order[0]!, currentCueIndex: 0, nextCueIndex: 0 })
+    session.replay()
+    expect(engine.dispatch).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'TRIGGER_CUE', cueId: order[0], fromStart: true }))
   })
 
   it('falls back to the last observed position when the native owner could not report one', async () => {
@@ -127,6 +142,16 @@ it('accepts only a possible place inside the prepared run', async () => {
   expect(validResumePoint({ cueId: 'missing', positionMs: 4 }, snapshot)).toBeNull()
   expect(validResumePoint({ cueId: order[0], positionMs: 90_000, durationMs: 78_000 }, snapshot)).toEqual({ cueId: order[0], positionMs: null, durationMs: 78_000 })
   expect(validResumePoint({ cueId: order[0], positionMs: Number.NaN, durationMs: -1 }, snapshot)).toEqual({ cueId: order[0], positionMs: null, durationMs: null })
+})
+
+it('moves only a non-looping song tail to the next song', async () => {
+  const { session } = await running(); const snapshot = session.getState().snapshot!; const last = order.at(-1)!
+  expect(armablePlace({ cueId: order[0]!, positionMs: 77_400, durationMs: 78_000 }, snapshot)).toEqual({ cueId: order[0], positionMs: 77_400, durationMs: 78_000 })
+  expect(armablePlace({ cueId: order[0]!, positionMs: 77_600, durationMs: 78_000 }, snapshot)).toEqual({ cueId: order[1], positionMs: null, durationMs: null })
+  expect(armablePlace({ cueId: last, positionMs: 999, durationMs: 1_000 }, snapshot)).toEqual({ cueId: last, positionMs: 999, durationMs: 1_000 })
+  const looping = { ...snapshot, cues: { ...snapshot.cues, [order[0]!]: { ...snapshot.cues[order[0]!]!, endBehavior: 'loop' } } } as RunSnapshot
+  expect(armablePlace({ cueId: order[0]!, positionMs: 77_900, durationMs: 78_000 }, looping)?.cueId).toBe(order[0])
+  expect(armablePlace(null, snapshot)).toBeNull()
 })
 
 it('never reports unknown or impossible Do Not Disturb states as working', () => {

@@ -4,7 +4,8 @@ export type EngineCommand =
   | { readonly id: number; readonly type: 'GO' | 'PLAY' | 'PREVIOUS' | 'SKIP' | 'REPLAY' }
   | { readonly id: number; readonly type: 'SELECT' | 'START_SELECTED'; readonly cueId: Id }
   | { readonly id: number; readonly type: 'SCHEDULE'; readonly command: { readonly type: string; readonly cueId?: Id }; readonly delayMs: number }
-  | { readonly id: number; readonly type: 'TRIGGER_CUE' | 'TRIGGER_GROUP' | 'TRIGGER_HIT'; readonly cueId: Id }
+  // fromStart: a deliberate replay of the main cue ignores a place kept after an interruption.
+  | { readonly id: number; readonly type: 'TRIGGER_CUE' | 'TRIGGER_GROUP' | 'TRIGGER_HIT'; readonly cueId: Id; readonly fromStart?: true }
   | { readonly id: number; readonly type: 'PAUSE' | 'RESUME' | 'PANIC_FADE' | 'STOP_ALL' }
   | { readonly id: number; readonly type: 'FADE'; readonly selector: CueSelector; readonly durationMs: number; readonly stopAtEnd: boolean }
   | { readonly id: number; readonly type: 'STOP'; readonly selector: CueSelector }

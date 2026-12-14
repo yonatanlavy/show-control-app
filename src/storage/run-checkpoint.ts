@@ -14,11 +14,15 @@ export interface CheckpointStorage { read(): string | null; write(value: string)
 /** Long enough for one evening's show, short enough not to greet the next one. */
 export const CHECKPOINT_MAX_AGE_MS = 3 * 60 * 60_000
 const MIN_POSITION_MS = 1_000
+const MIN_SAVE_INTERVAL_MS = 1_000
 const file = () => new File(Paths.document, 'show-control-run-checkpoint.json')
+const pendingFile = () => new File(Paths.document, 'show-control-run-checkpoint.json.tmp')
+// The process may be killed mid-write, so a place is written whole beside the old one and then
+// moved over it. A leftover pending file is complete only when the old one is already gone.
 const fileStorage: CheckpointStorage = {
-  read: () => { const saved = file(); return saved.exists ? saved.textSync() : null },
-  write: (value) => file().write(value),
-  clear: () => { const saved = file(); if (saved.exists) saved.delete() },
+  read: () => { const saved = file(); if (saved.exists) return saved.textSync(); const pending = pendingFile(); return pending.exists ? pending.textSync() : null },
+  write: (value) => { const pending = pendingFile(); pending.write(value); pending.moveSync(file(), { overwrite: true }) },
+  clear: () => { for (const saved of [file(), pendingFile()]) if (saved.exists) saved.delete() },
 }
 
 export function clearRunCheckpoint(storage: CheckpointStorage = fileStorage): void {
@@ -39,9 +43,9 @@ export function readRunCheckpoint(show: Show | null, setId: string | undefined, 
   } catch { return null }
 }
 
-/** Follow a performance and keep its place at most once a second. Storage failures never reach the show. */
+/** Follow a performance and keep its place at most once a real second. Storage failures never reach the show. */
 export function trackRunCheckpoint(session: Pick<ShowSession, 'subscribe' | 'currentPlace'>, storage: CheckpointStorage = fileStorage, now: () => number = Date.now) {
-  let saved: string | null = null; let kept: { run: string; place: ResumePoint } | null = null
+  let saved: string | null = null; let kept: { run: string; place: ResumePoint } | null = null; let savedAt = -Infinity
   return session.subscribe((state: ShowSessionState) => {
     const { snapshot, phase } = state
     if (!snapshot) { saved = null; kept = null; return }
@@ -54,9 +58,15 @@ export function trackRunCheckpoint(session: Pick<ShowSession, 'subscribe' | 'cur
     if (!useful && ['interrupted', 'fault'].includes(phase)) return
     const key = useful ? `${run}\n${place.cueId}\n${Math.floor((place.positionMs ?? -1) / 1000)}` : ''
     if (key === saved) return
+    // Real seconds, not song seconds: a faster playback rate must not write more often. A new
+    // song or a clear is never held back, and nothing is deferred to a timer that could outlive an exit.
+    // A pause or a call stops emitting, so its last state is never held back. A clock moved backwards
+    // does not stop the saves either.
+    const time = now(); const sameSong = useful && kept?.run === run && kept.place.cueId === place.cueId
+    if (sameSong && phase === 'running' && time >= savedAt && time - savedAt < MIN_SAVE_INTERVAL_MS) return
     saved = key; kept = useful ? { run, place } : null
-    if (!useful) { clearRunCheckpoint(storage); return }
-    const value: RunCheckpoint = { version: 1, showId: snapshot.showId, setId: snapshot.setId, revisionId: snapshot.revisionId, place, savedAt: now() }
-    try { storage.write(JSON.stringify(value)) } catch { saved = null }
+    if (!useful) { clearRunCheckpoint(storage); savedAt = -Infinity; return }
+    const value: RunCheckpoint = { version: 1, showId: snapshot.showId, setId: snapshot.setId, revisionId: snapshot.revisionId, place, savedAt: time }
+    try { storage.write(JSON.stringify(value)); savedAt = time } catch { saved = null }
   })
 }

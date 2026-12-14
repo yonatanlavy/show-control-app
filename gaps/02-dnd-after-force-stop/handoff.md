@@ -18,6 +18,8 @@
 4. Look at the notice on screen in English and Hebrew.
 5. Wait out the 15-minute check after an ordinary crash, and test a phone restart. Neither has been seen running.
 
+Second pass (14 December): if switching the mode off fails, the app now keeps its marker and its 15-minute check, so a later check tries again instead of recording the mode as off. An owner that is already shutting down no longer turns the mode on, and its last cleanup releases the mode if no other owner took over. This is uncompiled until the Android build runs (gap 07).
+
 Some manufacturers may treat swiping the app away as a force-stop. Check this in gap 05.
 
 **Done when:** the notice is confirmed accurate. Do not promise automatic cleanup after a force-stop.

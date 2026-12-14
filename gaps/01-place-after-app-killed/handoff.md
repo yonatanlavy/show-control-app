@@ -27,14 +27,18 @@
 
 ## Still to do
 
-1. On the emulator, tick the three checks (scroll down; the banner pushes them below the fold), press **Arm from here**, and confirm Run shows `GO · 0:25 · Opening song` with no sound. Then press GO and confirm it plays from about 0:25.
+1. On the emulator, tick the three checks, press **Arm from here** above **Arm show**, and confirm Run shows `GO · 0:25 · Opening song` with no sound. Then press GO and confirm it plays from about 0:25.
 2. Confirm **Arm show** starts at 0:00 and removes the old offer, and that a normal exit removes it.
 3. Repeat with a kill between songs, and with a kill while the screen is locked.
 4. Rebuild first. The current test build started before the final wording edits in Hebrew, German, Japanese and Arabic.
 5. Add the results to the evidence table in `docs/live-interruptions-2026-12-14.md`. Its behaviour table already describes this feature.
 
-## Decision to consider
+## Decision made (14 December, second pass)
 
-The banner sits above the checks, so after ticking them the large button in view is **Arm show**, which starts from the beginning. Moving the banner below the checks, or repeating the choice beside **Arm show**, could prevent a mistake under pressure.
+The banner stays above the checks as a notice, and **Arm from here** moved into the action bar, directly above **Arm show**, so both choices are in view once the checks are ticked. Its label names the song arming really starts: a place in a song's last half second moves to the next song, as after a call. Preflight looks at the saved place again every minute and just before arming, so an offer that expired while the screen stayed open arms nothing.
+
+Audit fixes in the same pass: the place is written to a temporary file and then moved over the old one, so a kill mid-write keeps the previous place; saves within one song happen at most once a real second, also at faster playback rates.
+
+Step 1 below now uses the **Arm from here** button above **Arm show**, not the one in the banner.
 
 **Done when:** steps 1 to 3 pass and the evidence is recorded.

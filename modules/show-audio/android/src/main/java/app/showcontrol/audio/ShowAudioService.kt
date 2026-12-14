@@ -512,6 +512,9 @@ class ShowAudioService : MediaSessionService() {
       snapshotJson = null
       safeStopInternal("service_destroyed", emitInterruption = false)
       releaseTransportPlayer(transportPlayer)
+      // Runs after any preparation that was already in flight on this thread. A newer
+      // owner may be preparing by now; its mode is its own.
+      if (ShowAudioRuntime.isCurrentOrIdle(this@ShowAudioService)) ShowQuietMode.releaseAbandoned(this@ShowAudioService)
     }
     runCatching { mediaSession?.release() }
     mediaSession = null
@@ -613,7 +616,8 @@ class ShowAudioService : MediaSessionService() {
             throw NativeCommandException("AUDIO_INTERRUPTED", "Audio focus is unavailable or changed during preparation. Wait until the interruption ends and prepare again.")
           }
         }
-        ShowQuietMode.activate(this, next.quietMode && next.sessionPurpose == "performance")
+        // An owner that is already going away must not leave the mode on behind it.
+        if (!destroyed && !shutdownRequested) ShowQuietMode.activate(this, next.quietMode && next.sessionPurpose == "performance")
         updateTransportPlayback()
         preparingSnapshot = false
         emit(mapOf("type" to "STATE", "state" to "ready"))
@@ -755,7 +759,7 @@ class ShowAudioService : MediaSessionService() {
             executeSemantic(JSONObject().put("type", "START_SELECTED").put("cueId", cueId))
           } else {
             cancelPendingAutoWait()
-            trigger(cueId, triggerGeneration, TriggerOrigin.MAIN_STACK)
+            trigger(cueId, triggerGeneration, TriggerOrigin.MAIN_STACK, fromStart = command.optBoolean("fromStart", false))
             syncGoIndex(cueId)
             selectedIndex = prepared?.cueOrder?.indexOf(cueId) ?: selectedIndex
             mainCueId = cueId
@@ -1349,7 +1353,7 @@ class ShowAudioService : MediaSessionService() {
     sendRunBroadcast(state)
   }
 
-  private fun trigger(cueId: String, generation: Long, origin: TriggerOrigin) {
+  private fun trigger(cueId: String, generation: Long, origin: TriggerOrigin, fromStart: Boolean = false) {
     if (generation != triggerGeneration) {
       throw NativeCommandException("STALE_TRIGGER", "The cue belongs to a cancelled run generation.")
     }
@@ -1364,7 +1368,8 @@ class ShowAudioService : MediaSessionService() {
     }
     val show = prepared
       ?: throw NativeCommandException("ENGINE_NOT_PREPARED", "The native engine is not prepared.")
-    val resumeAtMs = if (origin == TriggerOrigin.MAIN_STACK) resumePositionFor(cueId) else null
+    // A deliberate replay starts from the beginning; only GO continues from a kept place.
+    val resumeAtMs = if (origin == TriggerOrigin.MAIN_STACK && !fromStart) resumePositionFor(cueId) else null
     show.audio[cueId]?.let { cue ->
       admitAudioCues(listOf(cue), independent = !origin.belongsToMainSequence)
       if (cue.preWaitMs > 0 && resumeAtMs == null) {

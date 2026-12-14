@@ -14,7 +14,6 @@ import android.os.SystemClock
 import android.service.notification.Condition
 import android.service.notification.ZenPolicy
 import androidx.annotation.RequiresApi
-import androidx.core.content.edit
 
 /**
  * Silences calls, messages and alarms only while a performance is prepared.
@@ -52,7 +51,8 @@ internal object ShowQuietMode {
       if (!accessGranted(manager)) return
       try {
         val rule = findOrCreateRule(context, manager) ?: return
-        setMarker(context, true)
+        // Without a durable marker nothing could release the rule after a crash, so stay off.
+        if (!setMarker(context, true)) return
         scheduleWatchdog(context)
         manager.setAutomaticZenRuleState(rule, condition(context, true))
         // This policy explicitly allows media. If a device mutes it anyway,
@@ -130,10 +130,16 @@ internal object ShowQuietMode {
   }
 
   private fun release(context: Context) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) runCatching {
-      // Android deletes the rule itself when the performer revokes access.
-      val manager = notifications(context) ?: return@runCatching
-      findRule(context, manager)?.let { manager.setAutomaticZenRuleState(it.key, condition(context, false)) }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      val released = try {
+        notifications(context)?.let { manager -> findRule(context, manager)?.let { manager.setAutomaticZenRuleState(it.key, condition(context, false)) } }
+        true
+      } catch (_: SecurityException) {
+        // Android deletes the rule itself when the performer revokes access.
+        true
+      } catch (_: Exception) { false }
+      // A failed switch keeps the marker and the watchdog, so a later check tries again.
+      if (!released) { scheduleWatchdog(context); return }
     }
     clear(context)
   }
@@ -145,7 +151,7 @@ internal object ShowQuietMode {
 
   private fun isMarked(context: Context): Boolean = preferences(context).getBoolean(ACTIVE, false)
   /** Durable before the rule turns on, so an immediate crash is still repairable. */
-  private fun setMarker(context: Context, active: Boolean) { preferences(context).edit(commit = true) { putBoolean(ACTIVE, active) } }
+  private fun setMarker(context: Context, active: Boolean): Boolean = preferences(context).edit().putBoolean(ACTIVE, active).commit()
 
   private fun alarms(context: Context) = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
   private fun watchdogIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(context, 0,

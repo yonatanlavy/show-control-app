@@ -262,6 +262,8 @@ object ShowAudioRuntime {
 
   fun nextGeneration(): Long = synchronized(lock) { ++generation }
   fun isCurrent(sender: ShowAudioService): Boolean = synchronized(lock) { service === sender }
+  /** True while no other owner is attached or starting, so shared state left by [sender] is still its own. */
+  fun isCurrentOrIdle(sender: ShowAudioService): Boolean = synchronized(lock) { service === sender || (service == null && startingService == null) }
 
   /** Atomic owner admission for short control bookkeeping only. Never wait on
    * a handler or call a player while holding the runtime ownership lock. */

@@ -86,6 +86,10 @@ describe('whole-workflow usability protections without provider requests', () =>
     mockApp.checks = { ...mockApp.checks, order: true }; screen.rerender(wrap(<PreflightScreen />)); mockApp.armShow.mockResolvedValue(true)
     await act(async () => { fireEvent.press(screen.getByRole('button', { name: `${messages.en['checkpoint.arm']} · 0:42 · ${sampleShow.cues.opening!.name}` })) })
     expect(mockApp.armShow).toHaveBeenCalledTimes(1); expect(mockApp.armShow).toHaveBeenCalledWith(mockSavedPlace); expect(mockRouter.replace).toHaveBeenCalledWith('/run')
+    // An offer that expired while Preflight stayed open arms nothing and disappears.
+    const offer = screen.getByRole('button', { name }); mockSavedPlace = null
+    await act(async () => { fireEvent.press(offer) })
+    expect(mockApp.armShow).toHaveBeenCalledTimes(1); expect(screen.queryByRole('button', { name })).toBeNull()
   })
   it('explains system sound policies without pretending to detect or change them', () => {
     const screen = render(wrap(<PreflightScreen />))

@@ -7,26 +7,32 @@ const set = sampleShow.sets[0]!; const [first, second] = set.cueOrder as [string
 const snapshot = { showId: sampleShow.id, setId: set.id, revisionId: sampleShow.revisionId, cueOrder: set.cueOrder }
 const NOW = 1_000_000_000
 function fixture() {
-  let value: string | null = null; let listener: ((state: ShowSessionState) => void) | null = null; let place: ResumePoint | null = null
+  let value: string | null = null; let listener: ((state: ShowSessionState) => void) | null = null; let place: ResumePoint | null = null; let clock = NOW
   const storage = { read: () => value, write: jest.fn((next: string) => { value = next }), clear: jest.fn(() => { value = null }) }
-  trackRunCheckpoint({ currentPlace: () => place, subscribe: (next) => { listener = next; return { remove: () => undefined } } }, storage, () => NOW)
-  return { storage, saved: (now = NOW, show = sampleShow) => readRunCheckpoint(show, set.id, now, storage),
+  trackRunCheckpoint({ currentPlace: () => place, subscribe: (next) => { listener = next; return { remove: () => undefined } } }, storage, () => clock)
+  return { storage, tick: (ms: number) => { clock += ms }, saved: (now = NOW, show = sampleShow) => readRunCheckpoint(show, set.id, now, storage),
     at: (cueId: string, positionMs: number | null, patch: object = {}) => { place = { cueId, positionMs, durationMs: 78_000 }; listener!({ snapshot, phase: 'running', sessionPurpose: 'performance', nativeSessionPending: false, ...patch } as unknown as ShowSessionState) } }
 }
 
 describe('the place kept for a show whose process is killed', () => {
   it('follows the song at most once a second and is found again after relaunch', () => {
     const run = fixture()
-    for (let position = 42_000; position < 44_000; position += 100) run.at(first, position)
+    for (let position = 42_000; position < 44_000; position += 100) { run.at(first, position); run.tick(100) }
     expect(run.storage.write).toHaveBeenCalledTimes(2)
     expect(run.saved()).toEqual({ cueId: first, positionMs: 43_000, durationMs: 78_000 })
     run.at(second, null, { phase: 'ready' })
     expect(run.saved()).toEqual({ cueId: second, positionMs: null, durationMs: 78_000 })
   })
+  it('writes at most once a real second when the song plays faster', () => {
+    const run = fixture()
+    for (let position = 42_000; position < 46_000; position += 100) { run.at(first, position); run.tick(50) }
+    expect(run.storage.write).toHaveBeenCalledTimes(2)
+    run.at(second, null, { phase: 'ready' }); expect(run.storage.write).toHaveBeenCalledTimes(3)
+  })
   it('keeps the known position until a continued song has been measured', () => {
     const run = fixture()
     run.at(first, 42_000, { phase: 'ready' }); run.at(first, null); expect(run.saved()?.positionMs).toBe(42_000)
-    run.at(first, 43_200); expect(run.saved()?.positionMs).toBe(43_200)
+    run.tick(1_200); run.at(first, 43_200); expect(run.saved()?.positionMs).toBe(43_200)
   })
   it('never stores a rehearsal, and arming from the beginning replaces the old place', () => {
     const run = fixture(); run.at(first, 42_000)

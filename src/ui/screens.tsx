@@ -14,7 +14,7 @@ import { compileRunSnapshot } from '../domain'
 import { readRunCheckpoint } from '../storage/run-checkpoint'
 import { listClock } from './timing'
 import { playbackReadout } from '../runtime/playback-readout'
-import { canPauseResumeSession, hasOnlyIndependentVoices, type ShowSessionState } from '../runtime/show-session'
+import { armablePlace, canPauseResumeSession, hasOnlyIndependentVoices, type ShowSessionState } from '../runtime/show-session'
 import { BackupPanel } from './BackupPanel'
 import { QuietModeControl } from './QuietModeControl'
 import { canGetReadyAgain, getReadyLabel, goContinuesAt, stoppedPlace } from './resume-place'
@@ -110,19 +110,28 @@ export function PreflightScreen({ promotion }: NonLiveScreenProps = {}) {
   const armHelp = !set?.cueOrder.length ? t('edge.playlistEmpty') : !session.engineAvailable ? t('preflight.engineUnavailable') : remaining ? t('use.preflight.left', { count: remaining }) : needsTouch ? t('remote.touchTitle') : canArm ? t('use.preflight.ready') : t('common.loading')
   // Only after the app itself was closed mid-show. A separate choice: Arm always starts from the beginning.
   const setId = set?.id
-  const savedPlace = useMemo(() => readRunCheckpoint(show, setId), [setId, show])
-  const savedCue = savedPlace ? show?.cues[savedPlace.cueId] : undefined
-  const savedClock = savedPlace?.positionMs ? listClock(savedPlace.positionMs / (savedCue?.type === 'audio' ? savedCue.playbackRate ?? 1 : 1)) : null
+  // The offer expires while Preflight may stay open, so look again every minute and just before arming.
+  const [checkedAt, setCheckedAt] = useState(() => Date.now())
+  useEffect(() => { const timer = setInterval(() => setCheckedAt(Date.now()), 60_000); return () => clearInterval(timer) }, [])
+  const savedPlace = useMemo(() => readRunCheckpoint(show, setId, checkedAt), [checkedAt, setId, show])
+  // Name the song arming will really start: a place in a song's last moment belongs to the next one.
+  const shownPlace = savedPlace && show && set ? armablePlace(savedPlace, { cues: show.cues, cueOrder: set.cueOrder }) : savedPlace
+  const savedCue = shownPlace ? show?.cues[shownPlace.cueId] : undefined
+  const savedClock = shownPlace?.positionMs ? listClock(shownPlace.positionMs / (savedCue?.type === 'audio' ? savedCue.playbackRate ?? 1 : 1)) : null
+  const savedPlaceLabel = savedPlace ? [t('checkpoint.arm'), ...(savedClock ? [savedClock] : []), savedCue?.name ?? shownPlace?.cueId].join(' · ') : ''
   const armFromPlace = async () => {
-    if (!show || !set || !savedPlace) return
-    const armed = needsTouch ? await prepareTouchSession('performance', { showId: show.id, setId: set.id, revisionId: show.revisionId }, savedPlace) : await armShow(savedPlace)
+    if (!show || !set) return
+    const place = readRunCheckpoint(show, set.id)
+    if (!place) { setCheckedAt(Date.now()); return }
+    const armed = needsTouch ? await prepareTouchSession('performance', { showId: show.id, setId: set.id, revisionId: show.revisionId }, place) : await armShow(place)
     if (armed && mounted.current) { router.dismissAll(); router.replace('/run') }
   }
   const renderCheck = (key: string) => <Pressable key={key} accessibilityRole="checkbox" accessibilityLabel={t(checkKey[key]!)} accessibilityState={{ checked: checks[key], disabled: checksDisabled }} disabled={checksDisabled} onPress={() => toggleCheck(key)} style={({ pressed }) => [styles.checkRow, pressed && styles.press, checksDisabled && { opacity: opacity.disabled }]}><CheckMark checked={Boolean(checks[key])} /><AppText style={uiStyles.grow}>{t(checkKey[key]!)}</AppText></Pressable>
-  return <AppShell current="/preflight" footer={promotion} actionBar={<><AppText tone="caption" muted accessibilityLiveRegion="polite" style={styles.centered}>{armHelp}</AppText><Button label={t('preflight.arm')} variant="go" disabled={!canArm} state={session.phase === 'preparing' ? 'loading' : 'idle'} accessibilityHint={armHelp} onPress={() => { void armShow().then((armed) => { if (armed && mounted.current) { router.dismissAll(); router.replace('/run') } }) }} /></>}>
+  return <AppShell current="/preflight" footer={promotion} actionBar={<><AppText tone="caption" muted accessibilityLiveRegion="polite" style={styles.centered}>{armHelp}</AppText>{savedPlace && session.phase !== 'fault' ? <Button label={savedPlaceLabel} disabled={!canPrepare} accessibilityHint={armHelp} onPress={() => { void armFromPlace() }} /> : null}<Button label={t('preflight.arm')} variant="go" disabled={!canArm} state={session.phase === 'preparing' ? 'loading' : 'idle'} accessibilityHint={armHelp} onPress={() => { void armShow().then((armed) => { if (armed && mounted.current) { router.dismissAll(); router.replace('/run') } }) }} /></>}>
     <SectionHeader title={t('preflight.title')} subtitle={t('preflight.demo')} /><Surface><View style={uiStyles.row}>{show ? <CoverTile title={show.name} uri={showArtwork(show)} /> : null}<View style={uiStyles.grow}><AppText tone="label">{show?.name ?? t('common.empty')}</AppText><ShowIdentityContext identity={show ? identities.get(show.id) : undefined} /><AppText tone="caption" muted>{set?.name ?? t('preflight.resolve')}</AppText></View></View><Badge label={session.engineAvailable ? t('preflight.engine') : t('preflight.engineUnavailable')} tone={session.engineAvailable ? 'success' : 'warning'} /></Surface><OperationStatus />
     {session.phase === 'fault' ? <Surface><AppText>{t('common.errorHelp')}</AppText><Button label={t('common.diagnostics')} onPress={() => setDiagnostics(!diagnostics)} />{diagnostics ? <AppText selectable>{session.detail}</AppText> : null}</Surface> : null}
-    {savedPlace && session.phase !== 'fault' ? <StatusBanner tone="warning" title={t('checkpoint.title')} body={t('checkpoint.body')}><Button label={[t('checkpoint.arm'), ...(savedClock ? [savedClock] : []), savedCue?.name ?? savedPlace.cueId].join(' · ')} disabled={!canPrepare} accessibilityHint={armHelp} onPress={() => { void armFromPlace() }} /></StatusBanner> : null}
+    {/* The choice sits beside Arm show, so ticking the checks never leaves only the start-over button in view. */}
+    {savedPlace && session.phase !== 'fault' ? <StatusBanner tone="warning" title={t('checkpoint.title')} body={t('checkpoint.body')} /> : null}
     <SectionCard icon="shield" title={t('preflight.required')} caption={t('preflight.checksDone', { done: requiredChecks.filter((key) => checks[key]).length, total: requiredChecks.length })}>{automatic ? <StatusBanner tone={automatic.ok ? 'success' : 'warning'} title={automatic.ok ? t('edge.preflight.autoPass') : t('edge.preflight.autoFail', { count: automatic.issues.length })}>{automatic.ok ? null : <Disclosure title={t('common.diagnostics')}><AppText selectable tone="caption">{automatic.issues.map((issue) => issue.message).join('\n')}</AppText></Disclosure>}</StatusBanner> : null}{requiredChecks.map(renderCheck)}</SectionCard>
     <ControllerPreparationFallback purpose="performance" disabled={!canPrepare} hint={armHelp} onPrepared={() => { if (mounted.current) { router.dismissAll(); router.replace('/run') } }} />
     {/* Silent mode does not mute show music, so the volume reminder is never behind a tap. */}

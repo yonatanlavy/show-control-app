@@ -4,15 +4,23 @@ Written 14 December 2026. The code described here was committed together with th
 
 | # | Gap | State |
 | --- | --- | --- |
-| 01 | [Place lost when Android closes the app](01-place-after-app-killed/handoff.md) | Code written, last test steps unfinished |
-| 02 | [Do Not Disturb stays on after a force-stop](02-dnd-after-force-stop/handoff.md) | Android limit; notice added, not seen on a device |
+| 01 | [Place lost when Android closes the app](01-place-after-app-killed/handoff.md) | Code finished and the banner decision made; emulator steps unfinished |
+| 02 | [Do Not Disturb stays on after a force-stop](02-dnd-after-force-stop/handoff.md) | Android limit; notice added, not seen on a device. Failed releases now retry |
 | 03 | [WhatsApp or Teams calls, and alarms](03-internet-calls-and-alarms/handoff.md) | Not tested |
 | 04 | [Silenced call on a locked screen](04-call-on-locked-screen/handoff.md) | Not tested |
 | 05 | [Real phones](05-real-phones/handoff.md) | Not tested |
-| 06 | [iPhone code](06-iphone-not-compiled/handoff.md) | Never compiled |
-| 07 | [Final checks and audit](07-final-checks/handoff.md) | Not run on the final code |
+| 06 | [iPhone code](06-iphone-not-compiled/handoff.md) | Never compiled; reviewed again by reading |
+| 07 | [Final checks and audit](07-final-checks/handoff.md) | JavaScript checks and audit done; the Android build of the new Kotlin is still to run |
 
-Suggested order: 01, 07, 04, 03, 06, 05.
+Suggested order: 07 (Android build), 01, 04, 03, 06, 05.
+
+### 14 December 2026, second pass (cloud computer, no emulator)
+
+This pass ran on a Linux computer without an Android SDK, emulator, Swift toolchain or phone, so it closed only what code and automated checks can close:
+
+- **07:** every automated check passed in one run (1,727 tests in 99 files, plus type check, lint, architecture tests, translations and tokens). The audit found no critical or high issues; the medium and low ones are fixed or listed in its handoff.
+- **01:** **Arm from here** now sits in the action bar directly above **Arm show**, names the song that arming really starts, and does nothing if the place expired while Preflight was open.
+- **02 to 06:** these need the emulator, real phones, a second caller or a Mac with Xcode. Nothing in them was tested in this pass. The Kotlin and Swift edits from the audit are uncompiled until the Android build and the Mac build run.
 
 ## Rules for every gap
 
