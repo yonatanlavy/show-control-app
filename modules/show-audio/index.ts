@@ -1,7 +1,8 @@
 import { requireOptionalNativeModule } from 'expo';
-import type { EngineCommand, EngineEvent, NativeRunState, SessionPurpose, Subscription } from '../../src/audio/contracts';
+import type { EngineCommand, EngineEvent, NativeRunState, PrepareOptions, SessionPurpose, Subscription } from '../../src/audio/contracts';
 import type { AppLocale, ResolvedCue, RunSnapshot } from '../../src/domain';
 import type { BackgroundReliabilityStatus, BackgroundSettingsTarget, SettingsOpenResult } from '../../src/platform/background-reliability';
+import type { QuietModeStatus } from '../../src/platform/quiet-mode';
 export interface NativeMediaProbe { readonly durationMs: number; readonly codec: string; readonly channels: number; readonly sampleRate: number }
 
 type RawModule = {
@@ -12,6 +13,7 @@ type RawModule = {
   getState(): Promise<NativeRunState>;
   getPreparedSession?(): Promise<{ snapshotJson: string; state: NativeRunState; commandIdWatermark: number } | null>;
   getBackgroundReliability?(): Promise<BackgroundReliabilityStatus>;
+  getQuietMode?(): Promise<QuietModeStatus>;
   openBackgroundSettings?(target: BackgroundSettingsTarget): Promise<SettingsOpenResult>;
   dispatchSemantic(commandJson: string): Promise<void>;
   probeMedia(uri: string): Promise<NativeMediaProbe>;
@@ -30,6 +32,8 @@ let loadFailure: unknown;
 // Captured into the next native preparation only. This never changes a live
 // owner's language, device locale, transport, or persisted song data.
 let presentationLocale: AppLocale | undefined;
+// The performer's saved choice. Native applies it to performances only.
+let quietMode = false;
 
 try {
   raw = requireOptionalNativeModule<RawModule>('ShowAudio');
@@ -61,7 +65,11 @@ function required(): RawModule {
 export default {
   availability: getShowAudioAvailability,
   configurePresentationLocale: (locale: AppLocale) => { presentationLocale = locale; },
-  prepare: (snapshot: RunSnapshot, sessionPurpose: SessionPurpose = 'performance') => required().prepare(JSON.stringify({ ...snapshot, sessionPurpose, presentationLocale })),
+  configureQuietMode: (enabled: boolean) => { quietMode = enabled; },
+  prepare: (snapshot: RunSnapshot, sessionPurpose: SessionPurpose = 'performance', options?: PrepareOptions) => required().prepare(JSON.stringify({
+    ...snapshot, sessionPurpose, presentationLocale, ...(quietMode ? { quietMode } : {}),
+    ...(options?.resumePoint ? { resumePoint: { cueId: options.resumePoint.cueId, positionMs: options.resumePoint.positionMs === null ? null : Math.round(options.resumePoint.positionMs) } } : {}),
+  })),
   dispatch: (command: EngineCommand) => required().dispatch(JSON.stringify(command)),
   dispatchUrgent: (command: EngineCommand) => {
     const native = required();
@@ -77,6 +85,8 @@ export default {
     if (!native.getBackgroundReliability) throw new Error('Background status requires the updated native app.');
     return native.getBackgroundReliability();
   },
+  /** Null when this build predates quiet mode; never a reassuring default. */
+  getQuietMode: () => required().getQuietMode?.() ?? Promise.resolve(null),
   openBackgroundSettings: (target: BackgroundSettingsTarget) => {
     const native = required();
     if (!native.openBackgroundSettings) throw new Error('System settings shortcuts require the updated native app.');

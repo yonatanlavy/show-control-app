@@ -23,6 +23,7 @@
     "test:architecture": "jest tests/architecture --runInBand",
     "verify": "pnpm run typecheck && pnpm run lint && pnpm run test && pnpm run test:architecture && pnpm run check:translations && node scripts/generate-tokens.mjs --check && pnpm dlx expo-doctor",
     "export:android": "expo export --platform android --output-dir dist/android",
+    "generate:icons": "node scripts/generate-icons.mjs",
     "generate:tokens": "node scripts/generate-tokens.mjs",
     "check:translations": "node scripts/check-translations.mjs"
   },

@@ -3,7 +3,7 @@ import ShowAudio from '../../modules/show-audio';
 import { isCriticalSessionActive } from '../runtime/critical-session-gate';
 import { withDeviceSettingsAction } from '../runtime/device-settings-action';
 
-export type BackgroundSettingsTarget = 'battery' | 'app' | 'notifications' | 'playbackChannel' | 'powerSaver';
+export type BackgroundSettingsTarget = 'battery' | 'app' | 'notifications' | 'playbackChannel' | 'powerSaver' | 'quietMode';
 export type DeviceThermalState = 'normal' | 'warm' | 'hot' | 'critical';
 export type PreviousProcessExitReason = 'memory' | 'resources' | 'crash' | 'unresponsive' | 'user' | 'normal' | 'system' | 'unknown';
 export interface PreviousProcessExit {
@@ -43,7 +43,7 @@ export interface SettingsOpenResult {
   readonly usedFallback: boolean;
 }
 
-const targets = new Set<BackgroundSettingsTarget>(['battery', 'app', 'notifications', 'playbackChannel', 'powerSaver']);
+const targets = new Set<BackgroundSettingsTarget>(['battery', 'app', 'notifications', 'playbackChannel', 'powerSaver', 'quietMode']);
 const booleanOrUnknown = (value: unknown): boolean | null => typeof value === 'boolean' ? value : null;
 const STATUS_READ_TIMEOUT_MS = 5_000;
 const exitReasons = new Set<PreviousProcessExitReason>(['memory', 'resources', 'crash', 'unresponsive', 'user', 'normal', 'system', 'unknown']);

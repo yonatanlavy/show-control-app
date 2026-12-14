@@ -16,8 +16,13 @@ internal class AudioInterruptionGate {
   val epoch: Long get() = state.get().epoch
   val isBlocked: Boolean get() = state.get().blocked
 
-  fun onFocusSignal(signal: AudioFocusSignal): Long? =
-    if (signal == AudioFocusSignal.GAIN) null else interrupt()
+  /** A duck request is another app's short notification sound. This owner asked
+   * Android not to duck it automatically, so the show simply keeps its level.
+   * Only a real loss, transient or permanent, stops and latches the output. */
+  fun onFocusSignal(signal: AudioFocusSignal): Long? = when (signal) {
+    AudioFocusSignal.GAIN, AudioFocusSignal.DUCK_LOSS -> null
+    AudioFocusSignal.LOSS, AudioFocusSignal.TRANSIENT_LOSS -> interrupt()
+  }
 
   fun interrupt(): Long = synchronized(controlLock) {
     val next = State(state.get().epoch + 1, true)

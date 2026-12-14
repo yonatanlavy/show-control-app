@@ -29,7 +29,17 @@ private fun focusSamples(processor: PcmGainEnvelopeProcessor, frames: Int = 32):
  * interleavings. This does not prove a phone/alarm vendor's focus delivery.
  */
 fun main() {
-  for (signal in listOf(AudioFocusSignal.LOSS, AudioFocusSignal.TRANSIENT_LOSS, AudioFocusSignal.DUCK_LOSS)) {
+  // A notification chime asks for ducking focus. The show keeps its level, its
+  // admission epoch and its later cues; nothing needs recovery afterwards.
+  val chime = AudioInterruptionGate()
+  val beforeChime = chime.epoch
+  val playing = focusProcessor(chime)
+  repeat(3) { check(chime.onFocusSignal(AudioFocusSignal.DUCK_LOSS) == null); check(chime.onFocusSignal(AudioFocusSignal.GAIN) == null) }
+  check(!chime.isBlocked && chime.epoch == beforeChime && chime.admits(beforeChime)) { "A notification chime stopped the show" }
+  check(focusSamples(playing).all { it == 10000 } && focusSamples(focusProcessor(chime)).all { it == 10000 })
+  check(chime.onFocusSignal(AudioFocusSignal.TRANSIENT_LOSS) != null && chime.onFocusSignal(AudioFocusSignal.DUCK_LOSS) == null && chime.isBlocked) { "A chime during a call must not hide the call" }
+
+  for (signal in listOf(AudioFocusSignal.LOSS, AudioFocusSignal.TRANSIENT_LOSS)) {
     val gate = AudioInterruptionGate()
     val originalEpoch = gate.epoch
     val active = focusProcessor(gate)
@@ -68,7 +78,7 @@ fun main() {
   val ready = CountDownLatch(1); val finish = CountDownLatch(1)
   val callback = Thread {
     check(ready.await(2, TimeUnit.SECONDS))
-    racing.onFocusSignal(AudioFocusSignal.DUCK_LOSS)
+    racing.onFocusSignal(AudioFocusSignal.LOSS)
     finish.countDown()
   }
   callback.start(); ready.countDown(); check(finish.await(2, TimeUnit.SECONDS)); callback.join(2000)
@@ -77,7 +87,7 @@ fun main() {
   check(racing.isBlocked && focusSamples(focusProcessor(racing)).all { it == 0 })
   check(racing.onFocusSignal(AudioFocusSignal.GAIN) == null && racing.isBlocked)
   check(racing.recover(racing.epoch, focusGranted = true))
-  for (signal in listOf(AudioFocusSignal.LOSS, AudioFocusSignal.DUCK_LOSS)) {
+  for (signal in listOf(AudioFocusSignal.LOSS, AudioFocusSignal.TRANSIENT_LOSS)) {
     val replacement = AudioInterruptionGate()
     val staleEpoch = replacement.onFocusSignal(signal)!!
     val newlyPrepared = focusProcessor(replacement)
@@ -115,5 +125,5 @@ fun main() {
   check(recoveryFinished.await(2, TimeUnit.SECONDS))
   control.join(2000); render.join(2000); recovery.join(2000)
   check(!serialized.isBlocked)
-  println("PASS production focus gate/PCM: all loss modes, late voices, loop/seek/reset, no auto-resume, denied focus and stale recovery")
+  println("PASS production focus gate/PCM: real loss modes, harmless notification ducking, late voices, loop/seek/reset, no auto-resume, denied focus and stale recovery")
 }

@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, AppState, BackHandler, Keyboard, ScrollView, useWindowDimensions, View } from 'react-native'
-import { font, radius, size, space, useThemeColors } from '../design'
+import { font, size, space, useThemeColors } from '../design'
 import { canonicalColor, type AudioCue, type Show, type ShowSet } from '../domain'
 import { useI18n, type MessageKey } from '../i18n'
 import { categoryPreset, categoryTags, songCategories } from '../music/categories'
@@ -9,6 +9,7 @@ import { useApp } from './AppProvider'
 import { CategoryPicker } from './music-components'
 import { useMounted } from './navigation'
 import { MetricGrid } from './MetricGrid'
+import { tagInk } from './song-metadata'
 import { parseSeconds, sourceClock } from './timing'
 import { AppText, Badge, Button, ChoiceChip, CoverTile, Disclosure, Field, IconButton, SectionCard, Segments, StatusBanner, Surface, SwitchRow, TaskRow, uiStyles, ValueSlider } from './primitives'
 
@@ -219,21 +220,21 @@ return <View style={uiStyles.gap}><ValueSlider label={t(label)} value={ms / 1000
     else change()
   }
 
-  return <ScrollView ref={scroll} testID="song-editor-scroll" style={uiStyles.grow} contentContainerStyle={uiStyles.largeGap} stickyHeaderIndices={[0]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-    <View style={[uiStyles.gap, { backgroundColor: colors.canvas, paddingBottom: space.xs }]}>
-    <View style={uiStyles.row}><IconButton label={t('workflow.backPlaylist')} icon="back" disabled={unavailable} onPress={() => requestLeave(onClose)} /><View style={uiStyles.grow}><AppText tone="caption" muted numberOfLines={1}>{set.name}</AppText><AppText tone="label">{t('editor.title')}</AppText></View><Badge label={t(saveFailed ? 'studio.notSaved' : saving || libraryState.saving ? 'studio.saving' : dirty ? 'studio.unsaved' : 'studio.saved')} tone={saveFailed || dirty ? 'warning' : saving ? 'neutral' : 'success'} /></View>
+  return <ScrollView ref={scroll} testID="song-editor-scroll" style={uiStyles.grow} contentContainerStyle={[uiStyles.gap, { paddingBottom: space.md }]} stickyHeaderIndices={[0]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+    <View style={{ gap: space.xs, backgroundColor: colors.canvas, paddingBottom: space.xs }}>
+    <View style={uiStyles.row}><View style={{ marginStart: -space.sm, marginEnd: -space.xs }}><IconButton label={t('workflow.backPlaylist')} icon="back" disabled={unavailable} onPress={() => requestLeave(onClose)} /></View><View style={uiStyles.grow}><AppText tone="caption" muted numberOfLines={1}>{set.name}</AppText><AppText tone="label">{t('editor.title')}</AppText></View><View><Badge label={t(saveFailed ? 'studio.notSaved' : saving || libraryState.saving ? 'studio.saving' : dirty ? 'studio.unsaved' : 'studio.saved')} tone={saveFailed || dirty ? 'warning' : saving ? 'neutral' : 'success'} /></View></View>
     {!keyboardVisible ? <Segments keepInline={viewport.width > viewport.height} options={(['audio', 'playback', 'details'] as const).map((value) => ({ value, label: t(`use.editor.${value}`) }))} selected={section} onChange={(value) => { setSection(value); scroll.current?.scrollTo({ y: 0, animated: false }) }} /> : null}
     </View>
-    <Surface raised style={{ borderColor: colors.accentSurface, borderRadius: radius.xl, padding: space.lg }}>
-      <View style={[uiStyles.row, stackedIdentity && { flexDirection: 'column', alignItems: 'center' }]}><CoverTile title={draft.name} uri={artwork?.localUri} hero={!compact} large={compact} /><View style={[uiStyles.grow, stackedIdentity && { alignItems: 'center', gap: space.xxs }]}><AppText tone="eyebrow" style={{ color: colors.accent }}>{t('studio.eyebrow')}</AppText><AppText accessibilityRole="header" accessibilityLabel={draft.name || cue.name} tone="title" numberOfLines={2} adjustsFontSizeToFit maxFontSizeMultiplier={font.scale.stageMax} style={stackedIdentity ? { textAlign: 'center' } : undefined}>{draft.name || cue.name}</AppText><AppText tone="caption" muted>{asset ? `${asset.codec.toUpperCase()} · ${number(asset.sampleRate / 1000)} kHz` : t('studio.missingAudio')}</AppText></View></View>
+    <Surface>
+      <View style={[uiStyles.row, stackedIdentity && { flexDirection: 'column', alignItems: 'center' }]}><CoverTile title={draft.name} uri={artwork?.localUri} hero={!compact} large={compact} /><View style={[uiStyles.grow, stackedIdentity && { alignItems: 'center', gap: space.xxs }]}><AppText accessibilityRole="header" accessibilityLabel={draft.name || cue.name} tone="title" numberOfLines={2} adjustsFontSizeToFit maxFontSizeMultiplier={font.scale.stageMax} style={stackedIdentity ? { textAlign: 'center' } : undefined}>{draft.name || cue.name}</AppText><AppText tone="caption" muted>{asset ? `${asset.codec.toUpperCase()} · ${number(asset.sampleRate / 1000)} kHz` : t('studio.missingAudio')}</AppText></View></View>
       <Disclosure title={t('use.editor.savedBehavior')} summary={[startBehavior, endBehavior].filter(Boolean).join(' · ')}><MetricGrid items={[{ label: t('studio.length'), value: sourceClock((trimEnd - draft.trimInMs) / (draft.playbackRate ?? 1)) }, { label: t('studio.speed'), value: `${number(draft.playbackRate ?? 1)}×` }, { label: t('studio.volume'), value: `${number(draft.gainDb)} dB` }]} /><View style={uiStyles.wrap}>{startBehavior ? <Badge label={startBehavior} tone="accent" /> : null}<Badge label={endBehavior} /></View><AppText tone="caption" muted>{t('studio.autosave')}</AppText></Disclosure>
-      <View style={uiStyles.row}><View style={uiStyles.grow}><Button label={t(playing ? 'studio.pausePreview' : previewing ? 'studio.resumePreview' : 'studio.playPreview')} variant="primary" disabled={!playable || unavailable} onPress={() => { if (playing) void runTask(pausePreview, { silent: true }); else if (previewing) void runTask(resumePreview, { silent: true }); else audition(false, activePosition) }} /></View><IconButton label={t('editor.stopPreview')} icon="stop" onPress={() => { setPosition(draft.trimInMs); void runTask(stopPreview, { silent: true }) }} /></View>
+      <View style={uiStyles.row}><View style={uiStyles.grow}><Button label={t(playing ? 'studio.pausePreview' : previewing ? 'studio.resumePreview' : 'studio.playPreview')} icon={playing ? 'pause' : 'play'} variant="primary" disabled={!playable || unavailable} onPress={() => { if (playing) void runTask(pausePreview, { silent: true }); else if (previewing) void runTask(resumePreview, { silent: true }); else audition(false, activePosition) }} /></View><IconButton label={t('editor.stopPreview')} icon="stop" onPress={() => { setPosition(draft.trimInMs); void runTask(stopPreview, { silent: true }) }} /></View>
     </Surface>
     {saveFailed ? <StatusBanner title={t('studio.notSaved')} body={t('editor.savedError')} tone="warning"><Button label={t('common.retry')} disabled={unavailable || lastChange.current?.kind === 'draft' && !validDraft} onPress={() => { if (pending.current > 0) return; if (lastChange.current?.kind === 'draft') savePendingDraft(lastChange.current.afterSave); else if (lastChange.current) save(lastChange.current.changes) }} />{saveError ? <Disclosure title={t('common.diagnostics')}><AppText selectable tone="caption">{saveError}</AppText></Disclosure> : null}</StatusBanner> : null}
     {dirty ? <StatusBanner title={t('studio.unsaved')} body={t(validDraft ? 'use.editor.draftHelp' : 'use.editor.invalidDraft')} tone="warning"><Button label={t('use.editor.saveDraft')} disabled={unavailable || !validDraft} onPress={() => savePendingDraft()} /></StatusBanner> : null}
     <AppText tone="caption" muted accessibilityLiveRegion="polite">{t(`use.editor.${section}Help`)}</AppText>
     {section === 'audio' ? <>
-    <SectionCard icon="music" title={t('studio.workspace')} caption={t('studio.previewHelp')}>
+    <SectionCard icon="waveform" title={t('studio.workspace')} caption={t('studio.previewHelp')}>
       {!playable ? <StatusBanner title={t('studio.missingAudio')} body={t('error.localMedia')} tone="warning" /> : waveformState === 'error' ? <StatusBanner title={t('editor.waveform')} body={t('studio.waveformError')} tone="warning"><Button label={t('common.retry')} disabled={unavailable} onPress={() => setWaveformVersion((value) => value + 1)} /></StatusBanner> : waveformState === 'loading' ? <AppText tone="caption" muted accessibilityLiveRegion="polite">{t('editor.waveform')} · {t('common.loading')}</AppText> : null}
       <ValueSlider label={t('editor.waveform')} value={activePosition / 1000} min={0} max={duration / 1000} interactionRange={{ min: draft.trimInMs / 1000, max: (trimEnd - 1) / 1000 }} disabled={!playable || unavailable} formatValue={(value) => sourceClock(value * 1000)} step={0.001} adjustmentStep={1} continuous={scrub} peaks={peaks} waveformRange={{ start: draft.trimInMs / 1000, end: trimEnd / 1000 }} onChange={(value) => {
         const ms = Math.max(draft.trimInMs, Math.min(trimEnd - 1, Math.round(value * 1000))); setPosition(ms)
@@ -251,7 +252,7 @@ return <View style={uiStyles.gap}><ValueSlider label={t(label)} value={ms / 1000
       <ValueSlider label={t('editor.speed')} value={draft.playbackRate ?? 1} min={0.7} max={2} step={0.05} formatValue={(value) => `${number(value)}×`} disabled={unavailable || !playable} onChange={(playbackRate) => save({ playbackRate })} onPreview={() => audition()} />
     </SectionCard>
     </> : null}
-    {section === 'playback' ? <SectionCard icon="rehearse" title={t('editor.timing')} caption={t('studio.timingHelp')}>
+    {section === 'playback' ? <SectionCard icon="clock" title={t('editor.timing')} caption={t('studio.timingHelp')}>
       {legacy ? <AppText tone="caption" muted>{t('studio.legacy')}</AppText> : null}
       {!orderedSong ? <AppText tone="caption" muted>{t('use.editor.hitPlaybackHelp')}</AppText> : null}
       <Disclosure title={t('studio.fades')} summary={`${time(draft.fadeInMs / 1000)} / ${time(draft.fadeOutMs / 1000)}`}>
@@ -264,27 +265,27 @@ return <View style={uiStyles.gap}><ValueSlider label={t(label)} value={ms / 1000
       <SwitchRow title={t('editor.crossfade')} body={t('studio.crossfadeHelp')} disabled={unavailable || legacy || !orderedSong} value={draft.crossfadeEnabled ?? false} onValueChange={(value) => save({ crossfadeEnabled: value })} />
       {draft.crossfadeEnabled ? seconds('crossfadeMs', 'editor.crossfadeDuration', 30000) : null}
       {draft.crossfadeEnabled && !legacy && (!orderedSong || nextCue?.type !== 'audio' || !nextCue.autoPlay) ? <AppText tone="caption" style={{ color: colors.warning }}>{t('studio.crossfadeInactive')}</AppText> : draft.crossfadeEnabled && !legacy && draft.endBehavior === 'loop' ? <AppText tone="caption" muted>{t('refine.loopCrossfade')}</AppText> : null}
-      <TaskRow label={t('nav.rehearsal')} body={t('studio.rehearseHelp')} disabled={unavailable} onPress={() => requestLeave(() => router.push('/rehearsal'))} />
+      <TaskRow icon="rehearse" label={t('nav.rehearsal')} body={t('studio.rehearseHelp')} disabled={unavailable} onPress={() => requestLeave(() => router.push('/rehearsal'))} />
     </SectionCard> : null}
     {section === 'details' ? <>
-    <SectionCard icon="list" title={t('workflow.details')} caption={t('studio.identityHelp')}>
+    <SectionCard icon="edit" title={t('workflow.details')} caption={t('studio.identityHelp')}>
       <Field label={t('common.name')} value={draft.name} maxLength={256} disabled={unavailable} onChange={(value) => setDraft((current) => ({ ...current, name: value }))} />
       <Field label={t('editor.notes')} value={draft.notes ?? ''} multiline maxLength={8192} disabled={unavailable} onChange={(value) => setDraft((current) => ({ ...current, notes: value }))} />
       <Button label={t('common.save')} disabled={unavailable || !validDraft || !dirty} onPress={() => savePendingDraft()} />
       <Button label={t('editor.reset')} variant="ghost" disabled={unavailable || !dirty} onPress={() => { if (canonical.type === 'audio') { setDraft(canonical); setTimingDrafts({}); setSaveFailed(false) } }} />
       <SwitchRow title={t('editor.hit')} body={t('studio.hitHelp')} disabled={unavailable} value={set.hitCueIds.includes(cue.id)} onValueChange={setHitMembership} />
     </SectionCard>
-    <SectionCard icon="library" title={t('editor.color')}><View style={uiStyles.wrap}>{(['red', 'yellow', 'green', 'blue', 'purple', 'orange', 'none'] as const).map((token) => <ChoiceChip key={token} disabled={unavailable} label={t(`tag.${token}`)} selected={canonicalColor(draft.colorToken) === token} onPress={() => save({ colorToken: token })} />)}</View><Disclosure title={t('finder.categories')} summary={songCategories(draft).map((category) => t(('category.' + category) as MessageKey)).join(' · ') || t('finder.categoryHelp')}><CategoryPicker selected={songCategories(draft)} disabled={unavailable} onChange={(categories) => save({ tags: categoryTags(draft.tags, categories) })} />{songCategories(draft).length ? <><Button label={t('finder.preset')} disabled={unavailable} onPress={() => Alert.alert(t('finder.preset'), t('finder.presetHelp'), [{ text: t('common.cancel'), style: 'cancel' }, { text: t('common.save'), onPress: () => save(categoryPreset(songCategories(draft)[0]!)) }])} /><AppText tone="caption" muted>{t('finder.presetHelp')}</AppText></> : null}</Disclosure></SectionCard>
+    <SectionCard icon="contrast" title={t('editor.color')}><View style={uiStyles.wrap}>{(['red', 'yellow', 'green', 'blue', 'purple', 'orange', 'none'] as const).map((name) => <ChoiceChip key={name} disabled={unavailable} label={t(`tag.${name}`)} {...(name === 'none' ? {} : { swatch: tagInk[name] })} selected={canonicalColor(draft.colorToken) === name} onPress={() => save({ colorToken: name })} />)}</View><Disclosure title={t('finder.categories')} summary={songCategories(draft).map((category) => t(('category.' + category) as MessageKey)).join(' · ') || t('finder.categoryHelp')}><CategoryPicker selected={songCategories(draft)} disabled={unavailable} onChange={(categories) => save({ tags: categoryTags(draft.tags, categories) })} />{songCategories(draft).length ? <><Button label={t('finder.preset')} disabled={unavailable} onPress={() => Alert.alert(t('finder.preset'), t('finder.presetHelp'), [{ text: t('common.cancel'), style: 'cancel' }, { text: t('common.save'), onPress: () => save(categoryPreset(songCategories(draft)[0]!)) }])} /><AppText tone="caption" muted>{t('finder.presetHelp')}</AppText></> : null}</Disclosure></SectionCard>
     <SectionCard icon="display" title={t('editor.media')} caption={t('studio.visualHelp')}>
       <View style={uiStyles.row}><CoverTile title={draft.name} uri={artwork?.localUri} /><View style={uiStyles.grow}><AppText tone="label">{t('editor.artwork')}</AppText><AppText tone="caption" muted>{t(artwork ? 'studio.attached' : 'studio.noCover')}</AppText></View></View>
       <View style={uiStyles.wrap}><Button label={t('editor.artwork')} disabled={unavailable} onPress={() => attach('artworkAssetId')} /><Button label={t('editor.clearArtwork')} variant="ghost" disabled={unavailable || !draft.artworkAssetId} onPress={() => remove('artworkAssetId')} /></View>
       <View style={uiStyles.row}><CoverTile title={t('editor.visual')} uri={visual?.kind === 'image' ? visual.localUri : undefined} /><View style={uiStyles.grow}><AppText tone="label">{t('editor.visual')}</AppText><AppText tone="caption" muted>{visual ? `${t(visual.kind === 'image' ? 'studio.image' : 'studio.video')} · ${visual.width} × ${visual.height}` : t('studio.noVisual')}</AppText></View></View>
       <View style={uiStyles.wrap}><Button label={t('editor.visual')} disabled={unavailable} onPress={() => attach('visualAssetId')} /><Button label={t('editor.clearVisual')} variant="ghost" disabled={unavailable || !draft.visualAssetId} onPress={() => remove('visualAssetId')} /></View>
-      <TaskRow label={t('ai.generateCover')} body={t('studio.coverHelp')} disabled={unavailable} onPress={() => requestLeave(() => router.push({ pathname: '/assistant' as never, params: { cueId: cue.id } }))} />
+      <TaskRow icon="sparkle" label={t('ai.generateCover')} body={t('studio.coverHelp')} disabled={unavailable} onPress={() => requestLeave(() => router.push({ pathname: '/assistant' as never, params: { cueId: cue.id } }))} />
     </SectionCard>
     <SectionCard icon="mic" title={t('editor.voice')} caption={t('studio.voiceHelp')}>
       {rules.length ? rules.map((rule) => <View key={rule.id} style={uiStyles.row}><View style={uiStyles.grow}><AppText>{rule.phrases.join(' / ')}</AppText><AppText tone="caption" muted>{t(`command.${rule.action.type}` as MessageKey)} · {time(rule.delayMs / 1000)}</AppText></View><Badge label={t(rule.enabled ? 'voice.enabled' : 'studio.disabled')} tone={rule.enabled ? 'accent' : 'neutral'} /></View>) : <AppText tone="caption" muted>{t('studio.noRules')}</AppText>}
-      <TaskRow label={t('editor.voice')} disabled={unavailable} onPress={() => requestLeave(() => router.push({ pathname: '/voice' as never, params: { cueId: cue.id } }))} />
+      <TaskRow icon="mic" label={t('editor.voice')} disabled={unavailable} onPress={() => requestLeave(() => router.push({ pathname: '/voice' as never, params: { cueId: cue.id } }))} />
     </SectionCard>
     </> : null}
     <Button label={t('workflow.backPlaylist')} disabled={unavailable} onPress={() => requestLeave(onClose)} />

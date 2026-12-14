@@ -14,6 +14,7 @@ import { usabilityRemoteEnglish } from './usability-remote-messages'
 import { backgroundEnglish } from './background-messages'
 import { historyEnglish } from './history-messages'
 import { edgeEnglish } from './edge-messages'
+import { polishEnglish } from './polish-messages'
 
 export const baseEnglish = {
   'common.appName': 'Show Control',
@@ -109,7 +110,7 @@ export const baseEnglish = {
   'recovery.fade': 'Fade all',
   'recovery.stop': 'Stop all',
   'recovery.silent': 'Continue silent',
-  'recovery.armed': 'Show armed',
+  'recovery.armed': 'Return to show',
   'recovery.exit': 'Stop and exit show',
   'controllers.title': 'Controllers',
   'controllers.subtitle': 'Keep the live grammar simple and tactile.',
@@ -219,7 +220,7 @@ export const baseHebrew: Record<keyof typeof baseEnglish, string> = {
   'recovery.fade': 'דעיכת הכול',
   'recovery.stop': 'עצירת הכול',
   'recovery.silent': 'המשך ללא אודיו',
-  'recovery.armed': 'המופע חומש',
+  'recovery.armed': 'חזרה למופע',
   'recovery.exit': 'עצירה ויציאה מהמופע',
   'controllers.title': 'שלטים',
   'controllers.subtitle': 'דקדוק הפעלה פשוט וברור למגע.',
@@ -235,5 +236,5 @@ export const baseHebrew: Record<keyof typeof baseEnglish, string> = {
   'more.settings': 'הגדרות',
 }
 
-export const english = { ...baseEnglish, ...omsEnglish, ...musicEnglish, ...workflowEnglish, ...remoteEnglish, ...studioEnglish, ...backupEnglish, ...visualEnglish, ...practiceEnglish, ...refinementEnglish, ...usabilityEnglish, ...usabilityLibraryEnglish, ...usabilityEditorEnglish, ...usabilityRemoteEnglish, ...backgroundEnglish, ...historyEnglish, ...edgeEnglish }
+export const english = { ...baseEnglish, ...omsEnglish, ...musicEnglish, ...workflowEnglish, ...remoteEnglish, ...studioEnglish, ...backupEnglish, ...visualEnglish, ...practiceEnglish, ...refinementEnglish, ...usabilityEnglish, ...usabilityLibraryEnglish, ...usabilityEditorEnglish, ...usabilityRemoteEnglish, ...backgroundEnglish, ...historyEnglish, ...edgeEnglish, ...polishEnglish }
 export type MessageKey = keyof typeof english

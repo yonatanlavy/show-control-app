@@ -155,7 +155,7 @@ export function portableSettings(value: unknown): LibrarySettings {
   const locale = ['en', 'he', 'es', 'fr', 'de', 'it', 'pt', 'ru', 'ja', 'ar'].includes(String(raw.locale)) ? raw.locale! : 'en';
   const theme = ['darkBlue', 'purpleNight', 'cobra'].includes(String(raw.theme)) ? raw.theme! : 'darkBlue';
   const model = (candidate: unknown, fallback: string) => typeof candidate === 'string' && /^[\w.:-]{1,100}$/.test(candidate) ? candidate : fallback;
-  return { locale, theme, onboardingCompleted: raw.onboardingCompleted === true, externalDisplayEnabled: raw.externalDisplayEnabled === true,
+  return { locale, theme, onboardingCompleted: raw.onboardingCompleted === true, externalDisplayEnabled: raw.externalDisplayEnabled === true, quietMode: raw.quietMode !== false,
     voiceModel: raw.voiceModel === 'small' ? 'small' : 'base', assistantProvider: raw.assistantProvider === 'anthropic' ? 'anthropic' : 'openai',
     assistantModel: model(raw.assistantModel, DEFAULT_LIBRARY_SETTINGS.assistantModel), artworkModel: model(raw.artworkModel, DEFAULT_LIBRARY_SETTINGS.artworkModel), musicModel: model(raw.musicModel, DEFAULT_LIBRARY_SETTINGS.musicModel) };
 }
@@ -193,14 +193,18 @@ export async function migrateLibrary(db: SQLiteDatabase, backup: () => Promise<v
     await tx.runAsync('INSERT OR IGNORE INTO migration_ledger (version, applied_at) VALUES (?, ?)', LIBRARY_DATABASE_VERSION, new Date().toISOString());
   });
 }
-export async function replaceLibrary(db: SQLiteDatabase, shows: readonly Show[], profiles: readonly ControllerProfile[], settings: LibrarySettings, commitGuard?: () => void, selection?: { readonly showId: string; readonly setId: string | null }, preservePreferences = false): Promise<void> {
+export async function replaceLibrary(db: SQLiteDatabase, shows: readonly Show[], profiles: readonly ControllerProfile[], settings: Omit<LibrarySettings, 'quietMode'>, commitGuard?: () => void, selection?: { readonly showId: string; readonly setId: string | null }, preservePreferences = false): Promise<void> {
   await db.withExclusiveTransactionAsync(async (tx) => {
     commitGuard?.();
     const repository = new SqliteShowRepository(db);
     // Restore merges as new identities; existing user work and revision history remain recoverable.
     for (const show of shows) await repository.saveIn(tx, copyDocument(show));
     for (const profile of profiles) await tx.runAsync('INSERT OR REPLACE INTO controller_profiles (id, profile_json) VALUES (?, ?)', profile.id, JSON.stringify(profile));
-    if (!preservePreferences) await writeSetting(tx, 'preferences', portableSettings(settings));
+    if (!preservePreferences) {
+      // Do Not Disturb belongs to this phone. A backup from another one cannot change it.
+      const { quietMode } = portableSettings(await readSetting<unknown>(tx, 'preferences', null));
+      await writeSetting(tx, 'preferences', { ...portableSettings(settings), quietMode });
+    }
     if (selection) await writeSetting(tx, 'selection', selection);
     commitGuard?.();
   });

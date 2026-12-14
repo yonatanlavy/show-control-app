@@ -24,7 +24,8 @@ const mockPausePreview = jest.fn().mockResolvedValue(undefined)
 const mockResumePreview = jest.fn().mockResolvedValue(undefined)
 let mockAudioAvailable = true
 let mockPreviewListener: (event: EngineEvent) => void = () => undefined
-const mockEngine = { prepare: mockPrepare, dispatch: jest.fn().mockResolvedValue(undefined), subscribe: () => ({ remove: () => undefined }), shutdown: jest.fn().mockResolvedValue(undefined) }
+let mockEngineListener: (event: EngineEvent) => void = () => undefined
+const mockEngine = { prepare: mockPrepare, dispatch: jest.fn().mockResolvedValue(undefined), subscribe: (listener: (event: EngineEvent) => void) => { mockEngineListener = listener; return { remove: () => undefined } }, shutdown: jest.fn().mockResolvedValue(undefined) }
 jest.mock('../../library', () => ({ createLibraryStore: () => ({ getSnapshot: () => mockSnapshot, subscribe: (listener: () => void) => { mockListener = listener; return () => undefined }, initialize: async () => undefined, clearError: jest.fn() }) }))
 jest.mock('../../audio', () => ({ ...jest.requireActual('../../audio'), resolveNativeAudioEngine: () => ({ available: true, engine: mockEngine }) }))
 jest.mock('../../../modules/show-audio', () => ({ __esModule: true, default: { availability: () => ({ available: mockAudioAvailable }), addListener: (listener: (event: EngineEvent) => void) => { mockPreviewListener = listener; return { remove: () => undefined } }, stopPreview: () => mockStopPreview(), previewCue: (cue: unknown, position: number, initialPaused: boolean) => mockPreview(cue, position, initialPaused), seekPreview: (position: number) => mockSeekPreview(position), pausePreview: () => mockPausePreview(), resumePreview: () => mockResumePreview() } }))
@@ -185,6 +186,18 @@ describe('complete arm flow', () => {
   })
   it('reads saving from persistence rather than a previous render', async () => {
     mount(); await confirm(); mockSnapshot = { ...mockSnapshot, saving: true }; await act(async () => { expect(await app.armShow()).toBe(false) }); expect(mockPrepare).not.toHaveBeenCalled()
+  })
+  it('gets the same interrupted run ready through one silent action, and Retry repeats only that', async () => {
+    mount(); await confirm(); await act(async () => { expect(await app.recoverShow()).toBe(false); expect(await app.armShow()).toBe(true) })
+    const own = { generation: 4, showId: sampleShow.id, setId: sampleShow.sets[0]!.id, revisionId: sampleShow.revisionId }
+    await act(async () => { mockEngineListener({ type: 'INTERRUPTION', reason: 'phone_call', ...own }) })
+    expect(app.session.phase).toBe('interrupted'); expect(app.go()).toBeNull()
+    mockPrepare.mockRejectedValueOnce(Object.assign(new Error('Finish the call'), { code: 'AUDIO_INTERRUPTED' }))
+    await act(async () => { expect(await app.recoverShow()).toBe(false) })
+    expect(operationErrorKey(app.error!)).toBe('use.audio.interrupted'); expect(app.busy).toBe(false); expect(isCriticalSessionActive()).toBe(true)
+    await act(async () => { expect(await app.retryLastTask()).toBe(true) })
+    expect(app.session.phase).toBe('ready'); expect(app.error).toBeNull(); expect(mockPrepare).toHaveBeenCalledTimes(3)
+    expect(mockEngine.dispatch).not.toHaveBeenCalled(); await act(async () => { expect(app.go()).not.toBeNull() })
   })
   it('releases failed setup and permits a deliberate retry', async () => {
     mount(); await confirm(); mockStopPreview.mockRejectedValueOnce(new Error('Preview output failed')); await act(async () => { expect(await app.armShow()).toBe(false) }); expect(app.busy).toBe(false); expect(isCriticalSessionActive()).toBe(false); await act(async () => { expect(await app.armShow()).toBe(true) })

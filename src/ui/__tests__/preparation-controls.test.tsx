@@ -22,6 +22,7 @@ jest.mock('../AppProvider', () => ({ useApp: () => mockApp }))
 jest.mock('../library-screens', () => ({ OperationStatus: () => null }))
 jest.mock('../BackupPanel', () => ({ BackupPanel: () => null }))
 jest.mock('../BackgroundReliabilityPanel', () => ({ BackgroundReliabilityPanel: () => null }))
+jest.mock('../QuietModeControl', () => ({ QuietModeControl: () => null }))
 
 const wrap = (children: React.ReactNode) => <I18nProvider>{children}</I18nProvider>
 function Selector({ disabled = false }: { disabled?: boolean }) {

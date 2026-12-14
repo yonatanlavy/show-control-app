@@ -39,5 +39,8 @@ export function playbackReadout(state: ShowSessionState): PlaybackReadout {
   if (sourceDuration === undefined || !Number.isFinite(sourceDuration) || sourceDuration <= 0 || !Number.isFinite(cue.trimInMs) || cue.trimInMs < 0 ||
       trimEnd === undefined || !Number.isFinite(trimEnd) || trimEnd > sourceDuration || trimEnd <= cue.trimInMs) return unknown
   const playable = trimEnd - cue.trimInMs
-  return { kind: 'prepared', positionMs: 0, durationMs: playable, elapsedMs: 0, remainingMs: playable / rate, fraction: 0 }
+  // After an interruption GO continues inside this cue, so the clocks start there too.
+  const resume = state.resumePoint?.cueId === cueId ? state.resumePoint.positionMs : null
+  const start = resume !== null && resume > 0 && resume < playable ? resume : 0
+  return { kind: 'prepared', positionMs: start, durationMs: playable, elapsedMs: start / rate, remainingMs: (playable - start) / rate, fraction: start / playable }
 }

@@ -117,6 +117,18 @@ internal object BackgroundReliability {
     if (activity == null || activity.isFinishing || activity.isDestroyed) return result(null)
     val channelCreated = read(activity, false, null)["playbackChannelCreated"] == true
     for (candidate in backgroundSettingsTargets(target, channelCreated)) {
+      if (candidate == "quietMode") {
+        // The first page is this app's own access switch where Android exports
+        // it; the list and the general page remain public fallbacks.
+        val granted = readBackgroundObservation {
+          (activity.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.isNotificationPolicyAccessGranted
+        } == true
+        val pages = if (granted) listOf(Intent("android.settings.ZEN_MODE_SETTINGS"), Intent(Settings.ACTION_SOUND_SETTINGS))
+          else listOf(Intent("android.settings.NOTIFICATION_POLICY_ACCESS_DETAIL_SETTINGS", Uri.fromParts("package", activity.packageName, null)),
+            Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+        if (pages.any { page -> readBackgroundObservation { activity.startActivity(page); true } == true }) return result(candidate)
+        continue
+      }
       val intent = when (candidate) {
         "battery" -> Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
         "notifications" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

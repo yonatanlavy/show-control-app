@@ -20,7 +20,7 @@ export interface LibraryBundleManifest {
   readonly createdAt: string;
   readonly shows: readonly PortableLibraryShow[];
   readonly controllerProfiles: readonly ControllerProfile[];
-  readonly settings: LibrarySettings;
+  readonly settings: PortableLibrarySettings;
   readonly selectedShowId: string | null;
   readonly selectedSetId: string | null;
   readonly files: readonly BackupFile[];
@@ -85,7 +85,13 @@ export function portableControllerProfiles(profiles: readonly ControllerProfile[
 export function unboundControllerProfiles(profiles: readonly ControllerProfile[]): readonly ControllerProfile[] {
   return portableControllerProfiles(profiles).map((profile) => ({ ...profile, bindings: profile.bindings.map((binding) => ({ ...binding, adapterId: 'unbound' })) }));
 }
-export function makeLibraryManifest(shows: readonly Show[], profiles: readonly ControllerProfile[], settings: LibrarySettings, selectedShowId: string | null, selectedSetId: string | null, exportId: string): LibraryBundleManifest {
+/** Device-only preferences stay out, so earlier app versions can still read new backups. */
+export type PortableLibrarySettings = Omit<LibrarySettings, 'quietMode'>;
+function exportedSettings(value: unknown): PortableLibrarySettings {
+  const { quietMode: _deviceOnly, ...settings } = portableSettings(value);
+  return settings;
+}
+export function makeLibraryManifest(shows: readonly Show[], profiles: readonly ControllerProfile[], settings: PortableLibrarySettings, selectedShowId: string | null, selectedSetId: string | null, exportId: string): LibraryBundleManifest {
   // Validate before replacing private identities; portability must not conceal
   // malformed source definitions or silently discard unknown binding fields.
   validateControllerProfileDefinitions(profiles);
@@ -102,7 +108,7 @@ export function makeLibraryManifest(shows: readonly Show[], profiles: readonly C
   });
   return { format: 'show-control-library', schemaVersion: 2, exportId, createdAt: new Date().toISOString(), shows: portableShows,
     controllerProfiles: portableControllerProfiles(profiles),
-    settings: portableSettings(settings), selectedShowId, selectedSetId, files: [...files.values()] };
+    settings: exportedSettings(settings), selectedShowId, selectedSetId, files: [...files.values()] };
 }
 export function materializeLibraryShow(value: PortableLibraryShow, resolve: (path: string) => string): Show {
   const convert = <T extends PortableMedia | PortableVisual>(asset: T) => { const { bundlePath, ...metadata } = asset; return { ...metadata, localUri: resolve(bundlePath) }; };

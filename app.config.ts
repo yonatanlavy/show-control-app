@@ -10,6 +10,8 @@ const config: ExpoConfig = {
   version: '0.1.0',
   orientation: 'default',
   userInterfaceStyle: 'dark',
+  // Provisional mark from scripts/generate-icons.mjs; final store artwork needs owner approval.
+  icon: './assets/app-icon.png',
   platforms: ['ios', 'android'],
   experiments: { typedRoutes: true },
   locales: {
@@ -40,6 +42,7 @@ const config: ExpoConfig = {
   },
   android: {
     package: 'app.showcontrol.working',
+    adaptiveIcon: { foregroundImage: './assets/adaptive-foreground.png', monochromeImage: './assets/adaptive-monochrome.png', backgroundColor: '#0F1A2E' },
     permissions: [
       'android.permission.BLUETOOTH_CONNECT',
       'android.permission.BLUETOOTH_SCAN',

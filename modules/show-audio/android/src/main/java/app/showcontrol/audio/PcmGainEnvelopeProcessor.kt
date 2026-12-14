@@ -54,6 +54,10 @@ internal class PcmGainEnvelopeProcessor(private val interruptionGate: AudioInter
   private val renderedFrames = AtomicLong(0)
   private val looped = AtomicBoolean(false)
   private val configuredSampleRate = AtomicLong(48_000)
+  private val configured = AtomicBoolean(false)
+  // A start position can arrive before the decoder reveals its sample rate.
+  // Converting it with a guessed rate would misplace the automatic fade-out.
+  private val pendingSeekMs = AtomicLong(NO_PENDING_SEEK)
   private val emergencyMuted = AtomicBoolean(false)
   private val playbackRate = AtomicReference(1.0)
 
@@ -78,6 +82,7 @@ internal class PcmGainEnvelopeProcessor(private val interruptionGate: AudioInter
     )
     processedFrames.set(0)
     renderedFrames.set(0)
+    pendingSeekMs.set(NO_PENDING_SEEK)
     looped.set(false)
     liveEnvelope.getAndSet(null)?.completion?.set(null)
     emergencyMuted.set(false)
@@ -89,8 +94,16 @@ internal class PcmGainEnvelopeProcessor(private val interruptionGate: AudioInter
   }
 
   fun seekCueTimeline(positionMs: Long) {
-    val sampleRate = configuredSampleRate.get().coerceAtLeast(1)
-    processedFrames.set(positionMs.coerceAtLeast(0) * sampleRate / 1_000)
+    val position = positionMs.coerceAtLeast(0)
+    pendingSeekMs.set(position)
+    // The renderer may configure between these two reads; whichever side takes
+    // the pending value applies it exactly once at the real sample rate.
+    if (configured.get()) applyPendingSeek()
+  }
+
+  private fun applyPendingSeek() {
+    val position = pendingSeekMs.getAndSet(NO_PENDING_SEEK)
+    if (position != NO_PENDING_SEEK) processedFrames.set(position * configuredSampleRate.get().coerceAtLeast(1) / 1_000)
   }
 
   fun scheduleFadeToSilence(durationMs: Long, curve: Curve, onComplete: (() -> Unit)? = null) {
@@ -119,6 +132,8 @@ internal class PcmGainEnvelopeProcessor(private val interruptionGate: AudioInter
       throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
     }
     configuredSampleRate.set(inputAudioFormat.sampleRate.toLong())
+    configured.set(true)
+    applyPendingSeek()
     return inputAudioFormat
   }
 
@@ -222,6 +237,7 @@ internal class PcmGainEnvelopeProcessor(private val interruptionGate: AudioInter
   }
 
   private companion object {
+    const val NO_PENDING_SEEK = -1L
     const val MAX_GAIN = 4f
   }
 }

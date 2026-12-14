@@ -58,6 +58,7 @@ export const font = {
   size: { ${objectLine(source.font.size)} },
   lineHeight: { ${objectLine(source.font.lineHeight)} },
   scale: { ${objectLine(source.font.scale)} },
+  tracking: { ${objectLine(source.font.tracking)} },
   weight: { ${objectLine(source.font.weight, 'weight')} },
 } as const
 

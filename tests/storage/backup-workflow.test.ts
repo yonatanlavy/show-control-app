@@ -162,6 +162,9 @@ describe('complete backup workflow and conservative cleanup', () => {
       const profile = { id: 'source-profile', name: 'Source controller', bindings: [{ adapterId: 'generic-native', deviceId: 'private-pedal', inputKey: 'KEYCODE_PAGE_DOWN', command: { type: 'GO' as const } }, { adapterId: 'generic-native', deviceId: 'private-pedal', inputKey: 'KEYCODE_PAGE_UP', command: { type: 'PANIC_FADE' as const } }] };
       const mixed = { ...snapshot, shows: [{ ...source, controllerProfileId: profile.id, cues: { [cue.id]: { ...cue, artworkAssetId: 'screen', visualAssetId: 'screen' } }, visualAssets: { screen: { id: 'screen', kind: 'image' as const, checksumSha256: checksum, localUri: pathToFileURL(path).href, bytes: bytes.length, mimeType: 'image/png', width: 1, height: 1 } }, fallbackVisualAssetId: 'screen' }], controllerProfiles: [profile], settings: { ...snapshot.settings, locale: 'he' as const, theme: 'purpleNight' as const, externalDisplayEnabled: true } };
       const uri = await exportLibraryBackup(mixed, { share: false }); await migrateLibrary(fixture.db, async () => undefined);
+      // This phone's Do Not Disturb choice survives a restore, and is never written into a backup.
+      expect(makeLibraryManifest([], [], snapshot.settings, null, null, 'x').settings).not.toHaveProperty('quietMode');
+      await writeSetting(fixture.db, 'preferences', { ...DEFAULT_LIBRARY_SETTINGS, quietMode: false });
       visualProbe.mockResolvedValue({ kind: 'image', width: 1, height: 1, mimeType: 'image/png' });
       expect(await importLibraryBackup(fixture.db, { sourceUri: uri, displayName: 'mixed.zip' })).toBe(1);
       const restored = (await new SqliteShowRepository(fixture.db).all())[0]!; const restoredCue = restored.cues[cue.id];
@@ -169,7 +172,7 @@ describe('complete backup workflow and conservative cleanup', () => {
       expect(readFileSync(fileURLToPath(restored.media.audio!.localUri))).toEqual(readFileSync(fileURLToPath(source.media.audio!.localUri)));
       expect(readFileSync(fileURLToPath(restored.visualAssets!.screen!.localUri))).toEqual(bytes);
       expect(audioProbe).toHaveBeenCalledTimes(1); expect(visualProbe).toHaveBeenCalledTimes(1);
-      expect(await readSetting(fixture.db, 'preferences', null)).toMatchObject({ locale: 'he', theme: 'purpleNight', externalDisplayEnabled: false });
+      expect(await readSetting(fixture.db, 'preferences', null)).toMatchObject({ locale: 'he', theme: 'purpleNight', externalDisplayEnabled: false, quietMode: false });
       const profiles = await listProfiles(fixture.db); expect(profiles).toHaveLength(1); expect(restored.controllerProfileId).toBe(profiles[0]!.id); expect(profiles[0]!.id).not.toBe(profile.id);
       expect(profiles[0]!.bindings.map((binding) => binding.adapterId)).toEqual(['unbound', 'unbound']); expect(JSON.stringify(profiles)).not.toContain('private-pedal');
     } finally { audioProbe.mockRestore(); visualProbe.mockReset(); fixture.close(); }

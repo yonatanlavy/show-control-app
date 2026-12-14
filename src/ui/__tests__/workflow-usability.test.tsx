@@ -28,9 +28,9 @@ const mockApp = {
   error: null, clearError: jest.fn(), retryLastTask: jest.fn(),
   previewLibrarySong: jest.fn(), stopPreview: jest.fn().mockResolvedValue(undefined),
   replay: jest.fn(), previous: jest.fn(), skip: jest.fn(), selectCue: jest.fn(), startCue: jest.fn(),
-  panic: jest.fn(), stopAll: jest.fn(), exitShow: jest.fn(), voiceStatus: null as { armed: boolean } | null, disarmVoice: jest.fn(),
+  panic: jest.fn(), stopAll: jest.fn(), exitShow: jest.fn(), recoverShow: jest.fn(), voiceStatus: null as { armed: boolean } | null, disarmVoice: jest.fn(),
   session: {
-    engineAvailable: true, phase: 'ready', selectedCueId: 'opening', currentCueId: '', pendingCommandIds: [] as number[], detail: '', sessionPurpose: 'performance',
+    engineAvailable: true, phase: 'ready', selectedCueId: 'opening', currentCueId: '', pendingCommandIds: [] as number[], detail: '', sessionPurpose: 'performance', resumePoint: null as { cueId: string; positionMs: number | null; durationMs: number | null } | null,
     snapshot: { ...sampleShow, showName: sampleShow.name, cueOrder: sampleShow.sets[0]!.cueOrder, hitCueIds: sampleShow.sets[0]!.hitCueIds },
   },
   runTask: async (work: () => Promise<unknown>) => { try { const result = await work(); mockRetry = null; if (result !== null) mockTaskResults.push(result); return true } catch (error) { mockRetry = error instanceof Error && error.name === 'AbortError' ? null : work; return false } },
@@ -43,6 +43,8 @@ jest.mock('expo-router', () => ({
   },
 }))
 jest.mock('../AppProvider', () => ({ useApp: () => mockApp }))
+let mockSavedPlace: { cueId: string; positionMs: number | null; durationMs: number | null } | null = null
+jest.mock('../../storage/run-checkpoint', () => ({ readRunCheckpoint: () => mockSavedPlace }))
 jest.mock('../../music/downloads', () => ({ checkedHelperUrl: jest.requireActual('../../music/downloads').checkedHelperUrl, MusicDownloads: { jobs: jest.fn(), search: jest.fn() }, HelperSettings: { read: jest.fn(), save: jest.fn(), resolve: jest.fn() }, hasDownloadTarget: () => true }))
 jest.mock('../../ai/music-recommendations', () => ({ recommendMusic: jest.fn() }))
 
@@ -54,7 +56,9 @@ beforeEach(() => {
   jest.clearAllMocks(); mockTaskResults.length = 0; mockRetry = null
   mockApp.busy = false; mockApp.liveSession = false; mockApp.checks = { local: true, readable: true, order: true }
   mockApp.voiceStatus = null
-  mockApp.session = { ...mockApp.session, engineAvailable: true, phase: 'ready', selectedCueId: 'opening', pendingCommandIds: [] }
+  mockApp.session = { ...mockApp.session, engineAvailable: true, phase: 'ready', selectedCueId: 'opening', pendingCommandIds: [], resumePoint: null }
+  mockApp.recoverShow.mockResolvedValue(true)
+  mockSavedPlace = null
   mockApp.armShow.mockResolvedValue(false); mockApp.exitShow.mockResolvedValue(true)
   mockLibrary.select.mockResolvedValue(undefined); mockLibrary.importAudio.mockResolvedValue(null); mockLibrary.shareBackup.mockResolvedValue(undefined)
   jest.mocked(MusicDownloads.jobs).mockResolvedValue([]); jest.mocked(MusicDownloads.search).mockResolvedValue([])
@@ -74,10 +78,19 @@ describe('whole-workflow usability protections without provider requests', () =>
   it.each(['SYSTEM_AUDIO_SUPPRESSED', 'PLAYBACK_FAULT: system_media_muted', 'PLAYBACK_FAULT: dnd_filter_changed'])('explains system audio recovery before a generic playback error: %s', (error) => {
     expect(operationErrorKey(error)).toBe('use.audio.suppressed')
   })
+  it('offers the saved place after the app was killed as a separate choice, behind the same checks', async () => {
+    const name = new RegExp(`^${messages.en['checkpoint.arm']}`)
+    const ordinary = render(wrap(<PreflightScreen />)); expect(ordinary.queryByRole('button', { name })).toBeNull(); ordinary.unmount()
+    mockSavedPlace = { cueId: 'opening', positionMs: 42_300, durationMs: 78_000 }; mockApp.checks = { ...mockApp.checks, order: false }
+    const screen = render(wrap(<PreflightScreen />)); expect(screen.getByRole('button', { name })).toBeDisabled()
+    mockApp.checks = { ...mockApp.checks, order: true }; screen.rerender(wrap(<PreflightScreen />)); mockApp.armShow.mockResolvedValue(true)
+    await act(async () => { fireEvent.press(screen.getByRole('button', { name: `${messages.en['checkpoint.arm']} · 0:42 · ${sampleShow.cues.opening!.name}` })) })
+    expect(mockApp.armShow).toHaveBeenCalledTimes(1); expect(mockApp.armShow).toHaveBeenCalledWith(mockSavedPlace); expect(mockRouter.replace).toHaveBeenCalledWith('/run')
+  })
   it('explains system sound policies without pretending to detect or change them', () => {
     const screen = render(wrap(<PreflightScreen />))
     expect(screen.getByText(messages.en['use.audio.media'])).toBeTruthy()
-    fireEvent.press(screen.getByRole('button', { name: messages.en['preflight.notifications'] }))
+    fireEvent.press(screen.getByRole('button', { name: messages.en['quiet.limits'] }))
     expect(screen.getByText(messages.en['use.audio.dnd'])).toBeTruthy()
     expect(mockApp.armShow).not.toHaveBeenCalled()
     screen.unmount()
@@ -91,8 +104,9 @@ describe('whole-workflow usability protections without provider requests', () =>
     mockApp.session.phase = phase
     const exiting = deferred<boolean>(); mockApp.exitShow.mockReturnValueOnce(exiting.promise)
     const screen = render(wrap(<RecoveryScreen />))
-    expect(screen.getByText(messages.en['use.audio.recovery'])).toBeTruthy()
-    for (const key of ['recovery.replay', 'recovery.previous', 'recovery.skip', 'recovery.select', 'recovery.armed'] as const) {
+    expect(screen.getByText(messages.en['interrupt.body'])).toBeTruthy()
+    expect(screen.queryByRole('button', { name: messages.en['recovery.armed'] })).toBeNull()
+    for (const key of ['recovery.replay', 'recovery.previous', 'recovery.skip', 'recovery.select'] as const) {
       expect(screen.getByRole('button', { name: messages.en[key] })).toBeDisabled()
       fireEvent.press(screen.getByRole('button', { name: messages.en[key] }))
     }
@@ -108,6 +122,16 @@ describe('whole-workflow usability protections without provider requests', () =>
     expect(mockApp.armShow).not.toHaveBeenCalled()
   })
 
+  it('returns from a call to the same place with one press, and stays put while the call is still active', async () => {
+    mockApp.session = { ...mockApp.session, phase: 'interrupted', resumePoint: { cueId: 'opening', positionMs: 42_300, durationMs: 78_000 } }
+    mockApp.recoverShow.mockResolvedValueOnce(false)
+    const screen = render(wrap(<RecoveryScreen />)); const name = `${messages.en['interrupt.getReady']} · 0:42 · ${sampleShow.cues.opening!.name}`
+    await act(async () => { fireEvent.press(screen.getByRole('button', { name })) })
+    expect(mockRouter.replace).not.toHaveBeenCalled(); expect(screen.getByText(messages.en['interrupt.failed'])).toBeTruthy()
+    await act(async () => { fireEvent.press(screen.getByRole('button', { name: messages.en['interrupt.fromStart'] })) })
+    expect(mockApp.recoverShow.mock.calls).toEqual([[false], [true]]); expect(mockRouter.replace).toHaveBeenCalledWith('/run')
+    expect(mockApp.startCue).not.toHaveBeenCalled(); expect(mockApp.exitShow).not.toHaveBeenCalled()
+  })
   it('does not leave Recovery if silent shutdown fails, and returns rehearsal to its silent preparation', async () => {
     mockApp.session.phase = 'interrupted'; mockApp.session.sessionPurpose = 'rehearsal'
     mockApp.exitShow.mockResolvedValueOnce(false)

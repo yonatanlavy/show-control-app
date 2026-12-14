@@ -28,13 +28,15 @@ This document governs engineering behavior, QA, release evidence, and the operat
 | Voice limit reached | Refuse new non-safety voice, emit capacity event, preserve active voices; panic still preempts | Kill an arbitrary active cue silently |
 | Duplicate/held input | Suppress by defined phase/repeat/debounce policy | Fire multiple `GO`s unpredictably |
 | Dispatch without acknowledgement | Show uncertain command; do not retry audible command; expose recovery | Assume success or auto-replay |
-| Audio interruption/focus loss | Follow native safe pause/fade/stop policy; mark interrupted; require deliberate resume | Continue or resume secretly |
+| Audio interruption/focus loss | Follow native safe stop policy; mark interrupted; keep the measured place; require deliberate resume | Continue or resume secretly |
+| Short sound that only asks others to duck (notification chime, navigation prompt) | Keep the show playing at its own level | Stop or turn down a live song for a chime |
+| Do Not Disturb changes while media stays audible | Keep playing; stop only for muted media or total silence | Stop a healthy show because a schedule changed |
 | Route loss/change | Safe stop/fade; show old/new route and uncertainty; return through recovery/preflight | Silently reroute to speaker or resume |
 | Controller disconnect | Keep touch controls; warn; allow reconnect/test or continue by touch | Exit Run or disable panic |
 | Healthy app background/lock | Continue playback and supported control through iOS audio background/remote commands or Android MediaSessionService; keep exact state | Suspend merely because UI is hidden, or claim verified before device gates pass |
-| Calls/Siri/alarms/audio-focus loss | Enter Interrupted/safe state; require explicit resume | Auto-resume after the interruption |
+| Calls/Siri/alarms/audio-focus loss | Enter Interrupted/safe state; one touch on **Get ready** prepares the same run at the same place in silence, and a separate GO starts it. While the call is active the attempt is refused and the place is kept | Auto-resume after the interruption, or let a remote alone restart sound |
 | Output-route removal | Immediately mute/stop before device-speaker fallback; require route recovery | Leak show audio from the phone/tablet speaker |
-| Process/OS kill or crash | Persist no “playing” assumption; relaunch to recovery, never audio | Restore audible state automatically |
+| Process/OS kill or crash | Persist no “playing” assumption; relaunch silent. A performance keeps only its last place, offered in Preflight as a separate deliberate choice | Restore audible state automatically |
 | Save/import/disk-full failure | Roll back transaction; retain previous revision; clean staging where safe | Leave a half-visible show/media record |
 | Migration failure | Restore pre-migration copy or open read-only recovery/export path | Continue with mixed schema |
 | Commercial/network failure | Hide optional surface; leave all core paths operational | Block library, Run, panic, recovery, import/export |
@@ -55,7 +57,7 @@ This document governs engineering behavior, QA, release evidence, and the operat
 ### Before a run of shows
 
 - Freeze the known-good app/OS configuration. Disable automatic OS/app updates where controllable. The app's initial Expo update configuration is disabled; verify the installed build identity.
-- Remove/disable unrelated notifications, calls where possible, alarms, and voice-assistant announcements. Use Do Not Disturb/Focus. Lock-screen/background support is required, but test it rather than relying on it; keeping the visible armed screen available remains operationally useful.
+- Remove/disable unrelated notifications, calls where possible, alarms, and voice-assistant announcements. On Android 10 or newer, allow Show Control's automatic Do Not Disturb; it is on only while a performance is armed. On iPhone, turn on Focus yourself. Lock-screen/background support is required, but test it rather than relying on it; keeping the visible armed screen available remains operationally useful.
 - Carry: primary and backup controller, spare/charged batteries, manual touchscreen path, power, second cable, second adapter/interface, DI as appropriate, second device or emergency playlist, and written cue order.
 - Verify the exported bundle imports and plays locally on the backup device. A copied archive is not a backup until restored and tested.
 

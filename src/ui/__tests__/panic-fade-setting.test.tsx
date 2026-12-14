@@ -24,6 +24,7 @@ jest.mock('../AppProvider', () => ({ useApp: () => mockApp }))
 jest.mock('../library-screens', () => ({ OperationStatus: () => null }))
 jest.mock('../BackupPanel', () => ({ BackupPanel: () => null }))
 jest.mock('../BackgroundReliabilityPanel', () => ({ BackgroundReliabilityPanel: () => null }))
+jest.mock('../QuietModeControl', () => ({ QuietModeControl: () => null }))
 
 const increase = `${messages.en['common.increase']} · ${messages.en['editor.fadeOut']}`
 function open() {

@@ -5,6 +5,7 @@ import {
   type EngineEvent,
   type NativeRunState,
   type PreparedNativeSession,
+  type ResumePoint,
   type SessionPurpose,
   type Subscription,
 } from '../audio';
@@ -52,6 +53,8 @@ export interface ShowSessionState {
   readonly progressCueId: Id;
   readonly progressPositionMs: number | null;
   readonly progressDurationMs: number | null;
+  /** Interrupted: where the run stopped. Ready: where the next GO begins. */
+  readonly resumePoint?: ResumePoint | null;
   readonly pendingCommandIds: readonly number[];
   readonly lastEvent: EngineEvent | null;
 }
@@ -101,6 +104,13 @@ function errorDetail(error: unknown): string {
   return error instanceof Error ? error.message : 'The native audio engine reported an unknown failure.';
 }
 
+/** Keep native's reason: an active call is worth retrying, a broken owner is not. */
+function preparationDetail(error: unknown): string {
+  const detail = errorDetail(error);
+  const code = typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code : '';
+  return code && !detail.includes(code) ? `${code}: ${detail}` : detail;
+}
+
 function initialState(engineAvailable: boolean, detail: string): ShowSessionState {
   return Object.freeze({
     sessionPurpose: 'performance',
@@ -123,9 +133,20 @@ function initialState(engineAvailable: boolean, detail: string): ShowSessionStat
     progressCueId: '',
     progressPositionMs: null,
     progressDurationMs: null,
+    resumePoint: null,
     pendingCommandIds: Object.freeze([]),
     lastEvent: null,
   });
+}
+
+/** Accept a place only inside this exact run; a bad position means the beginning. */
+export function validResumePoint(value: unknown, snapshot: RunSnapshot): ResumePoint | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Partial<ResumePoint>;
+  if (typeof raw.cueId !== 'string' || !snapshot.cueOrder.includes(raw.cueId)) return null;
+  const durationMs = typeof raw.durationMs === 'number' && Number.isFinite(raw.durationMs) && raw.durationMs > 0 ? raw.durationMs : null;
+  const positionMs = typeof raw.positionMs === 'number' && Number.isFinite(raw.positionMs) && raw.positionMs > 0 && (durationMs === null || raw.positionMs < durationMs) ? raw.positionMs : null;
+  return Object.freeze({ cueId: raw.cueId, positionMs, durationMs });
 }
 
 const maxPreparedSnapshotCharacters = 8 * 1024 * 1024;
@@ -288,7 +309,7 @@ export class ShowSession {
     if (!this.engineSubscription) this.engineSubscription = this.options.engine?.subscribe((event) => this.handleEngineEvent(event)) ?? null;
   }
 
-  async prepareShow(show: Show, setId: Id, profiles: readonly ControllerProfile[] = [], sessionPurpose: SessionPurpose = 'performance'): Promise<PrepareShowResult> {
+  async prepareShow(show: Show, setId: Id, profiles: readonly ControllerProfile[] = [], sessionPurpose: SessionPurpose = 'performance', place?: ResumePoint): Promise<PrepareShowResult> {
     if (this.attaching || this.state.nativeSessionPending) return { ok: false, detail: 'Wait for the existing native session to be inspected or exited.' };
     this.listenToEngine();
     const generation = ++this.prepareGeneration;
@@ -305,7 +326,61 @@ export class ShowSession {
     }
 
     const snapshot = cloneAndFreeze(compiled.snapshot);
+    return this.prepareCompiled(snapshot, sessionPurpose, generation, validResumePoint(place, snapshot));
+  }
+
+  /** True when the same immutable run can be made ready again in place. */
+  canRecover(): boolean {
+    return this.options.engine !== null && this.state.snapshot !== null && !this.state.nativeSessionPending && !this.attaching &&
+      ['interrupted', 'fault'].includes(this.state.phase);
+  }
+
+  /**
+   * Deliberately make the interrupted run ready again, at the place it stopped.
+   *
+   * This prepares the already accepted immutable snapshot; it never compiles
+   * newer edits and never starts audio. While a call is still active native
+   * refuses, and the place is kept here for another deliberate attempt.
+   */
+  async recoverShow(fromBeginning = false): Promise<PrepareShowResult> {
+    const { snapshot, sessionPurpose, phase } = this.state;
+    if (!this.canRecover() || !snapshot || !this.options.engine) return { ok: false, detail: 'There is no interrupted run to recover.' };
+    this.listenToEngine();
+    const generation = ++this.prepareGeneration;
+    const place = this.state.resumePoint ?? null;
+    this.acceptingPlaybackCommands = false;
+    this.router?.invalidatePendingCommands();
+    this.failedPrepareGeneration = null;
+    const keepPlace = (detail: string) => {
+      const interruptedAgain = this.state.phase === 'interrupted';
+      this.blockPlaybackForRecovery();
+      // A call or muted media ends by itself. Anything else needs a new owner,
+      // which the next attempt creates because the phase stays 'fault'.
+      const waiting = interruptedAgain || /AUDIO_INTERRUPTED|AUDIO_FOCUS_DENIED|SYSTEM_AUDIO_SUPPRESSED/.test(detail);
+      this.patch({ phase: waiting ? 'interrupted' : 'fault', detail, resumePoint: place });
+    };
+    if (phase === 'fault') {
+      // A faulted owner cannot certify itself. Replace it before preparing.
+      this.patch({ phase: 'preparing', detail: 'Replacing the faulted native audio owner.' });
+      try { await this.options.engine.shutdown(); }
+      catch (error) {
+        if (generation !== this.prepareGeneration) return { ok: false, detail: 'A newer preparation replaced this run.' };
+        const detail = errorDetail(error);
+        this.patch({ phase: 'fault', detail });
+        return { ok: false, detail };
+      }
+      if (generation !== this.prepareGeneration) return { ok: false, detail: 'A newer preparation replaced this run.' };
+    }
+    this.playbackRecoveryRequired = false;
+    const wanted = place && fromBeginning ? { ...place, positionMs: null } : place;
+    const result = await this.prepareCompiled(snapshot, sessionPurpose, generation, wanted);
+    if (!result.ok && generation === this.prepareGeneration) keepPlace(result.detail);
+    return result;
+  }
+
+  private async prepareCompiled(snapshot: RunSnapshot, sessionPurpose: SessionPurpose, generation: number, place: ResumePoint | null): Promise<PrepareShowResult> {
     this.resetRunTracking();
+    const firstIndex = Math.max(0, place ? snapshot.cueOrder.indexOf(place.cueId) : 0);
 
     if (!this.options.engine) {
       const detail = this.options.unavailableReason ?? 'The native audio engine is unavailable.';
@@ -324,11 +399,14 @@ export class ShowSession {
       phase: 'preparing',
       detail: 'Preparing local audio in the native engine.',
       snapshot,
-      nextCueId: snapshot.cueOrder[0] ?? '',
+      nextCueIndex: firstIndex,
+      nextCueId: snapshot.cueOrder[firstIndex] ?? '',
+      resumePoint: place,
     });
 
     try {
-      if (sessionPurpose === 'rehearsal') await this.options.engine.prepare(snapshot, sessionPurpose);
+      if (place) await this.options.engine.prepare(snapshot, sessionPurpose, { resumePoint: place });
+      else if (sessionPurpose === 'rehearsal') await this.options.engine.prepare(snapshot, sessionPurpose);
       else await this.options.engine.prepare(snapshot);
       if (generation !== this.prepareGeneration) {
         return { ok: false, detail: 'A newer preparation replaced this run.' };
@@ -336,7 +414,7 @@ export class ShowSession {
       if (this.failedPrepareGeneration === generation || this.state.phase === 'interrupted' || this.state.phase === 'fault') {
         return { ok: false, detail: this.state.detail };
       }
-      this.patch({ phase: 'ready', detail: 'The immutable run snapshot is prepared.' });
+      this.patch({ phase: 'ready', detail: 'The immutable run snapshot is prepared.', ...(place ? { selectedCueId: place.cueId } : {}) });
       if (snapshot.schemaVersion === 2) await this.reconcile();
       if (generation !== this.prepareGeneration) {
         return { ok: false, detail: 'A newer preparation replaced this run.' };
@@ -351,7 +429,7 @@ export class ShowSession {
       if (generation !== this.prepareGeneration) {
         return { ok: false, detail: 'A newer preparation replaced this run.' };
       }
-      const detail = errorDetail(error);
+      const detail = preparationDetail(error);
       this.patch({ phase: 'fault', detail });
       return { ok: false, detail };
     }
@@ -554,16 +632,29 @@ export class ShowSession {
     });
   }
 
+  /** Where this run is, or stopped. It only describes a place and never starts audio. */
+  currentPlace(): ResumePoint | null { return this.playbackRecoveryRequired ? this.state.resumePoint ?? null : this.observedPlace(); }
+
+  /** Native's own observation replaces this; it covers a lost or older owner. */
+  private observedPlace(): ResumePoint | null {
+    const { snapshot, currentCueId, selectedCueId, nextCueId, progressCueId, progressPositionMs, progressDurationMs, resumePoint } = this.state;
+    if (!snapshot) return null;
+    const running = currentCueId !== '' && (this.state.activeVoiceCount > 0 || snapshot.transportMode === 'oms');
+    if (running) return validResumePoint({ cueId: currentCueId, ...(progressCueId === currentCueId ? { positionMs: progressPositionMs, durationMs: progressDurationMs } : {}) }, snapshot);
+    return resumePoint ?? validResumePoint({ cueId: (snapshot.transportMode === 'oms' && selectedCueId) || nextCueId }, snapshot);
+  }
+
   /** A new preparation is the only operation that reopens audible admission. */
   private blockPlaybackForRecovery(): Partial<ShowSessionState> {
     this.acceptingPlaybackCommands = false;
+    const resumePoint = this.currentPlace();
     if (!this.playbackRecoveryRequired) {
       this.playbackRecoveryRequired = true;
       this.router?.invalidatePendingCommands();
     }
     this.pendingMainGo.clear();
     this.acknowledgements.clear();
-    return { countdownRemainingMs: 0, hasPendingActions: null, mainSequenceVoiceCount: null, progressCueId: '', progressPositionMs: null, progressDurationMs: null, pendingCommandIds: Object.freeze([]) };
+    return { resumePoint, countdownRemainingMs: 0, hasPendingActions: null, mainSequenceVoiceCount: null, progressCueId: '', progressPositionMs: null, progressDurationMs: null, pendingCommandIds: Object.freeze([]) };
   }
 
   private handleCancelledCommands(commands: readonly EngineCommand[]): void {
@@ -614,6 +705,8 @@ export class ShowSession {
             (event.currentCueId !== this.state.currentCueId || event.selectedCueId !== this.state.selectedCueId) ? { detail: '' } : {}),
           ...(event.currentCueId !== this.state.currentCueId || event.generation !== this.state.nativeGeneration || work.mainSequenceVoiceCount === 0 ? { progressCueId: '', progressPositionMs: null, progressDurationMs: null } : {}),
           ...work,
+          // An owner that reports no place (older bridge) keeps the observed one.
+          ...(event.resumePoint || event.phase !== 'interrupted' ? { resumePoint: validResumePoint(event.resumePoint, snapshot) } : {}),
           nativeGeneration: event.generation,
           selectedCueId: event.selectedCueId,
           phase: event.phase === 'playing' ? 'running' : event.phase,
@@ -728,6 +821,7 @@ export class ShowSession {
       progressCueId: '',
       progressPositionMs: null,
       progressDurationMs: null,
+      resumePoint: null,
       pendingCommandIds: Object.freeze([...this.pendingMainGo.keys()]),
       ...(event ? { lastEvent: event } : {}),
     });
@@ -757,6 +851,7 @@ export class ShowSession {
       progressCueId: '',
       progressPositionMs: null,
       progressDurationMs: null,
+      resumePoint: null,
       pendingCommandIds: Object.freeze([]),
       lastEvent: null,
     });

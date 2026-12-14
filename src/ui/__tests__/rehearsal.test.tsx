@@ -336,7 +336,7 @@ describe('complete rehearsal UI with the real session provider', () => {
     const screen = mount(); await prepare(screen);
     fireEvent.press(screen.getByRole('button', { name: messages.en['practice.select'] }));
     const choices = within(screen.getByTestId('collection-viewport'));
-    expect(choices.getByRole('button', { name: /^01 · House to stage · 0:10.000$/ })).toBeTruthy();
+    expect(choices.getByRole('button', { name: /^01 · House to stage · 0:10$/ })).toBeTruthy();
     fireEvent.press(choices.getByRole('button', { name: /^02 · House to stage ·/ }));
     await waitFor(() => expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'SELECT', cueId: 'bed' })));
     await publish({ activeVoiceCount: 3 });
@@ -678,7 +678,7 @@ describe('complete rehearsal UI with the real session provider', () => {
     expect(screen.getByRole('button', { name: `${messages.en['run.next']} · Tension bed` })).toBeEnabled()
     expect(screen.getByRole('button', { name: messages.en['recovery.stop'] })).toBeEnabled()
     await act(async () => mockEngineListeners.forEach((listener) => listener({ type: 'INTERRUPTION', reason: 'audio_focus' })))
-    expect(screen.getByText(messages.en['practice.recover'])).toBeTruthy()
+    expect(screen.getByText(messages.en['interrupt.waiting'])).toBeTruthy()
     expect(screen.queryByText(messages.en['run.playbackWarning'])).toBeNull()
   })
 
@@ -687,8 +687,9 @@ describe('complete rehearsal UI with the real session provider', () => {
     const screen = mount(); await waitFor(() => expect(screen.getByRole('button', { name: messages.en['practice.prepare'] })).toBeEnabled())
     fireEvent.press(screen.getByRole('button', { name: messages.en['practice.prepare'] }))
     await waitFor(() => expect(app.session.phase).toBe('fault'))
-    expect(screen.getByText(messages.en['practice.recover'])).toBeTruthy()
-    expect(screen.getByRole('button', { name: `${messages.en['run.go']} · House to stage` })).toBeDisabled()
+    expect(screen.getByText(messages.en['interrupt.failed'])).toBeTruthy()
+    expect(screen.queryByRole('button', { name: new RegExp(`^${messages.en['run.go']} ·`) })).toBeNull()
+    expect(screen.getByRole('button', { name: new RegExp(`^${messages.en['interrupt.getReady']}`) })).toBeEnabled()
     const scroll = screen.UNSAFE_getByType(ScrollView)
     for (const key of ['recovery.stop', 'recovery.fade'] as const) {
       const button = screen.getByRole('button', { name: messages.en[key] })
@@ -700,15 +701,18 @@ describe('complete rehearsal UI with the real session provider', () => {
     expect(mockDispatch).not.toHaveBeenCalled(); expect(mockRouter.replace).not.toHaveBeenCalled()
   })
 
-  it('keeps safety controls reachable through a live interruption while disabling GO', async () => {
+  it('keeps safety controls reachable through a live interruption and offers a silent Get ready instead of GO', async () => {
     const screen = mount(); await prepare(screen)
     await act(async () => mockEngineListeners.forEach((listener) => listener({ type: 'INTERRUPTION', reason: 'audio_focus' })))
-    expect(screen.getByText(messages.en['practice.recover'])).toBeTruthy()
+    expect(screen.getByText(messages.en['interrupt.waiting'])).toBeTruthy()
     expect(screen.queryByText(messages.en['run.playbackWarning'])).toBeNull()
-    expect(screen.getByRole('button', { name: `${messages.en['run.go']} · Tension bed` })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: new RegExp(`^${messages.en['run.go']} ·`) })).toBeNull()
     fireEvent.press(screen.getByRole('button', { name: messages.en['recovery.fade'] }))
     fireEvent.press(screen.getByRole('button', { name: messages.en['recovery.stop'] }))
     expect(mockUrgent.mock.calls.map(([command]) => command.type)).toEqual(['PANIC_FADE', 'STOP_ALL'])
+    await act(async () => { fireEvent.press(screen.getByRole('button', { name: new RegExp(`^${messages.en['interrupt.getReady']}`) })) })
+    await waitFor(() => expect(mockPrepare).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(app.session.phase).toBe('ready'))
     expect(mockDispatch).not.toHaveBeenCalled()
   })
 

@@ -40,7 +40,10 @@ fun main() {
   monitor.reset(normal)
   repeat(3) { check(monitor.observe(normal) == null) }
   check(monitor.observe(unavailable) == null)
-  check(monitor.observe(priorityWithMedia) == "dnd_filter_changed") { "Unknown reads must not erase the last observed filter" }
+  check(monitor.observe(priorityWithMedia) == null) { "Do Not Disturb turning on by schedule must not stop audible media" }
+  check(monitor.observe(alarmsWithMedia) == null && monitor.observe(normal) == null) { "Filter changes with audible media are healthy in both directions" }
+  check(monitor.observe(unavailable) == null)
+  check(monitor.observe(SystemAudioObservation(2, null)) == "dnd_filter_changed") { "Unknown reads must not erase the last observed filter, and an unreadable mute makes a change unsafe" }
   repeat(3) { check(monitor.observe(SystemAudioObservation(2, true)) == null) }
   check(monitor.observe(normal) == null) { "Disabling DND must not create automatic recovery or repeated interruption events" }
 
@@ -52,7 +55,9 @@ fun main() {
   monitor.reset(unavailable)
   check(monitor.observe(unavailable) == null)
   check(monitor.observe(normal) == null) { "First known status after an unavailable query is a baseline, not a proven filter change" }
-  check(monitor.observe(alarmsWithMedia) == "dnd_filter_changed")
+  check(monitor.observe(SystemAudioObservation(4, true)) == "system_media_muted")
+  monitor.reset(normal)
+  check(monitor.observe(SystemAudioObservation(3, false)) == "system_media_muted") { "Total silence always stops" }
 
   // Ringer silent/vibrate has no input into this policy. A device still
   // reporting MEDIA unmuted and the same DND filter remains admissible.
@@ -69,5 +74,5 @@ fun main() {
   check(gate.isBlocked) { "Fresh system observations alone cannot clear the audio latch" }
   check(!gate.recover(gate.epoch, focusGranted = false) && gate.isBlocked)
   check(gate.recover(gate.epoch, focusGranted = true) && !gate.isBlocked)
-  println("PASS system MEDIA policy: DND transitions, same-filter media mute, unchanged/unknown reads, no ringer inference and no DND-off auto-resume")
+  println("PASS system MEDIA policy: harmless DND transitions, unreadable mute during a transition, same-filter media mute, unchanged/unknown reads, no ringer inference and no DND-off auto-resume")
 }

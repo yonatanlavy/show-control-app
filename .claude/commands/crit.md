@@ -1,0 +1,1 @@
+Find the nearest `.agents/skill-profiles/crit.md` from the current directory without walking above the Git root, read it completely, and apply it to `$ARGUMENTS` and the current request. Audit only the current turn's changes and affected files. Higher-priority instructions win.

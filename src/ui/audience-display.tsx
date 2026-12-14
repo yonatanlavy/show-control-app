@@ -7,7 +7,7 @@ import { isCriticalSessionActive } from '../runtime'
 import { useApp } from './AppProvider'
 import { OperationStatus } from './library-screens'
 import { useMounted } from './navigation'
-import { AppShell, AppText, Badge, Button, CoverTile, Disclosure, SectionCard, SectionHeader, StatusBanner, Surface, SwitchRow, uiStyles } from './primitives'
+import { AppShell, AppText, Badge, Button, CoverTile, Disclosure, IconTile, SectionCard, SectionHeader, StatusBanner, Surface, SwitchRow, uiStyles } from './primitives'
 
 /** Original static, direction-neutral physical layout; it contains no private show data. */
 function AudienceDiagram() {
@@ -92,13 +92,13 @@ export function AudienceDisplayPanel() {
       {status?.testing ? <Button label={t('audience.endTest')} onPress={() => task(async () => { patternOwned.current = false; await ShowVisual.endTestPattern(); await refresh() }, true)} /> : <Button label={t('audience.test')} variant="primary" disabled={disabled || !status?.connected || !status.enabled} onPress={() => task(async () => { patternOwned.current = true; const value = await ShowVisual.testPattern({ title: t('audience.testTitle'), caption: t('audience.testCaption') }); if (!mounted.current || !patternOwned.current) await ShowVisual.endTestPattern(); else accept(value) })} />}
       <Button label={t('visual.blackout')} variant="danger" disabled={!status?.available} onPress={() => task(async () => { patternOwned.current = false; await ShowVisual.blackout(); await refresh() }, true)} />
     </Surface>
-    <SectionCard icon="music" title={t('visual.fallback')} caption={t('audience.fallbackHelp')}>
+    <SectionCard icon="display" title={t('visual.fallback')} caption={t('audience.fallbackHelp')}>
       <View style={uiStyles.row}><CoverTile title={show?.name ?? t('visual.fallback')} uri={fallback?.kind === 'image' ? fallback.localUri : undefined} large /><View style={uiStyles.grow}><AppText tone="label">{fallback ? t('visual.fallback') : t('audience.noFallback')}</AppText>{fallback ? <AppText tone="caption" muted>{fallback.width} × {fallback.height}</AppText> : null}</View></View>
       <View style={uiStyles.wrap}><Button label={t(fallback ? 'audience.replace' : 'visual.fallback')} disabled={disabled || !show} onPress={replace} /><Button label={t('audience.remove')} variant="ghost" disabled={disabled || !fallback} onPress={remove} /></View>
       <AppText tone="caption" muted>{t('audience.precedence')}</AppText>
     </SectionCard>
-    <Surface><Disclosure title={t('refine.connectionGuide')}><AppText>{t('audience.cable')}</AppText><AppText tone="caption" muted>{t('audience.hardware')}</AppText><AudienceDiagram /><AppText>{t('audience.privacy')}</AppText><AppText tone="caption" muted>{t('audience.videoHelp')}</AppText></Disclosure></Surface>
-    <Disclosure title={t('common.diagnostics')}><AppText selectable tone="caption">{status ? status.detail : t(failed ? 'state.unavailable' : 'common.loading')}</AppText><Badge label={t(status?.displayDetected ? 'audience.detected' : 'audience.notDetected')} /></Disclosure>
+    <Disclosure title={t('refine.connectionGuide')} leading={<IconTile icon="display" tone="neutral" />}><Surface><AppText>{t('audience.cable')}</AppText><AppText tone="caption" muted>{t('audience.hardware')}</AppText><AudienceDiagram /><AppText>{t('audience.privacy')}</AppText><AppText tone="caption" muted>{t('audience.videoHelp')}</AppText></Surface></Disclosure>
+    <Disclosure title={t('common.diagnostics')} leading={<IconTile icon="info" tone="neutral" />}><Surface><AppText selectable tone="caption">{status ? status.detail : t(failed ? 'state.unavailable' : 'common.loading')}</AppText><Badge label={t(status?.displayDetected ? 'audience.detected' : 'audience.notDetected')} /></Surface></Disclosure>
   </AppShell>
 }
 

@@ -10,3 +10,9 @@ export function parseSeconds(text: string): number | null {
   const value = Math.round(Number(clean) * 1000)
   return Number.isSafeInteger(value) && value >= 0 ? value : null
 }
+
+/** Whole-second duration for lists; exact source times stay in the editor and rehearsal tools. */
+export function listClock(milliseconds: number) {
+  const seconds = Math.floor(Math.max(0, Number.isFinite(milliseconds) ? milliseconds : 0) / 1000)
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+}

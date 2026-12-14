@@ -17,8 +17,9 @@ internal fun systemAudioSuppressionReason(observation: SystemAudioObservation): 
   else -> null
 }
 
-/** Command-thread-owned observations. A single change invalidates this
- * preparation; unknown reads neither certify sound nor erase a known filter.
+/** Command-thread-owned observations. Media mute, total silence and calls stop
+ * this preparation. Do Not Disturb turning on or off while MEDIA is observably
+ * audible is not a fault; only an unreadable mute state makes a change unsafe.
  */
 internal class SystemAudioPolicyMonitor {
   private var lastKnownFilter: Int? = null
@@ -38,7 +39,7 @@ internal class SystemAudioPolicyMonitor {
     if (interrupted) return null
     val reason = when {
       systemAudioSuppressionReason(observation) != null -> systemAudioSuppressionReason(observation)
-      changed -> "dnd_filter_changed"
+      changed && observation.mediaMuted == null -> "dnd_filter_changed"
       else -> null
     }
     if (reason != null) interrupted = true

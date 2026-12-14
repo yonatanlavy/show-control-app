@@ -20,6 +20,7 @@ const mockApp = {
 jest.mock('../AppProvider', () => ({ useApp: () => mockApp }))
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter }))
 jest.mock('../BackgroundReliabilityPanel', () => ({ BackgroundReliabilityPanel: () => null }))
+jest.mock('../QuietModeControl', () => ({ QuietModeControl: () => null }))
 function LocaleSelection({ locale }: { locale: Locale }) { const { setLocale } = useI18n(); useEffect(() => setLocale(locale), [locale, setLocale]); return null }
 function view(Page: typeof PreflightScreen | typeof RehearsalScreen, locale: Locale = 'en') { return <SafeAreaInsetsContext.Provider value={{ top: 0, bottom: 0, left: 0, right: 0 }}><I18nProvider><LocaleSelection locale={locale} /><Page /></I18nProvider></SafeAreaInsetsContext.Provider> }
 const identity = () => ({ showId: mockApp.show.id, setId: mockApp.set.id, revisionId: mockApp.show.revisionId })

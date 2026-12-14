@@ -10,14 +10,14 @@ import { FeedbackContext } from '../feedback'
 
 const mockRouter = { push: jest.fn(), replace: jest.fn(), dismissAll: jest.fn() }
 const mockLibrary = { createShow: jest.fn(), renameShow: jest.fn(), removeShow: jest.fn(), exportBackup: jest.fn().mockResolvedValue('file:///library/backup.zip'), shareBackup: jest.fn().mockResolvedValue(undefined), importBackup: jest.fn(), select: jest.fn(), updateCue: jest.fn(), waveform: jest.fn().mockResolvedValue([0.2, 0.8, 0.4]), history: jest.fn().mockResolvedValue([]), trash: jest.fn().mockResolvedValue([]), saveShow: jest.fn(), getSnapshot: () => mockApp.libraryState }
-const mockPanic = jest.fn(); const mockPrevious = jest.fn(); const mockGo = jest.fn(); const mockSelect = jest.fn(); const mockStart = jest.fn()
+const mockPanic = jest.fn(); const mockPrevious = jest.fn(); const mockGo = jest.fn(); const mockRecoverShow = jest.fn(); const mockSelect = jest.fn(); const mockStart = jest.fn()
 const mockCompiled = compileRunSnapshot(sampleShow, sampleShow.sets[0]!.id, sampleControllerProfiles)
 if (!mockCompiled.ok) throw new Error('The Run fixture must compile to a real immutable media shape')
 const mockApp = {
   show: sampleShow, set: sampleShow.sets[0], library: mockLibrary,
   libraryState: { shows: [sampleShow], selectedShowId: sampleShow.id, settings: { locale: 'en', theme: 'darkBlue' }, status: 'ready', saving: false, controllerProfiles: [] },
   runTask: async (work: () => Promise<unknown>) => { await work(); return true }, busy: false, error: null as string | null, clearError: jest.fn(),
-  touchGuard: false, blackout: false, setTouchGuard: jest.fn(), setBlackout: jest.fn(), go: mockGo, panic: mockPanic, stopAll: jest.fn(), pauseResume: jest.fn(),
+  touchGuard: false, blackout: false, setTouchGuard: jest.fn(), setBlackout: jest.fn(), go: mockGo, recoverShow: mockRecoverShow, panic: mockPanic, stopAll: jest.fn(), pauseResume: jest.fn(),
   replay: jest.fn(), previous: mockPrevious, skip: jest.fn(), selectCue: mockSelect, startCue: mockStart, exitShow: jest.fn().mockResolvedValue(true),
   session: { phase: 'ready', snapshot: { ...mockCompiled.snapshot, transportMode: 'oms' }, activeVoiceCount: 0, pendingCommandIds: [], selectedCueId: 'opening', currentCueId: '', nextCueId: 'bed', countdownRemainingMs: 0, currentCueIndex: 0, nextCueIndex: 1, nativeSessionPending: false, hasPendingActions: false, detail: '', progressCueId: '', progressPositionMs: null, progressDurationMs: null },
   currentCueId: '', nextCueId: 'bed', cueIndex: 0, preview: jest.fn(), stopPreview: jest.fn().mockResolvedValue(undefined),
@@ -168,7 +168,7 @@ describe('connected OMS UI', () => {
       expect(screen.getByLabelText(messages.en['run.elapsed']).props.accessibilityValue.text).toBe(messages.en['common.notMeasured'])
       expect(screen.getByLabelText(messages.en['run.remaining']).props.accessibilityValue.text).toBe(messages.en['common.notMeasured'])
       expect(screen.getByRole('progressbar').props.accessibilityValue).toEqual({ text: messages.en['common.notMeasured'] })
-      expect(StyleSheet.flatten(screen.getByRole('button', { name: /^GO/ }).props.style)).toMatchObject({ minHeight: goStyle.minHeight, paddingVertical: goStyle.paddingVertical })
+      expect(StyleSheet.flatten(screen.getByRole('button', { name: new RegExp(`^${messages.en['interrupt.getReady']}`) }).props.style)).toMatchObject({ minHeight: goStyle.minHeight, paddingVertical: goStyle.paddingVertical })
     } finally { Object.assign(mockApp.session, before) }
   })
 
@@ -181,8 +181,11 @@ describe('connected OMS UI', () => {
     const panicStyle = dimensions(screen.getByRole('button', { name: panicName }).props.style)
     mockApp.touchGuard = true; mockApp.blackout = true; mockApp.session.phase = 'interrupted'
     screen.rerender(wrap(<RunScreen />))
-    expect(screen.getByRole('button', { name: /^GO/ })).toBeDisabled()
-    expect(dimensions(screen.getByRole('button', { name: /^GO/ }).props.style)).toEqual(goStyle)
+    // The GO slot never moves. It now only prepares silently, so it cannot start sound.
+    expect(screen.queryByRole('button', { name: /^GO/ })).toBeNull()
+    const ready = screen.getByRole('button', { name: messages.en['interrupt.getReady'] })
+    expect(dimensions(ready.props.style)).toEqual(goStyle)
+    fireEvent.press(ready); expect(mockRecoverShow).toHaveBeenCalledTimes(1); expect(mockGo).not.toHaveBeenCalled()
     expect(dimensions(screen.getByRole('button', { name: panicName }).props.style)).toEqual(panicStyle)
     expect(screen.getByRole('button', { name: panicName })).toBeEnabled()
     expect(screen.getByRole('button', { name: messages.en['run.recovery'] })).toBeEnabled()
@@ -191,6 +194,20 @@ describe('connected OMS UI', () => {
     expect(mockRouter.push).toHaveBeenCalledWith('/recovery')
     expect(mockGo).not.toHaveBeenCalled()
     mockApp.touchGuard = false; mockApp.blackout = false
+  })
+  it('names the exact place GO continues from after a call', () => {
+    const before = { ...mockApp.session }
+    try {
+      const name = sampleShow.cues.opening!.name
+      Object.assign(mockApp.session, { snapshot: { ...mockCompiled.snapshot, transportMode: 'oms' }, phase: 'interrupted', currentCueId: '', selectedCueId: 'opening', activeVoiceCount: 0, resumePoint: { cueId: 'opening', positionMs: 42_300, durationMs: 78_000 } })
+      const screen = render(wrap(<RunScreen />))
+      expect(screen.getByRole('button', { name: `${messages.en['interrupt.getReady']} · 0:42 · ${name}` })).toBeEnabled()
+      mockApp.session.phase = 'ready'; screen.rerender(wrap(<RunScreen />))
+      mockGo.mockClear(); mockApp.touchGuard = false
+      fireEvent.press(screen.getByRole('button', { name: `${messages.en['run.go']} · 0:42 · ${name}` })); expect(mockGo).toHaveBeenCalledTimes(1)
+      Object.assign(mockApp.session, { selectedCueId: 'crossfade' }); screen.rerender(wrap(<RunScreen />))
+      expect(screen.queryByRole('button', { name: /0:42/ })).toBeNull()
+    } finally { Object.assign(mockApp.session, before, { resumePoint: null }) }
   })
   it('shows one playlist deletion confirmation and restores management actions on Cancel', () => {
     const screen = render(wrap(<BuilderScreen />))

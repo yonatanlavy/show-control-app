@@ -165,6 +165,8 @@ class ShowAudioService : MediaSessionService() {
     val setId: String = "",
     val revisionId: String = "",
     val presentationLocale: String? = null,
+    val resumePoint: ResumePoint? = null,
+    val quietMode: Boolean = false,
   )
 
   private data class Voice(
@@ -283,6 +285,9 @@ class ShowAudioService : MediaSessionService() {
   private var nextFadeOperationId = 0L
   private var enginePaused = false
   private var recoveryRequired = false
+  /** While interrupted: where the show stopped. While Ready: where the next
+   * deliberate GO begins. It is never consumed by anything but a main start. */
+  private var resumePoint: ResumePoint? = null
   private var selectedIndex = 0
   private var mainCueId: String? = null
   private var mainVoiceId: String? = null
@@ -479,6 +484,7 @@ class ShowAudioService : MediaSessionService() {
       emergencyMuteAll()
       prepared = null
       snapshotJson = null
+      ShowQuietMode.deactivate(this)
       ShowAudioRuntime.whileCurrent(this) { NativeRemoteCoordinator.setArmed(false) }
       recoveryRequired = true
       safeStopInternal("task_removed", emitInterruption = true)
@@ -492,6 +498,7 @@ class ShowAudioService : MediaSessionService() {
     destroyed = true
     shutdownRequested = true
     if (::commands.isInitialized) commands.removeCallbacks(systemAudioCheck)
+    if (ShowAudioRuntime.isCurrent(this)) ShowQuietMode.deactivate(this)
     NativeRemoteCoordinator.endDiagnostics()
     main.removeCallbacks(startupTimeout)
     transportStartup.cancel()?.let { player -> if (::commands.isInitialized) commands.post { releaseTransportPlayer(player) } }
@@ -558,10 +565,18 @@ class ShowAudioService : MediaSessionService() {
         main.post { reject("TRANSPORT_FAILED", TRANSPORT_FAILURE_MESSAGE) }
         return@post
       }
+      var recoveringOwner = false
+      val interruptedAt = resumePoint
       try {
+        val next = parseSnapshot(snapshotJson)
+        // Returning to the same immutable run after an interruption must not
+        // destroy its owner when the call is still active: the place, controller
+        // link and foreground protection survive until a later deliberate retry.
+        recoveringOwner = recoveryRequired && !previewMode && prepared?.let {
+          it.showId == next.showId && it.setId == next.setId && it.revisionId == next.revisionId && it.sessionPurpose == next.sessionPurpose
+        } == true
         beginSystemAudioObservation()
         val preparationEpoch = interruptionGate.epoch
-        val next = parseSnapshot(snapshotJson)
         val admitted = ShowAudioRuntime.whileCurrent(this) {
           if (destroyed || shutdownRequested) false else {
             NativeRemoteCoordinator.setArmed(true)
@@ -580,13 +595,14 @@ class ShowAudioService : MediaSessionService() {
         this.snapshotJson = snapshotJson
         lastBackgroundReadMs = null
         previewMode = false
-        selectedIndex = 0
+        resumePoint = next.resumePoint
+        selectedIndex = next.resumePoint?.let { next.cueOrder.indexOf(it.cueId) }?.coerceAtLeast(0) ?: 0
         mainCueId = null
         transitioning = false
         seenSemanticEvents.clear()
         lastCommandId = -1
         triggerGeneration = ShowAudioRuntime.nextGeneration()
-        goIndex = 0
+        goIndex = selectedIndex
         enginePaused = false
         recoveryRequired = false
         requireSystemAudioAvailable()
@@ -597,6 +613,7 @@ class ShowAudioService : MediaSessionService() {
             throw NativeCommandException("AUDIO_INTERRUPTED", "Audio focus is unavailable or changed during preparation. Wait until the interruption ends and prepare again.")
           }
         }
+        ShowQuietMode.activate(this, next.quietMode && next.sessionPurpose == "performance")
         updateTransportPlayback()
         preparingSnapshot = false
         emit(mapOf("type" to "STATE", "state" to "ready"))
@@ -606,6 +623,14 @@ class ShowAudioService : MediaSessionService() {
         preparingSnapshot = false
         val message = error.message ?: "The run snapshot is invalid."
         val code = (error as? NativeCommandException)?.code ?: "INVALID_SNAPSHOT"
+        if (recoveringOwner && code in setOf("AUDIO_INTERRUPTED", "SYSTEM_AUDIO_SUPPRESSED") && !destroyed && !shutdownRequested && prepared != null) {
+          recoveryRequired = true
+          interruptionGate.interrupt()
+          resumePoint = interruptedAt ?: resumePoint
+          emitRunState()
+          main.post { reject(code, message) }
+          return@post
+        }
         emitFault(code, message)
         // A failed preparation also owns teardown. Keep admission closed and
         // report failure after detachment so an immediate Retry is safe.
@@ -675,6 +700,8 @@ class ShowAudioService : MediaSessionService() {
       if (!previewMode) sendRunBroadcast(mapOf("type" to "SHUTDOWN", "generation" to triggerGeneration))
       prepared = null
       snapshotJson = null
+      resumePoint = null
+      ShowQuietMode.deactivate(this)
       ShowAudioRuntime.whileCurrent(this) { NativeRemoteCoordinator.setArmed(false) }
       safeStopInternal("shutdown", emitInterruption = false)
       lastCommandId = -1
@@ -744,6 +771,7 @@ class ShowAudioService : MediaSessionService() {
         "PANIC_FADE" -> panicFade()
         "STOP_ALL" -> {
           triggerGeneration = ShowAudioRuntime.nextGeneration()
+          if (!recoveryRequired) resumePoint = null
           safeStopInternal("command", emitInterruption = false)
         }
         "FADE" -> fade(
@@ -939,7 +967,7 @@ class ShowAudioService : MediaSessionService() {
     val type = command.optString("type")
     if (previewMode && type !in listOf("PANIC_FADE", "STOP_ALL")) throw NativeCommandException("PREVIEW_ONLY", "Editor audition cannot accept show commands.")
     if (type == "PANIC_FADE") { transitioning = false; panicFade(); return }
-    if (type == "STOP_ALL") { transitioning = false; mainCueId = null; safeStopInternal("semantic_stop", false); return }
+    if (type == "STOP_ALL") { transitioning = false; mainCueId = null; if (!recoveryRequired) resumePoint = null; safeStopInternal("semantic_stop", false); return }
     if (recoveryRequired || interruptionGate.isBlocked) throw NativeCommandException("RECOVERY_REQUIRED", "Prepare again after interruption.")
     when (type) {
       "SCHEDULE" -> {
@@ -972,6 +1000,8 @@ class ShowAudioService : MediaSessionService() {
         if (show.transportMode == "oms") stopMainForSelection() else safeStopInternal("selection", false)
         transitioning = false
         mainCueId = null
+        // Choosing a cue deliberately always means its own beginning.
+        resumePoint = null
         selectedIndex = target
         goIndex = target
         if (type == "START_SELECTED" || type == "REPLAY") startSelectedOms()
@@ -1070,7 +1100,8 @@ class ShowAudioService : MediaSessionService() {
     requireSystemAudioAvailable()
     if (rootAdmission != null || transitioning) return
     val targetId = show.cueOrder.getOrNull(targetIndex)
-    val entries = try { rootEntries(show, targetId, startIncoming) } catch (_: Exception) {
+    val resumeAtMs = if (startIncoming && crossfade == null && targetId != null && show.audio.containsKey(targetId)) resumePositionFor(targetId) else null
+    val entries = try { rootEntries(show, targetId, startIncoming).let { planned -> if (resumeAtMs == null) planned else planned.map { it.copy(delayMs = 0) } } } catch (_: Exception) {
       rootHeldForGo = mainCueId != null
       refuseRootCommand("CUE_UNAVAILABLE", "The incoming cue could not be prepared. The current cue was retained.", targetId)
     }
@@ -1102,6 +1133,7 @@ class ShowAudioService : MediaSessionService() {
         val origin = if (show.groups.containsKey(targetId)) TriggerOrigin.MAIN_GROUP_CHILD else TriggerOrigin.MAIN_STACK
         val voice = createVoice(preparedCue, origin, mainRootEpoch + 1, entry.key)
         preparedRootVoices[entry.key] = voice
+        if (resumeAtMs != null) startVoiceAt(voice, resumeAtMs)
         voice.player.prepare()
       }
       if (admission.gate.phase == RootAdmissionPhase.PREPARING) {
@@ -1117,6 +1149,17 @@ class ShowAudioService : MediaSessionService() {
       if (recoveryRequired || interruptionGate.isBlocked) throw error
       throw NativeCommandException("RECOVERABLE_REFUSAL", "Incoming audio could not be prepared; the current cue was retained.")
     }
+  }
+
+  /** Null unless the interrupted main cue is the one starting now. */
+  private fun resumePositionFor(cueId: String): Long? = resumePoint?.takeIf { it.cueId == cueId }?.positionMs
+
+  /** Before prepare, so the first decoded buffer already belongs to this position. */
+  private fun startVoiceAt(voice: Voice, positionMs: Long) {
+    val duration = ((voice.cue.trimOutMs ?: voice.cue.sourceDurationMs) - voice.cue.trimInMs).coerceAtLeast(1)
+    val relative = positionMs.coerceIn(0, duration - 1)
+    voice.player.seekTo(relative)
+    voice.envelope.seekCueTimeline(relative)
   }
 
   private fun rootAdmissionIsCurrent(admission: RootAdmission): Boolean = rootAdmission === admission &&
@@ -1188,6 +1231,7 @@ class ShowAudioService : MediaSessionService() {
       rootHeldForGo = false
       lastRootRefusal = null
       refusedAutomaticCrossfadeVoiceId = null
+      resumePoint = null
       rootAdvanceOnCompletion = true
       rootForceAutoplay = false
       selectedIndex = admission.gate.targetIndex
@@ -1292,6 +1336,7 @@ class ShowAudioService : MediaSessionService() {
       "activeVoiceCount" to voices.size, "hasPendingActions" to (pendingDelayedActions.isNotEmpty() || pendingAutoWait != null || reservedVoiceCount > 0 || rootAdmission != null || rootHeldForGo),
       "mainSequenceVoiceCount" to voices.values.count { it.belongsToMainSequence },
       "transitionRefusal" to lastRootRefusal,
+      "resumePoint" to resumePoint?.let { mapOf("cueId" to it.cueId, "positionMs" to it.positionMs, "durationMs" to it.durationMs) },
       "countdownRemainingMs" to remaining, "playbackRate" to (mainCueId?.let { show?.audio?.get(it)?.playbackRate } ?: 1.0), "nativeCommandId" to nativeSequence)
   }
 
@@ -1319,16 +1364,19 @@ class ShowAudioService : MediaSessionService() {
     }
     val show = prepared
       ?: throw NativeCommandException("ENGINE_NOT_PREPARED", "The native engine is not prepared.")
+    val resumeAtMs = if (origin == TriggerOrigin.MAIN_STACK) resumePositionFor(cueId) else null
     show.audio[cueId]?.let { cue ->
       admitAudioCues(listOf(cue), independent = !origin.belongsToMainSequence)
-      if (cue.preWaitMs > 0) {
+      if (cue.preWaitMs > 0 && resumeAtMs == null) {
         scheduleReservedAudioStart(cue, cue.preWaitMs, generation, origin)
         emit(mapOf("type" to "STATE", "state" to "playing"))
       } else {
-        startReservedVoice(cue, generation, origin)
+        startReservedVoice(cue, generation, origin, startAtMs = resumeAtMs)
       }
+      if (origin == TriggerOrigin.MAIN_STACK) resumePoint = null
       return
     }
+    if (origin == TriggerOrigin.MAIN_STACK) resumePoint = null
     show.groups[cueId]?.let { group ->
       admitAndScheduleGroup(show, group, generation, origin)
       return
@@ -1520,17 +1568,17 @@ class ShowAudioService : MediaSessionService() {
     updateActiveSignal()
   }
 
-  private fun startReservedVoice(cue: AudioCueSpec, generation: Long, origin: TriggerOrigin, onStarted: (() -> Unit)? = null) {
+  private fun startReservedVoice(cue: AudioCueSpec, generation: Long, origin: TriggerOrigin, startAtMs: Long? = null, onStarted: (() -> Unit)? = null) {
     val reservation = PendingDelayedAction(cue, generation, 0, true, {})
     try {
-      startVoice(cue, generation, origin, onStarted)
+      startVoice(cue, generation, origin, startAtMs, onStarted)
     } finally {
       consumeVoiceReservation(reservation)
       if (voices.isEmpty() && reservedVoiceCount == 0) abandonAudioFocus()
     }
   }
 
-  private fun startVoice(cue: AudioCueSpec, generation: Long, origin: TriggerOrigin, onStarted: (() -> Unit)? = null) {
+  private fun startVoice(cue: AudioCueSpec, generation: Long, origin: TriggerOrigin, startAtMs: Long? = null, onStarted: (() -> Unit)? = null) {
     requireSystemAudioAvailable()
     val admissionEpoch = interruptionGate.epoch
     if (generation != triggerGeneration || recoveryRequired || !interruptionGate.admits(admissionEpoch, explicitRecoveryEpoch == admissionEpoch)) {
@@ -1541,6 +1589,7 @@ class ShowAudioService : MediaSessionService() {
     }
     val controllerEpoch = NativeRemoteCoordinator.commandEpoch("VOICE_PREPARATION")
     val voice = createVoice(cue, origin, null)
+    if (startAtMs != null) startVoiceAt(voice, startAtMs)
     try { adoptVoice(voice, generation, false, controllerEpoch = controllerEpoch, onStarted = onStarted) }
     catch (error: Exception) {
       voices.remove(voice.id)
@@ -1643,7 +1692,7 @@ class ShowAudioService : MediaSessionService() {
             emitFault("DECODE_FAILED", "A main cue could not be decoded. Prepare again before continuing.")
             return
           }
-          if (isPrimaryMainVoice(voice.id, mainVoiceId, voice.mayAutoFollowMainStack)) { transitioning = false; mainCueId = null; mainVoiceId = null; recoveryRequired = true }
+          if (isPrimaryMainVoice(voice.id, mainVoiceId, voice.mayAutoFollowMainStack)) { captureInterruptionPoint(); transitioning = false; mainCueId = null; mainVoiceId = null; recoveryRequired = true }
           emitFault("DECODE_FAILED", "A local cue could not be decoded.")
           finishVoice(voiceId, naturalEnd = false)
         }
@@ -2033,7 +2082,24 @@ class ShowAudioService : MediaSessionService() {
     }
   }
 
+  /** Remember the place before voices and identity are released. Repeated
+   * stops while already interrupted never replace the first observed place. */
+  private fun captureInterruptionPoint() {
+    val show = prepared ?: return
+    if (previewMode || preparingSnapshot || recoveryRequired) return
+    val legacy = show.transportMode != "oms"
+    val cueId = mainCueId
+    val voice = mainVoiceId?.let(voices::get)?.takeIf { it.cue.id == cueId }
+    val active = voice != null || voices.values.any { it.belongsToMainSequence } || pendingDelayedActions.any { it.mainTransport } ||
+      pendingAutoWait != null || !legacy && cueId != null
+    val nextIndex = if (legacy) goIndex else if (active) selectedIndex + 1 else selectedIndex
+    val duration = voice?.let { ((it.cue.trimOutMs ?: it.cue.sourceDurationMs) - it.cue.trimInMs).coerceAtLeast(0) }
+    resumePoint = interruptedResumePoint(cueId, active, voice?.let { main -> runCatching { main.player.currentPosition }.getOrNull() },
+      duration, voice?.cue?.endBehavior == "loop", show.cueOrder.getOrNull(nextIndex), resumePoint)
+  }
+
   private fun safeStopInternal(reason: String, emitInterruption: Boolean) {
+    if (emitInterruption) captureInterruptionPoint()
     invalidateRootTransport()
     // Capture the audition identity before stop advances the generation and
     // removes its voices. Audition errors never become live Run events.
@@ -2067,7 +2133,10 @@ class ShowAudioService : MediaSessionService() {
     emit(mapOf("type" to "STATE", "state" to "stopped"))
     if (emitInterruption) {
       recoveryRequired = true
-      if (!previewMode) emit(mapOf("type" to "INTERRUPTION", "reason" to reason))
+      if (!previewMode) {
+        emit(mapOf("type" to "INTERRUPTION", "reason" to reason))
+        emitRunState()
+      }
     }
   }
 
@@ -2489,6 +2558,7 @@ class ShowAudioService : MediaSessionService() {
     commands.postAtFrontOfQueue {
       if (destroyed || shutdownRequested || !ShowAudioRuntime.isCurrent(this)) return@postAtFrontOfQueue
       if (!interruptionGate.isCurrentInterruption(interruptionEpoch)) return@postAtFrontOfQueue
+      captureInterruptionPoint()
       safeStopInternal(reason, emitInterruption = previewMode)
       recoveryRequired = true
       emit(
@@ -2500,6 +2570,7 @@ class ShowAudioService : MediaSessionService() {
           "reason" to reason,
         ),
       )
+      emitRunState()
     }
   }
 
@@ -2684,6 +2755,7 @@ class ShowAudioService : MediaSessionService() {
     interruptionGate.interrupt()
     NativeRemoteCoordinator.commandEpoch("STOP_ALL")
     emergencyMuteAll()
+    captureInterruptionPoint()
     recoveryRequired = true
     if (!::transportPlayer.isInitialized || prepared == null) {
       main.post { failStartup("TRANSPORT_FAILED", TRANSPORT_FAILURE_MESSAGE) }
@@ -2788,13 +2860,20 @@ class ShowAudioService : MediaSessionService() {
       }
     }
 
+    val cueOrder = root.requireArray("cueOrder").strings()
+    val resumePoint = root.optJSONObject("resumePoint")?.let { requested ->
+      val cueId = requested.requireString("cueId")
+      requestedResumePoint(cueId, requested.nullableLong("positionMs"),
+        audio[cueId]?.let { (it.trimOutMs ?: it.sourceDurationMs) - it.trimInMs }, cueOrder)
+    }
+
     return PreparedShow(
       audio = audio,
       groups = groups,
       fades = fades,
       stops = stops,
       waits = waits,
-      cueOrder = root.requireArray("cueOrder").strings(),
+      cueOrder = cueOrder,
       panicFadeMs = root.optLong("panicFadeMs", DEFAULT_PANIC_MS).coerceAtLeast(0),
       transportMode = if (root.optInt("schemaVersion") == 2) root.optString("transportMode", "legacyCueStack") else "legacyCueStack",
       sessionPurpose = root.optString("sessionPurpose", "performance").also { require(it in listOf("performance", "rehearsal")) { "Invalid runtime session purpose." } },
@@ -2802,6 +2881,8 @@ class ShowAudioService : MediaSessionService() {
       setId = root.optString("setId"),
       revisionId = root.optString("revisionId"),
       presentationLocale = backgroundPresentationLocale(root.optString("presentationLocale")),
+      resumePoint = resumePoint,
+      quietMode = root.optBoolean("quietMode", false),
     )
   }
 

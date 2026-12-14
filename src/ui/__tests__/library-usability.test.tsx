@@ -227,6 +227,17 @@ describe('library and playlist task usability', () => {
     expect(screen.getByRole('button', { name: editLabel('last') })).toBeTruthy()
   })
 
+  it('keeps an active show search clearable when only one show is left', async () => {
+    const screen = render(wrap(<LibraryScreen />))
+    fireEvent.changeText(screen.getByLabelText(text['use.library.findShow']), mockShow.name)
+    mockApp.libraryState = { ...mockApp.libraryState, shows: [mockShow] }
+    screen.rerender(wrap(<LibraryScreen />))
+    fireEvent.changeText(screen.getByLabelText(text['use.library.findShow']), '')
+    expect(screen.queryByLabelText(text['use.library.findShow'])).toBeNull()
+    expect(screen.getByRole('button', { name: messages.en['library.open'] + ' · ' + mockShow.name })).toBeTruthy()
+    await act(async () => undefined)
+  })
+
   it('clears a Library filter when its selected playlist or show changes', async () => {
     const screen = render(wrap(<LibraryScreen />))
     fireEvent.changeText(screen.getByLabelText(text['use.library.findShow']), 'Afternoon')

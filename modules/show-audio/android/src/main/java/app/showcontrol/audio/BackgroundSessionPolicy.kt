@@ -97,7 +97,7 @@ internal fun backgroundNotificationBodies(
 internal inline fun <T> readBackgroundObservation(read: () -> T): T? = try { read() } catch (_: Exception) { null }
 
 internal fun backgroundSettingsTargets(requested: String, channelCreated: Boolean): List<String> = when (requested) {
-  "battery", "notifications", "powerSaver" -> listOf(requested, "app")
+  "battery", "notifications", "powerSaver", "quietMode" -> listOf(requested, "app")
   "playbackChannel" -> if (channelCreated) listOf(requested, "notifications", "app") else listOf("notifications", "app")
   "app" -> listOf("app")
   else -> emptyList()

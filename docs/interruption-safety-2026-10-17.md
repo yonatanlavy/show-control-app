@@ -1,5 +1,7 @@
 # Interruption safety · 17 October 2026
 
+> Updated 14 December 2026: ducking sounds, harmless Do Not Disturb changes and same-place recovery now follow [live interruptions](live-interruptions-2026-12-14.md).
+
 ## Plan and scope
 
 Harden incoming-call, alarm and competing-audio interruption handling on Android and iOS. Preserve local media, saved settings, background playback during healthy sessions, native command ownership and fixed GO/panic positions. No AI requests, dependencies, phone-state permissions or automatic changes to system sound settings.

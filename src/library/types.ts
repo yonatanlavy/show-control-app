@@ -10,6 +10,8 @@ export interface LibrarySettings {
   readonly theme: StageTheme;
   readonly onboardingCompleted: boolean;
   readonly externalDisplayEnabled: boolean;
+  /** Device preference: silence calls and notifications while a performance is armed. Never exported. */
+  readonly quietMode: boolean;
   readonly voiceModel: 'base' | 'small';
   readonly assistantProvider: 'openai' | 'anthropic';
   readonly assistantModel: string;
@@ -17,7 +19,7 @@ export interface LibrarySettings {
   readonly musicModel: string;
 }
 export const DEFAULT_LIBRARY_SETTINGS: LibrarySettings = {
-  locale: 'en', theme: 'darkBlue', onboardingCompleted: false, externalDisplayEnabled: false,
+  locale: 'en', theme: 'darkBlue', onboardingCompleted: false, externalDisplayEnabled: false, quietMode: true,
   voiceModel: 'base', assistantProvider: 'openai', assistantModel: 'gpt-5.6-terra',
   artworkModel: 'gpt-image-2.5-flare', musicModel: 'music_v2_5',
 };

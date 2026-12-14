@@ -18,6 +18,10 @@ export function isControllerRepairError(error: string): boolean {
 export function taskRetryKey(error: string): MessageKey {
   return isCommittedRestoreReloadRequired(error) ? 'backup.reopenLibrary' : isControllerRepairError(error) ? 'remote.reviewButtons' : /STALE_REVISION/.test(error) ? 'error.review' : 'common.retry'
 }
+/** Short stage wording: a call or muted media ends by itself; anything else needs Recovery. */
+export function interruptionHint(error: string): MessageKey {
+  return ['use.audio.interrupted', 'use.audio.suppressed'].includes(operationErrorKey(error)) ? 'interrupt.waiting' : 'interrupt.failed'
+}
 export function operationErrorKey(error: string): MessageKey {
   if (isCommittedRestoreReloadRequired(error)) return 'backup.reopenHelp'
   if (/TRANSITION_REFUSED|RECOVERABLE_REFUSAL/.test(error)) return 'practice.transitionRefused'

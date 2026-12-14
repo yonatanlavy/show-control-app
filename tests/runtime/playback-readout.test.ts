@@ -47,6 +47,12 @@ describe('authoritative playback readout', () => {
     expect(playbackReadout({ ...playing(), progressPositionMs: 21000 })).toMatchObject({ elapsedMs: 10000, remainingMs: 0, fraction: 1 })
     expect(playbackReadout(withAudio(playing(), { endBehavior: 'loop' }))).toMatchObject({ elapsedMs: 3000, remainingMs: 7000 })
   })
+  it('starts the prepared clocks at the kept place after an interruption, only for that cue', () => {
+    const state = fixture()
+    expect(playbackReadout({ ...state, resumePoint: { cueId: 'opening', positionMs: 5000, durationMs: 20000 } })).toMatchObject({ kind: 'prepared', positionMs: 5000 })
+    expect(playbackReadout({ ...state, resumePoint: { cueId: 'crossfade', positionMs: 5000, durationMs: 20000 } })).toMatchObject({ kind: 'prepared', positionMs: 0 })
+    expect(playbackReadout({ ...state, resumePoint: { cueId: 'opening', positionMs: 900000, durationMs: null } })).toMatchObject({ kind: 'prepared', positionMs: 0 })
+  })
   it('keeps the prepared main clock independent of a Hit and ignores its progress', () => {
     expect(playbackReadout({ ...fixture(), activeVoiceCount: 1, progressCueId: 'reveal', progressPositionMs: 9000, progressDurationMs: 10000 })).toMatchObject({ kind: 'prepared', elapsedMs: 0, remainingMs: 10000 })
     expect(playbackReadout({ ...playing(), progressCueId: 'reveal' }).kind).toBe('unknown')

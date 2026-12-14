@@ -39,8 +39,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.md,
     paddingVertical: space.xs,
     backgroundColor: color.canvas,
-    borderTopColor: color.border,
-    borderTopWidth: StyleSheet.hairlineWidth,
   },
   slot: {
     flex: 1,
@@ -49,8 +47,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.md,
     paddingVertical: space.sm,
     borderRadius: radius.md,
-    borderColor: color.borderStrong,
-    borderWidth: StyleSheet.hairlineWidth,
-    backgroundColor: color.surfaceRaised,
+    backgroundColor: color.surface,
   },
 })

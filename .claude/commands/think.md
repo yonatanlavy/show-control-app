@@ -1,0 +1,1 @@
+Find the nearest `.agents/skill-profiles/think.md` from the current directory without walking above the Git root, read it completely, and apply it to `$ARGUMENTS` and the current request. Do only targeted read-only grounding before the plan, then carry the plan out unless only a plan was asked for. Higher-priority instructions win.

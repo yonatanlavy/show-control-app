@@ -26,7 +26,7 @@ The visual system is **Hallmark · atmospheric · Workbench · Midnight**. It is
 
 DTCG tokens live in `src/design/tokens.json`; generated React Native access lives in `src/design/tokens.native.ts`. Change source tokens and run `npm run generate:tokens`; never hand-edit generated values. Screen code uses semantic tokens, not raw hex values or feature-local spacing/radius/font numbers.
 
-The system provides canvas/surface/border/text roles; restrained accent plus success/warning/danger; near-white `go` with dark ink; 4/8/12/16/24/32/48 spacing; 48 dp base controls, 56 dp large controls, 104 dp `GO`; 6/10/16 radii; Geist/Heebo/Geist Mono type roles; and only instant/100/150 ms motion. Color never carries meaning alone. Verify contrast with actual rendering; token names are not evidence.
+The system provides canvas/surface/border/text roles; restrained accent plus success/warning/danger; near-white `go` with dark ink; 4/8/12/16/24/32/48 spacing; 48 dp base controls, 56 dp large controls, 104 dp `GO`; 8/12/16/24 radii; Geist/Heebo/Geist Mono type roles; and only instant/100/150 ms motion. Color never carries meaning alone. Verify contrast with actual rendering; token names are not evidence.
 
 ## Typography
 
@@ -194,3 +194,13 @@ Playlist rows show compact behavior indicators and trim/rate-adjusted playable d
 - **User names:** isolated for bidirectional text in RTL locales.
 
 All of this is automated evidence only; installed and physical-device verification remains open.
+
+## Visual polish, 14 December
+
+[The visual polish pass](visual-polish-2026-12-14.md) sets these rules:
+- **Icons:** use `AppIcon` with a name from `assets/icons/icons.json`. Do not add text glyphs as icons. Transport symbols never mirror.
+- **Surfaces:** no borders on ordinary cards. Nested cards step up one tone automatically. Only warnings, success and input fields carry an edge.
+- **One primary action** per group; everything else uses the `control` fill. Paired actions use `ActionPair` so widths match.
+- **Page headings** carry the explanation as a subtitle. Do not add an introductory card that repeats the title.
+- **Haptics** go through `haptics`, after the action. **Motion** lasts 150 ms at most (sheets rise, subpages fade), is instant with reduced motion, and is absent from Run and Recovery.
+- **Song colours** come from `tagInk`, not theme roles.

@@ -33,6 +33,7 @@ const mockApp = {
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter }))
 jest.mock('../AppProvider', () => ({ useApp: () => mockApp }))
 jest.mock('../BackgroundReliabilityPanel', () => ({ BackgroundReliabilityPanel: () => null }))
+jest.mock('../QuietModeControl', () => ({ QuietModeControl: () => null }))
 function SelectLocale({ locale }: { locale: Locale }) { const { setLocale } = useI18n(); useEffect(() => setLocale(locale), [locale, setLocale]); return null }
 const wrap = (children: React.ReactNode, locale: Locale = 'en') => <SafeAreaInsetsContext.Provider value={{ top: 0, bottom: 0, left: 0, right: 0 }}><I18nProvider><SelectLocale locale={locale} />{children}</I18nProvider></SafeAreaInsetsContext.Provider>
 const duplicateName = 'Evening Show'

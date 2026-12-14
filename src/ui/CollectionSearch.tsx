@@ -1,5 +1,6 @@
 import { Keyboard, type LayoutChangeEvent, View } from 'react-native'
 import { useI18n } from '../i18n'
+import { space } from '../design'
 import { AppText, Field, IconButton, uiStyles } from './primitives'
 
 export function collectionSearchMatches(query: string, ...values: (string | undefined)[]) {
@@ -14,9 +15,9 @@ export function CollectionSearch({ value, onChange, label, resultCount, totalCou
   resultCount: number; totalCount: number; onLayout?: (event: LayoutChangeEvent) => void; compact?: boolean; maxLength?: number
 }) {
   const { t } = useI18n()
-  return <View testID="collection-search" onLayout={onLayout} style={compact ? { gap: 0 } : uiStyles.gap}>
-    <View style={[uiStyles.row, { alignItems: 'flex-end' }]}>
-      <View style={uiStyles.grow}><Field label={label} value={value} onChange={onChange} maxLength={maxLength} disableFullscreenUI compact={compact} hideLabel={compact} placeholder={label} returnKeyType="search" onSubmit={Keyboard.dismiss} /></View>
+  return <View testID="collection-search" onLayout={onLayout} style={compact ? { gap: 0 } : { gap: space.xs }}>
+    <View style={[uiStyles.row]}>
+      <View style={uiStyles.grow}><Field label={label} value={value} onChange={onChange} maxLength={maxLength} disableFullscreenUI compact={compact} hideLabel icon="search" placeholder={label} returnKeyType="search" onSubmit={Keyboard.dismiss} /></View>
       {value ? <IconButton label={t('use.library.clearSearch')} icon="close" onPress={() => onChange('')} /> : null}
     </View>
     {!compact && value.trim() ? <AppText tone="caption" muted accessibilityLiveRegion="polite">{t('use.library.results', { count: resultCount, total: totalCount })}</AppText> : null}

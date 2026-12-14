@@ -41,6 +41,7 @@ jest.mock('../AppProvider', () => ({ useApp: () => mockApp }))
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter, useLocalSearchParams: () => mockParams }))
 jest.mock('../../../modules/show-controller', () => ({ __esModule: true, default: { isAvailable: () => mockAvailable } }))
 jest.mock('../BackgroundReliabilityPanel', () => ({ BackgroundReliabilityPanel: () => null }))
+jest.mock('../QuietModeControl', () => ({ QuietModeControl: () => null }))
 function LocaleSelection({ locale }: { locale: Locale }) { const { setLocale } = useI18n(); useEffect(() => setLocale(locale), [locale, setLocale]); return null }
 function view(child: React.ReactNode, locale: Locale = 'en') { return <SafeAreaInsetsContext.Provider value={{ top: 0, bottom: 0, left: 0, right: 0 }}><I18nProvider><LocaleSelection locale={locale} />{child}</I18nProvider></SafeAreaInsetsContext.Provider> }
 function actionName(binding: ControllerBinding, locale: Locale = 'en') { const action = messages[locale][`command.${binding.command.type}`]; return 'cueId' in binding.command ? messages[locale]['remote.actionTarget'].replace('{action}', action).replace('{name}', sampleShow.cues[binding.command.cueId]?.name ?? binding.command.cueId) : action }

@@ -22,6 +22,7 @@ jest.mock('../AppProvider', () => ({ useApp: () => mockApp }))
 jest.mock('../../voice', () => ({ resolveVoiceDirector: () => mockDirector }))
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn(), replace: jest.fn(), dismissAll: jest.fn(), canGoBack: () => false }), useLocalSearchParams: () => ({}) }))
 jest.mock('../BackgroundReliabilityPanel', () => ({ BackgroundReliabilityPanel: () => null }))
+jest.mock('../QuietModeControl', () => ({ QuietModeControl: () => null }))
 let mockNeedsTouch = false
 jest.mock('../ControllerPreparationFallback', () => ({ ControllerPreparationFallback: () => null, needsControllerPreparationFallback: () => mockNeedsTouch }))
 jest.mock('../ShowIdentityContext', () => ({ ShowIdentityContext: () => null, useShowIdentities: () => new Map() }))

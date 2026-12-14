@@ -19,6 +19,10 @@ class ShowAudioModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("ShowAudio")
     Events("onEngineEvent")
+    OnCreate {
+      // A previous process may have died while its show kept the phone quiet.
+      appContext.reactContext?.applicationContext?.let { context -> Thread({ ShowQuietMode.releaseAbandoned(context) }, "ShowQuietModeCleanup").start() }
+    }
     OnDestroy { emitterActive = false; ShowAudioRuntime.unbindEmitter(engineEmitter) }
 
     AsyncFunction("prepare") { snapshotJson: String, promise: Promise ->
@@ -66,6 +70,7 @@ class ShowAudioModule : Module() {
       if (context == null) promise.reject("NO_ANDROID_CONTEXT", "The Android application context is unavailable.", null)
       else ShowAudioRuntime.getBackgroundReliability(context) { promise.resolve(it) }
     }
+    AsyncFunction("getQuietMode") { -> ShowQuietMode.status(requireNotNull(appContext.reactContext).applicationContext) }
     AsyncFunction("openBackgroundSettings") { target: String, promise: Promise ->
       ShowAudioRuntime.openBackgroundSettings(appContext.currentActivity, target, { promise.resolve(it) }, { code, message -> promise.reject(code, message, null) })
     }

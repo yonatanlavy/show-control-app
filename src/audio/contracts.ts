@@ -61,6 +61,19 @@ export interface NativePreviewState {
   readonly trimOutMs: number;
 }
 
+/** Cue-relative place in the immutable order. Null position means the cue's beginning. */
+export interface ResumePoint {
+  readonly cueId: Id;
+  readonly positionMs: number | null;
+  readonly durationMs: number | null;
+}
+
+/** Runtime-only choices for one preparation. Never stored with the show. */
+export interface PrepareOptions {
+  /** Select this cue silently; the next deliberate GO begins at its position. */
+  readonly resumePoint?: ResumePoint;
+}
+
 export interface NativeRunState {
   readonly type: 'RUN_STATE';
   readonly generation: number;
@@ -82,6 +95,8 @@ export interface NativeRunState {
   readonly mainSequenceVoiceCount?: number;
   /** Retained natively so foreground reconciliation can explain a refused next cue. */
   readonly transitionRefusal?: { readonly code: string; readonly message: string } | null;
+  /** Interrupted: where the run stopped. Ready: where the next GO begins. Absent on older bridges. */
+  readonly resumePoint?: ResumePoint | null;
   readonly countdownRemainingMs: number;
   readonly playbackRate?: number;
 }
@@ -95,7 +110,7 @@ export interface PreparedNativeSession {
 }
 
 export interface AudioEngine {
-  prepare(snapshot: RunSnapshot, sessionPurpose?: SessionPurpose): Promise<void>;
+  prepare(snapshot: RunSnapshot, sessionPurpose?: SessionPurpose, options?: PrepareOptions): Promise<void>;
   dispatch(command: EngineCommand): Promise<void>;
   /** Safety-only path that must not wait behind an ordinary bridge dispatch. */
   dispatchUrgent?(command: EngineCommand): Promise<void>;

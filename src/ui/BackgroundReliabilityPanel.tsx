@@ -8,7 +8,7 @@ import { backgroundReadinessIssues, type BackgroundReadinessIssue } from '../pla
 import { isCriticalSessionActive } from '../runtime/critical-session-gate'
 import { isDeviceSettingsActionPending, subscribeDeviceSettingsActions, withDeviceSettingsAction } from '../runtime/device-settings-action'
 import { useApp } from './AppProvider'
-import { AppText, Button, Disclosure, SectionCard, StatusBanner, Surface, uiStyles } from './primitives'
+import { AppText, Button, Disclosure, SectionCard, StatusBanner, Surface, TaskRow, uiStyles } from './primitives'
 import { useCriticalSessionActive } from './use-critical-session-active'
 
 type DeviceAction = BackgroundSettingsTarget | 'request'
@@ -168,6 +168,8 @@ export function BackgroundReliabilityPanel({ compact = false }: { compact?: bool
       ...(android ? { powerSaver: { target: 'powerSaver' as const, label: 'background.openPower' as const } } : {}),
     }
     const repair = issues.map((candidate) => repairs[candidate]).find((candidate) => candidate !== undefined)
+    // Nothing to fix: one quiet row. Anything uncertain or wrong keeps the full card and its repair.
+    if (status && !checking && !critical && !readFailed && !issues.length) return <Surface><TaskRow icon="shield" label={t('background.title')} body={t('background.checked')} accessibilityLabel={`${t('background.title')} · ${t('background.reviewProtection')}`} onPress={() => setExpanded(true)} /></Surface>
     return <SectionCard title={t('background.title')} icon="shield">
       {checking ? <StatusBanner title={t('background.checking')} loading /> : <StatusBanner title={t(summary)} body={t(readFailed ? 'background.readFailed' : 'background.body')} tone={readFailed || issues.length ? 'warning' : 'neutral'} />}
       {!loading ? issues.slice(1).map((remaining) => <AppText key={remaining} tone="caption">{`• ${t(issueTitles[remaining])}`}</AppText>) : null}

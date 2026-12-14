@@ -5,13 +5,14 @@ import ShowVisual from '../../modules/show-visual'
 import { VoiceNative, type VoiceStatus } from '../../modules/show-voice'
 import ShowController, { type ControllerDiagnosticMode, type ControllerHealth, type ControllerScanEvent, type NativeControllerInput } from '../../modules/show-controller'
 import { resolveNativeAudioEngine } from '../audio'
-import type { NativePreviewState, SessionPurpose } from '../audio/contracts'
+import type { NativePreviewState, ResumePoint, SessionPurpose } from '../audio/contracts'
 import { bindInput, eligibleDiagnosticInput, normalizeInput, samePhysicalInput } from '../controllers'
 import { ThemeProvider } from '../design'
 import { compileRunSnapshot, controllerPreparationIssues, type AudioCue, type ControllerBinding, type ControllerCommand, type ResolvedCue, type RunSnapshot, type Show, type ShowSet } from '../domain'
 import { useI18n } from '../i18n'
 import { createLibraryStore, type LibrarySnapshot, type LibraryStore } from '../library'
 import { isCriticalSessionActive, isCriticalShowSession, setCriticalSessionActive, ShowSession, type ShowSessionState } from '../runtime'
+import { clearRunCheckpoint, trackRunCheckpoint } from '../storage/run-checkpoint'
 import { isDeviceSettingsActionPending, subscribeDeviceSettingsActions } from '../runtime/device-settings-action'
 import { FeedbackContext, type FeedbackOptions, type TaskFeedback } from './feedback'
 import { MusicDownloads } from '../music/downloads'
@@ -27,8 +28,11 @@ interface AppValue {
   voiceStatus: VoiceStatus | null; disarmVoice: () => Promise<void>
   setTouchGuard: (value: boolean) => void; setBlackout: (value: boolean) => void; toggleCheck: (key: string) => void
   runTask: (work: () => Promise<unknown>, feedback?: FeedbackOptions) => Promise<boolean>; clearError: () => void; retryLastTask: () => Promise<boolean>
-  armShow: () => Promise<boolean>; beginRehearsal: () => Promise<boolean>; go: () => number | null; panic: () => number | null; stopAll: () => number | null
-  prepareTouchSession: (purpose: SessionPurpose, expected: Pick<RunSnapshot, 'showId' | 'setId' | 'revisionId'>) => Promise<boolean>
+  /** A place is passed only when the performer chose to arm a killed show where it stopped. */
+  armShow: (place?: ResumePoint) => Promise<boolean>; beginRehearsal: () => Promise<boolean>; go: () => number | null; panic: () => number | null; stopAll: () => number | null
+  /** Makes the interrupted run ready at its place again. Silent; GO is still a separate press. */
+  recoverShow: (fromBeginning?: boolean) => Promise<boolean>
+  prepareTouchSession: (purpose: SessionPurpose, expected: Pick<RunSnapshot, 'showId' | 'setId' | 'revisionId'>, place?: ResumePoint) => Promise<boolean>
   replay: () => number | null; previous: () => number | null; skip: () => number | null
   startCue: (id: string) => number | null; selectCue: (id: string) => number | null
   seek: (id: string, sourcePositionMs: number) => number | null; triggerHit: (id: string) => number | null
@@ -150,10 +154,11 @@ export function AppProvider({ children }: PropsWithChildren) {
       else if (event?.type === 'ROUTE_CHANGE') setError('ROUTE_CHANGE')
       else if (event?.type === 'INTERRUPTION' || event?.type === 'FAULT') setError(`PLAYBACK_FAULT: ${next.detail}`)
     })
+    const checkpoint = trackRunCheckpoint(showSession)
     const lifecycle = AppState.addEventListener('change', (state) => { if (state === 'active') void showSession.reconcile().catch(() => undefined) })
     if (showSession.canAttachPreparedSession()) void showSession.attachPreparedSession()
     return () => {
-      subscription.remove(); lifecycle.remove()
+      subscription.remove(); checkpoint.remove(); lifecycle.remove()
       if (criticalPreparationRef.current || isCriticalShowSession(showSession.getState())) { showSession.detach(); return }
       if (latestSessionInterface === showSession) setCriticalSessionActive(false)
       void showSession.shutdown(); void previewController.stop().catch(() => undefined)
@@ -235,7 +240,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     const subscription = AppState.addEventListener('change', (state) => { if (state === 'active') recover() })
     return () => subscription.remove()
   }, [library, libraryState.status, liveSession, runTask])
-  const prepareSession = useCallback(async (purpose: SessionPurpose, touchIdentity?: Pick<RunSnapshot, 'showId' | 'setId' | 'revisionId'>) => {
+  const prepareSession = useCallback(async (purpose: SessionPurpose, touchIdentity?: Pick<RunSnapshot, 'showId' | 'setId' | 'revisionId'>, place?: ResumePoint) => {
     const expectedTouch = touchIdentity ? { ...touchIdentity } : null
     const context = (ownsTask: boolean) => {
       const fresh = library.getSnapshot()
@@ -290,7 +295,8 @@ export function AppProvider({ children }: PropsWithChildren) {
         ensureTouchCurrent()
         nativePreparationStarted = true
         ShowAudio.configurePresentationLocale?.(fresh.settings.locale)
-        const result = await showSession.prepareShow(runtimeShow, selectedSet.id, fresh.controllerProfiles, purpose)
+        ShowAudio.configureQuietMode?.(fresh.settings.quietMode)
+        const result = await showSession.prepareShow(runtimeShow, selectedSet.id, fresh.controllerProfiles, purpose, ...(place ? [place] as const : []))
         if (!mountedRef.current) { showSession.detach(); ensureMounted() }
         if (!result.ok || !result.nativePrepared) throw new Error(result.ok ? showSession.getState().detail : result.detail)
         if (controllerConfigured) {
@@ -303,6 +309,22 @@ export function AppProvider({ children }: PropsWithChildren) {
       }
     }, { silent: true })
   }, [library, previewController, runTask, showSession, setError])
+  const recoverShow = useCallback(async (fromBeginning = false) => {
+    if (armingRef.current || !showSession.canRecover()) return false
+    // Retry repeats this same silent preparation. It never carries a GO.
+    return runTask(async () => {
+      if (armingRef.current || !showSession.canRecover()) throw new DOMException('Cancelled', 'AbortError')
+      armingRef.current = true; criticalPreparationRef.current = true; setCriticalSessionActive(true)
+      try {
+        const result = await showSession.recoverShow(fromBeginning)
+        if (!mountedRef.current) { showSession.detach(); throw new DOMException('Cancelled', 'AbortError') }
+        if (!result.ok || !result.nativePrepared) throw new Error(result.ok ? showSession.getState().detail : result.detail)
+      } finally {
+        armingRef.current = false; criticalPreparationRef.current = false
+        if (latestSessionInterface === showSession && mountedRef.current) setCriticalSessionActive(isCriticalShowSession(showSession.getState()))
+      }
+    }, { silent: true })
+  }, [runTask, showSession])
   const value = useMemo<AppValue>(() => ({
     library, libraryState, show, set, cueIndex: session.currentCueIndex, currentCueId: session.currentCueId,
     nextCueId: session.snapshot ? session.nextCueId : (set?.cueOrder[0] ?? ''), touchGuard, blackout, checks, session, liveSession, busy, error,
@@ -327,14 +349,15 @@ export function AppProvider({ children }: PropsWithChildren) {
       const next = { identity: currentIdentity, values: { ...values, [key]: !values[key] } }
       checkStateRef.current = next; setChecks(next)
     },
-    armShow: () => prepareSession('performance'),
+    armShow: (place) => prepareSession('performance', undefined, place),
     beginRehearsal: () => prepareSession('rehearsal'),
-    prepareTouchSession: (purpose, expected) => prepareSession(purpose, expected),
+    recoverShow,
+    prepareTouchSession: (purpose, expected, place) => prepareSession(purpose, expected, place),
     go: () => showSession.go('touch:go'), panic: () => showSession.panic('touch:panic'), stopAll: () => showSession.stopAll('touch:stop'),
     replay: () => showSession.replay('touch:replay'), previous: () => showSession.previous('touch:previous'), skip: () => showSession.skip('touch:skip'),
     startCue: (id) => showSession.startCue(id, `touch:start:${id}`), selectCue: (id) => showSession.select(id, `touch:select:${id}`),
     seek: (id, position) => showSession.seekRehearsal(id, position, `touch:seek:${id}:${position}`), triggerHit: (id) => showSession.triggerHit(id, `touch:hit:${id}`),
-    pauseResume: () => showSession.pauseResume('touch:pause'), exitShow: async () => { const exited = await showSession.exitRun(); if (exited) { setTouchGuard(false); setBlackoutState(false); setError(null) }; return exited },
+    pauseResume: () => showSession.pauseResume('touch:pause'), exitShow: async () => { const { snapshot, sessionPurpose } = showSession.getState(); const exited = await showSession.exitRun(); if (exited && snapshot && sessionPurpose === 'performance') clearRunCheckpoint(); if (exited) { setTouchGuard(false); setBlackoutState(false); setError(null) }; return exited },
     previewLibrarySong: async (showId, cueId) => {
       if (isCriticalSessionActive() || liveSession || session.snapshot) throw new Error('editor.previewSafety')
       const fresh = readableLibrary(library)
@@ -397,7 +420,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         }
       }
     },
-  }), [library, libraryState, show, set, session, showSession, prepareSession, previewController, previewState, stopPreview, liveSession, touchGuard, blackout, checks, currentIdentity, busy, error, controllerHealth, controllerInputs, controllerScan, lastInput, receiptCount, voiceStatus, runTask, refreshControllers, beginControllerDiagnostics, endControllerDiagnostics, cancelControllerPairing, setError])
+  }), [library, libraryState, show, set, session, showSession, prepareSession, recoverShow, previewController, previewState, stopPreview, liveSession, touchGuard, blackout, checks, currentIdentity, busy, error, controllerHealth, controllerInputs, controllerScan, lastInput, receiptCount, voiceStatus, runTask, refreshControllers, beginControllerDiagnostics, endControllerDiagnostics, cancelControllerPairing, setError])
   const failure = libraryState.status === 'error' ? libraryState.error ?? error : error ?? libraryState.error
 return <AppContext.Provider value={value}><FeedbackContext.Provider value={{ feedback, dismiss: dismissFeedback, undo: () => { const action = feedback?.undo; setFeedback(null); if (action) void runTask(action) }, failure: failure ? { detail: failure, busy, retry: () => { void value.retryLastTask() }, dismiss: libraryState.status === 'error' ? undefined : value.clearError } : null }}><ThemeProvider theme={libraryState.settings.theme}><SessionStopwatchProvider sessionId={session.snapshot ? `${session.snapshot.showId}:${session.snapshot.setId}:${session.snapshot.revisionId}:${session.sessionPurpose}` : 'idle'}>{children}</SessionStopwatchProvider></ThemeProvider></FeedbackContext.Provider></AppContext.Provider>
 }

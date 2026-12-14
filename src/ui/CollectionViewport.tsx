@@ -54,17 +54,18 @@ export function CollectionViewport<Item>({ sections, renderItem, keyExtractor, h
     sections={sections} keyExtractor={keyExtractor} stickySectionHeadersEnabled={stickyHeaders}
     initialNumToRender={8} maxToRenderPerBatch={8} windowSize={7} removeClippedSubviews={false}
     keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
-    ListHeaderComponent={header} ListFooterComponent={footer}
+    contentContainerStyle={styles.content} ListHeaderComponent={header} ListFooterComponent={footer}
     renderSectionHeader={({ section }) => section.heading ? <View style={[styles.heading, compactHeadings && styles.compactHeading, stickyHeaders && { backgroundColor: colors.canvas }]}>{section.heading}</View> : null}
-    renderItem={({ item, index, section }) => <View style={[styles.cell, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }, index === 0 && styles.first, index === section.data.length - 1 && styles.last]}>{renderItem(item, index, section.key)}</View>}
+    renderItem={({ item, index, section }) => <View style={[styles.cell, { backgroundColor: colors.surface }, index === 0 && styles.first, index === section.data.length - 1 && styles.last]}>{renderItem(item, index, section.key)}</View>}
   /></KeyboardAvoidingView>
 }
 
 const styles = StyleSheet.create({
   viewport: { flex: 1, minHeight: 0 },
+  content: { paddingBottom: space.md },
   heading: { paddingTop: space.lg, paddingBottom: space.sm },
   compactHeading: { paddingTop: space.xs },
-  cell: { paddingHorizontal: space.md, borderStartWidth: StyleSheet.hairlineWidth, borderEndWidth: StyleSheet.hairlineWidth },
-  first: { paddingTop: space.xxs, borderTopWidth: StyleSheet.hairlineWidth, borderTopStartRadius: radius.lg, borderTopEndRadius: radius.lg },
-  last: { paddingBottom: space.xxs, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomStartRadius: radius.lg, borderBottomEndRadius: radius.lg },
+  cell: { paddingHorizontal: space.sm },
+  first: { paddingTop: space.xxs, borderTopStartRadius: radius.xl, borderTopEndRadius: radius.xl },
+  last: { paddingBottom: space.xxs, borderBottomStartRadius: radius.xl, borderBottomEndRadius: radius.xl },
 })

@@ -22,7 +22,7 @@ const mockApp = {
   liveSession: true, busy: false, error: null as string | null, clearError: jest.fn(), retryLastTask: jest.fn(),
   libraryState: { status: 'ready', error: null, saving: false },
   replay: jest.fn(), previous: jest.fn(), skip: jest.fn(), selectCue: jest.fn(), startCue: jest.fn(),
-  panic: jest.fn(), stopAll: jest.fn(), exitShow: jest.fn(), voiceStatus: null, disarmVoice: jest.fn(), runTask: jest.fn(),
+  panic: jest.fn(), stopAll: jest.fn(), exitShow: jest.fn(), voiceStatus: null, disarmVoice: jest.fn(), runTask: jest.fn(), recoverShow: jest.fn(),
 }
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter }))
 jest.mock('../AppProvider', () => ({ useApp: () => mockApp }))
@@ -42,7 +42,8 @@ it('offers one deliberate native recovery path without telling the operator to o
   mockApp.session.phase = 'interrupted'; mockApp.session.detail = 'TEST_INTERRUPT'; mockApp.error = 'PLAYBACK_FAULT: TEST_INTERRUPT'
   const screen = mount()
   expect(screen.queryByText(messages.en['run.playbackWarning'])).toBeNull()
-  expect(screen.getByText(messages.en['use.audio.recovery'])).toBeTruthy()
+  expect(screen.getByText(messages.en['interrupt.body'])).toBeTruthy()
+  expect(screen.getByRole('button', { name: messages.en['interrupt.getReady'] })).toBeEnabled()
   expect(screen.getByRole('button', { name: messages.en['use.audio.recheck'] })).toBeEnabled()
   expect(screen.queryByRole('button', { name: messages.en['common.retry'] })).toBeNull()
   fireEvent.press(screen.getByRole('button', { name: messages.en['common.diagnostics'] }))

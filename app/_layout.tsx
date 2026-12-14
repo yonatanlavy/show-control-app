@@ -7,10 +7,11 @@ import { StatusBar } from 'expo-status-bar'
 import { createContext, type PropsWithChildren, useContext, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, StyleSheet, View } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
-import { color } from '../src/design'
+import { color, motion } from '../src/design'
 import { FontProvider } from '../src/design/FontProvider'
 import { I18nProvider, useI18n } from '../src/i18n'
 import { AppProvider, useApp } from '../src/ui'
+import { useReducedMotion } from '../src/ui/motion'
 import { useRootNavigationReady } from '../src/ui/navigation'
 import { TypographyGate, useStartupFontReadiness } from '../src/ui/TypographyGate'
 
@@ -80,8 +81,12 @@ function StartupCover({ fontsReady }: { fontsReady: boolean }) {
   return <View accessible accessibilityRole="progressbar" accessibilityLabel={t('common.loading')} style={[StyleSheet.absoluteFill, { backgroundColor: color.canvas, justifyContent: 'center', alignItems: 'center' }]}><ActivityIndicator color={color.accent} /></View>
 }
 
+// Preparation subpages cross-fade briefly. Primary tabs, Run and Recovery always switch instantly.
+const subpages = ['assistant', 'audience-display', 'controllers', 'downloads', 'find-music', 'help', 'music', 'provider-keys', 'settings', 'voice'] as const
+
 export default function RootLayout() {
+  const reducedMotion = useReducedMotion()
   const [loaded, error] = useFonts({ Geist: Geist_400Regular, GeistMedium: Geist_600SemiBold, GeistBold: Geist_700Bold, GeistMono: GeistMono_500Medium, Heebo: Heebo_400Regular, HeeboMedium: Heebo_600SemiBold, HeeboBold: Heebo_700Bold })
   const fontsReady = useStartupFontReadiness(loaded || Boolean(error))
-  return <SafeAreaProvider><I18nProvider><AppProvider><SessionFontPolicy loaded={loaded}><StatusBar style="light" /><FontsReadyContext.Provider value={fontsReady}><LiveRouteGuard /><Stack screenLayout={renderScreenTypographyLayout} screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.canvas }, animation: 'none' }}><Stack.Screen name="run" options={{ gestureEnabled: false }} /><Stack.Screen name="recovery" options={{ gestureEnabled: false }} /></Stack><StartupCover fontsReady={fontsReady} /></FontsReadyContext.Provider></SessionFontPolicy></AppProvider></I18nProvider></SafeAreaProvider>
+  return <SafeAreaProvider><I18nProvider><AppProvider><SessionFontPolicy loaded={loaded}><StatusBar style="light" /><FontsReadyContext.Provider value={fontsReady}><LiveRouteGuard /><Stack screenLayout={renderScreenTypographyLayout} screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.canvas }, animation: 'none' }}><Stack.Screen name="run" options={{ gestureEnabled: false }} /><Stack.Screen name="recovery" options={{ gestureEnabled: false }} />{subpages.map((name) => <Stack.Screen key={name} name={name} options={{ animation: reducedMotion ? 'none' : 'fade', animationDuration: motion.short }} />)}</Stack><StartupCover fontsReady={fontsReady} /></FontsReadyContext.Provider></SessionFontPolicy></AppProvider></I18nProvider></SafeAreaProvider>
 }
