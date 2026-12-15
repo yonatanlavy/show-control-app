@@ -34,6 +34,41 @@ describe('ShowSession native orchestration', () => {
     expect(engine.dispatched[0]).toMatchObject({ type: 'TRIGGER_HIT', cueId: 'reveal' })
   })
 
+  it('refuses a legacy replay while paused instead of sending a trigger the paused engine faults on', async () => {
+    const engine = new FakeAudioEngine()
+    const session = new ShowSession({ engine })
+    await session.prepareShow(sampleShow, 'set-main', sampleControllerProfiles)
+    expect(session.go()).toBe(1)
+    engine.emit({ type: 'ACK', commandId: 1, receivedAtMonotonicMs: 1 })
+    engine.emit({ type: 'STATE', state: 'paused' })
+    expect(session.getState()).toMatchObject({ phase: 'paused', currentCueId: 'opening' })
+    expect(session.replay()).toBeNull()
+    expect(session.dispatchController({ type: 'REPLAY' })).toBeNull()
+    await Promise.resolve()
+    expect(engine.dispatched.map((command) => command.type)).toEqual(['TRIGGER_CUE'])
+    engine.emit({ type: 'STATE', state: 'playing' })
+    expect(session.replay()).not.toBeNull()
+    expect(engine.dispatched.at(-1)).toMatchObject({ type: 'TRIGGER_CUE', cueId: 'opening', fromStart: true })
+  })
+
+  it('keeps the playing run and its Panic when a newly chosen show cannot compile', async () => {
+    const engine = new FakeAudioEngine()
+    const session = new ShowSession({ engine })
+    await session.prepareShow(sampleShow, 'set-main', sampleControllerProfiles)
+    expect(session.go()).toBe(1)
+    engine.emit({ type: 'ACK', commandId: 1, receivedAtMonotonicMs: 1 })
+    const before = session.getState()
+    const broken = { ...sampleShow, revisionId: 'broken', sets: sampleShow.sets.map((set) => ({ ...set, cueOrder: [...set.cueOrder, 'deleted-song'] })) }
+    await expect(session.prepareShow(broken, 'set-main', sampleControllerProfiles)).resolves.toMatchObject({ ok: false, detail: expect.stringContaining('deleted-song') })
+    expect(engine.prepared).toHaveLength(1)
+    expect(session.getState()).toBe(before)
+    expect(session.getState()).toMatchObject({ snapshot: { revisionId: sampleShow.revisionId }, currentCueId: 'opening' })
+    expect(session.panic()).not.toBeNull()
+    expect(session.go()).not.toBeNull()
+    await Promise.resolve()
+    expect(engine.dispatched.map((command) => command.type)).toEqual(['TRIGGER_CUE', 'PANIC_FADE', 'TRIGGER_GROUP'])
+  })
+
   it.each(['resolve', 'reject'] as const)('discards old queued playback when a replaced bridge later %ss', async (outcome) => {
     let resolveOld!: () => void
     let rejectOld!: (error: Error) => void

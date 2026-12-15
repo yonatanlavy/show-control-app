@@ -323,13 +323,18 @@ export class ShowSession {
   async prepareShow(show: Show, setId: Id, profiles: readonly ControllerProfile[] = [], sessionPurpose: SessionPurpose = 'performance', place?: ResumePoint): Promise<PrepareShowResult> {
     if (this.attaching || this.state.nativeSessionPending) return { ok: false, detail: 'Wait for the existing native session to be inspected or exited.' };
     this.listenToEngine();
+    const compiled = compileRunSnapshot(show, setId, profiles);
+    // A refused show never reaches native, so the run it would replace is still
+    // the one making sound. Leave that run, its queue and Panic/Stop intact.
+    if (!compiled.ok && this.state.snapshot !== null) {
+      return { ok: false, detail: compiled.issues.map((issue) => issue.message).join(' ') };
+    }
     const generation = ++this.prepareGeneration;
     this.acceptingPlaybackCommands = false;
     this.playbackRecoveryRequired = false;
     this.router?.invalidatePendingCommands();
     this.failedPrepareGeneration = null;
     this.patch({ sessionPurpose });
-    const compiled = compileRunSnapshot(show, setId, profiles);
     if (!compiled.ok) {
       const detail = compiled.issues.map((issue) => issue.message).join(' ');
       this.patch({ phase: 'fault', detail, snapshot: null, currentCueIndex: -1, nextCueIndex: 0, currentCueId: '', nextCueId: '' });
@@ -500,6 +505,8 @@ export class ShowSession {
   replay(inputFingerprint?: string): number | null {
     if (this.state.snapshot?.schemaVersion === 2) return this.enqueue({ type: 'REPLAY' }, inputFingerprint);
     const snapshot = this.state.snapshot;
+    // A legacy replay is a fresh trigger, which the paused engine refuses as a fault.
+    if (this.state.phase === 'paused') return null;
     const cueId = snapshot?.cueOrder[this.state.currentCueIndex];
     if (!cueId || !snapshot) return null;
     const cue = snapshot.cues[cueId];
@@ -517,6 +524,9 @@ export class ShowSession {
 
   seekRehearsal(cueId: Id, positionMs: number, inputFingerprint?: string): number | null {
     if (this.state.sessionPurpose !== 'rehearsal' || !Number.isFinite(positionMs) || positionMs < 0 || !this.state.snapshot || !Object.prototype.hasOwnProperty.call(this.state.snapshot.cues, cueId)) return null;
+    // Native faults a seek on anything but the playing main song. A late scrub
+    // release after that song ended or GO moved on must not lock the rehearsal.
+    if (this.state.snapshot.cues[cueId]?.type !== 'audio' || cueId !== this.state.currentCueId || !['running', 'paused', 'fading'].includes(this.state.phase)) return null;
     return this.enqueue({ type: 'SEEK_REHEARSAL', cueId, positionMs }, inputFingerprint);
   }
 

@@ -210,7 +210,13 @@ class PersistentLibraryStore implements LibraryStore {
   });
   removeCue = (showId: string, cueId: string): Promise<Show> => this.change(showId, (show) => {
     let changed = removeCueDocument(show, cueId);
-    for (;;) { const empty = Object.values(changed.cues).find((cue) => cue.type === 'group' && cue.children.length === 0); if (!empty) return changed; changed = removeCueDocument(changed, empty.id); }
+    // A group, Fade or Stop left with nothing to act on by this removal goes with it, so deleting
+    // the only song a Stop targets never leaves the show unsavable. Fades and Stops that already
+    // had no targets are left for preflight to report.
+    const targetless = (cue: Cue) => cue.type === 'group' ? cue.children.length === 0 :
+      (cue.type === 'fade' || cue.type === 'stop') && cue.selector.kind === 'cueIds' && cue.selector.cueIds.length === 0;
+    const hadTargets = (cue: Cue) => { const before = Object.prototype.hasOwnProperty.call(show.cues, cue.id) ? show.cues[cue.id] : undefined; return before !== undefined && !targetless(before); };
+    for (;;) { const empty = Object.values(changed.cues).find((cue) => targetless(cue) && (cue.type === 'group' || hadTargets(cue))); if (!empty) return changed; changed = removeCueDocument(changed, empty.id); }
   });
   reorderCues = (showId: string, setId: string, cueIds: readonly string[], asHits = false): Promise<Show> => this.change(showId, (show) => editSet(show, setId, (set) => asHits ? { ...set, hitCueIds: exactOrder(set.hitCueIds, cueIds) } : { ...set, cueOrder: exactOrder(set.cueOrder, cueIds) }));
   copyLibrarySong = (sourceShowId: string, cueId: string, showId: string, setId: string, category?: MusicCategory): Promise<Show> => this.change(showId, (show) => {

@@ -111,6 +111,21 @@ describe('library naming boundaries', () => {
     expect(copied.cues[addedId]).toMatchObject({ name: 'x'.repeat(251) + ' copy', gainDb: -23, fadeInMs: 1350 });
     expect(copied.cues[source.id]).toMatchObject({ name, gainDb: -23, fadeInMs: 1350 });
   });
+
+  it('deletes the only song a Stop targets and takes that Stop with it, keeping a Stop that still has targets', async () => {
+    const library = createLibraryStore(); await library.initialize();
+    const original = library.getSnapshot().shows[0]!; const setId = original.sets[0]!.id;
+    await library.addCue(original.id, setId, { id: 'stop-hit', type: 'stop', name: 'Stop the hit', tags: [], selector: { kind: 'cueIds', cueIds: ['reveal'] } });
+    await library.addCue(original.id, setId, { id: 'stop-both', type: 'stop', name: 'Stop bed and hit', tags: [], selector: { kind: 'cueIds', cueIds: ['bed', 'reveal'] } });
+    const removed = await library.removeCue(original.id, 'reveal');
+    expect(removed.cues.reveal).toBeUndefined();
+    expect(removed.cues['stop-hit']).toBeUndefined();
+    expect(removed.sets[0]!.cueOrder).not.toContain('stop-hit');
+    expect(removed.cues['stop-both']).toMatchObject({ selector: { kind: 'cueIds', cueIds: ['bed'] } });
+    expect(removed.sets[0]!.cueOrder).toContain('stop-both');
+    const reopened = createLibraryStore(); await reopened.initialize();
+    expect(reopened.getSnapshot().shows[0]!.cues['stop-hit']).toBeUndefined();
+  });
 });
 
 describe('library read ownership', () => {

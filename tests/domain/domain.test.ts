@@ -34,6 +34,15 @@ describe('run snapshot compiler', () => {
     expect(result.issues).toEqual([expect.objectContaining({ code: 'UNSUPPORTED_GROUP_CHILD', cueId: 'crossfade' })]);
     expect(() => validateShowDocument(show)).not.toThrow();
   });
+  it('blocks a panic fade longer than Settings offers at preflight, never when saving', () => {
+    expect(compileRunSnapshot({ ...sampleShow, panicFadeMs: 30_000 }, 'set-main', sampleControllerProfiles).ok).toBe(true);
+    const show: Show = { ...sampleShow, panicFadeMs: 600_000 };
+    const result = compileRunSnapshot(show, 'set-main', sampleControllerProfiles);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.issues).toEqual([expect.objectContaining({ code: 'PANIC_FADE_TOO_LONG' })]);
+    expect(() => validateShowDocument(show)).not.toThrow();
+  });
   it('still accepts audio, fade and stop children in a group', () => {
     const crossfade = sampleShow.cues.crossfade;
     if (crossfade?.type !== 'group') throw new Error('Sample cues changed.');

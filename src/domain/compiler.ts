@@ -17,6 +17,7 @@ export type CompileIssue = {
     | 'MEDIA_MISSING'
     | 'NESTED_GROUP'
     | 'UNSUPPORTED_GROUP_CHILD'
+    | 'PANIC_FADE_TOO_LONG'
     | 'GROUP_CAPACITY'
     | 'TARGET_MISSING'
     | 'AUTOFOLLOW_LOOP'
@@ -38,6 +39,8 @@ export type CompileResult =
 const MAX_ID_LENGTH = 256;
 /** Android's native engine refuses to prepare a longer song crossfade (24 hours). */
 const MAX_CROSSFADE_MS = 86_400_000;
+/** The longest panic fade Settings offers; Panic must never take longer to silence the room. */
+const MAX_PANIC_FADE_MS = 30_000;
 const SHA_256 = /^[a-f0-9]{64}$/i;
 
 function isValidId(value: unknown): value is Id {
@@ -267,6 +270,10 @@ export function compileRunSnapshot(show: Show, setId: Id, profiles: readonly Con
   }
   if (!isNonNegativeSafeInteger(show.panicFadeMs)) {
     issues.push(issue('INVALID_TIMING', 'The panic fade duration is invalid.'));
+  } else if (show.panicFadeMs > MAX_PANIC_FADE_MS) {
+    // Panic must silence the room promptly. Settings never offers more than this,
+    // so a longer value can only come from an older or edited backup.
+    issues.push(issue('PANIC_FADE_TOO_LONG', `The panic fade is longer than ${MAX_PANIC_FADE_MS / 1000} seconds. Shorten it in Settings.`));
   }
   if (duplicateSetIds.length > 0) {
     issues.push(issue('DUPLICATE_ID', 'The show contains duplicate set IDs.'));

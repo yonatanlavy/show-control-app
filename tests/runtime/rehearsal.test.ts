@@ -182,6 +182,22 @@ describe('native full-sequence rehearsal session', () => {
     expect(engine.dispatch).toHaveBeenCalledTimes(1)
   })
 
+  it('drops a late seek for a song that is no longer playing instead of letting native fault the rehearsal', async () => {
+    const { engine, session } = await prepared()
+    // Nothing has started yet: native has no main voice to move.
+    expect(session.seekRehearsal('opening', 2000)).toBeNull()
+    engine.publish({ phase: 'playing', currentCueId: 'opening', currentCueIndex: 0, activeVoiceCount: 1 })
+    // The scrubber was drawn for "opening" but GO has already moved on to "bed".
+    engine.publish({ generation: 2, phase: 'playing', currentCueId: 'bed', currentCueIndex: 1, selectedCueId: 'bed', activeVoiceCount: 1 })
+    expect(session.seekRehearsal('opening', 2000)).toBeNull()
+    // The song ended and the run is stopped again.
+    engine.publish({ generation: 3, phase: 'ready', currentCueId: '', currentCueIndex: -1, activeVoiceCount: 0 })
+    expect(session.seekRehearsal('bed', 2000)).toBeNull()
+    await Promise.resolve()
+    expect(engine.dispatch).not.toHaveBeenCalled()
+    expect(session.getState().phase).toBe('ready')
+  })
+
   it('makes selection silent and keeps the visible selection native-owned until confirmation arrives', async () => {
     const { engine, session } = await prepared()
     expect(session.select('bed')).not.toBeNull()

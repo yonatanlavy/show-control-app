@@ -61,9 +61,10 @@ export function validateShowDocument(show: Show): void {
   const { controllerProfileId: _savedController, ...content } = show;
   for (const set of content.sets) {
     const compiled = compileRunSnapshot(content, set.id);
-    // A wait inside a group only fails when the show is prepared to run, so it
-    // blocks preflight and arming but never saving, editing or restoring a backup.
-    const blocking = compiled.ok ? [] : compiled.issues.filter((issue) => issue.code !== 'UNSUPPORTED_GROUP_CHILD');
+    // A wait inside a group, or a panic fade too long to silence the room, only
+    // fails when the show is prepared to run, so it blocks preflight and arming
+    // but never saving, editing or restoring a backup.
+    const blocking = compiled.ok ? [] : compiled.issues.filter((issue) => issue.code !== 'UNSUPPORTED_GROUP_CHILD' && issue.code !== 'PANIC_FADE_TOO_LONG');
     if (blocking.length > 0) throw new Error(`Local show is invalid: ${blocking.map((issue) => issue.code).join(', ')}.`);
   }
 }
