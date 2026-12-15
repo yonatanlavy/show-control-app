@@ -1,4 +1,4 @@
-import { compileRunSnapshot, type ControllerProfile, type Cue, type MediaAsset, type Show } from '../domain';
+import { compileRunSnapshot, PREPARATION_ONLY_ISSUES, type ControllerProfile, type Cue, type MediaAsset, type Show } from '../domain';
 export const SHOW_BUNDLE_SCHEMA_VERSION = 1 as const;
 export interface ShowBundleFileV1 { readonly path: string; readonly sha256: string; readonly bytes: number; readonly mediaAssetId: string }
 export interface PortableMediaAssetV1 extends Omit<MediaAsset, 'localUri'> { readonly bundlePath: string }
@@ -115,7 +115,8 @@ export function validateShowBundle(raw: unknown, entries: readonly ArchiveEntry[
       issues.push({ code: 'INVALID_SHOW', message: 'The referenced controller profile is not included.' });
     for (const set of parsedShow.materialized.sets) {
       const compiled = compileRunSnapshot(parsedShow.materialized, set.id, profiles);
-      if (!compiled.ok) issues.push({ code: 'INVALID_SHOW', message: `Set ${set.id} does not compile: ${compiled.issues.map((issue) => issue.code).join(', ')}.` });
+      const blocking = compiled.ok ? [] : compiled.issues.filter((issue) => !PREPARATION_ONLY_ISSUES.has(issue.code));
+      if (blocking.length > 0) issues.push({ code: 'INVALID_SHOW', message: `Set ${set.id} does not compile: ${blocking.map((issue) => issue.code).join(', ')}.` });
     }
   }
   const files = raw.files as unknown[];

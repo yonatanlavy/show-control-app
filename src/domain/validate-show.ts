@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { compileRunSnapshot } from './compiler';
+import { compileRunSnapshot, PREPARATION_ONLY_ISSUES } from './compiler';
 import type { ControllerProfile, Show } from './model';
 
 // Local documents follow domain bounds. ZIP entry counts and payload sizes belong
@@ -64,7 +64,7 @@ export function validateShowDocument(show: Show): void {
     // A wait inside a group, or a panic fade too long to silence the room, only
     // fails when the show is prepared to run, so it blocks preflight and arming
     // but never saving, editing or restoring a backup.
-    const blocking = compiled.ok ? [] : compiled.issues.filter((issue) => issue.code !== 'UNSUPPORTED_GROUP_CHILD' && issue.code !== 'PANIC_FADE_TOO_LONG');
+    const blocking = compiled.ok ? [] : compiled.issues.filter((issue) => !PREPARATION_ONLY_ISSUES.has(issue.code));
     if (blocking.length > 0) throw new Error(`Local show is invalid: ${blocking.map((issue) => issue.code).join(', ')}.`);
   }
 }

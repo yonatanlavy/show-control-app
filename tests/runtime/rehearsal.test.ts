@@ -182,6 +182,14 @@ describe('native full-sequence rehearsal session', () => {
     expect(engine.dispatch).toHaveBeenCalledTimes(1)
   })
 
+  it('drops a seek during the pre-wait countdown, before the song has a voice', async () => {
+    const { engine, session } = await prepared()
+    engine.publish({ phase: 'playing', currentCueId: 'opening', currentCueIndex: 0, activeVoiceCount: 0, countdownRemainingMs: 1500 })
+    expect(session.seekRehearsal('opening', 2000)).toBeNull()
+    engine.publish({ generation: 2, phase: 'playing', currentCueId: 'opening', currentCueIndex: 0, activeVoiceCount: 1, countdownRemainingMs: 0 })
+    expect(session.seekRehearsal('opening', 2000)).not.toBeNull()
+  })
+
   it('drops a late seek for a song that is no longer playing instead of letting native fault the rehearsal', async () => {
     const { engine, session } = await prepared()
     // Nothing has started yet: native has no main voice to move.

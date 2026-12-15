@@ -235,6 +235,15 @@ describe('ShowSession native orchestration', () => {
     await Promise.resolve()
     expect(engine.dispatched[1]).toMatchObject({ type: 'GO' })
   })
+  it('clears a run that is not live when a newly chosen show cannot compile', async () => {
+    const session = new ShowSession({ engine: null, unavailableReason: 'development client required' })
+    await expect(session.prepareShow(sampleShow, 'set-main', sampleControllerProfiles)).resolves.toMatchObject({ ok: true })
+    expect(session.getState()).toMatchObject({ phase: 'unavailable', nextCueId: 'opening' })
+    const broken = { ...sampleShow, revisionId: 'broken', sets: sampleShow.sets.map((set) => ({ ...set, cueOrder: [...set.cueOrder, 'deleted-song'] })) }
+    await expect(session.prepareShow(broken, 'set-main', sampleControllerProfiles)).resolves.toMatchObject({ ok: false })
+    expect(session.getState()).toMatchObject({ phase: 'fault', snapshot: null, nextCueId: '' })
+  })
+
   it('compiles a deeply immutable snapshot but stays explicitly unavailable without native audio', async () => {
     const session = new ShowSession({ engine: null, unavailableReason: 'development client required' })
     const result = await session.prepareShow(sampleShow, 'set-main', sampleControllerProfiles)

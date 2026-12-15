@@ -121,6 +121,10 @@ describe('showbundle and promotion isolation', () => {
     const withLocalUri = { ...manifest, show: { ...manifest.show, media: { 'media-open': { ...portableMedia, localUri: 'file:///private/track.wav' } } } };
     expect(validateShowBundle(withLocalUri, entries).ok).toBe(false);
   });
+  it('accepts a bundle whose only problem is one that blocks preflight, not import', () => {
+    const longPanic = validateShowBundle({ ...manifest, show: { ...manifest.show, panicFadeMs: 60_000 } }, entries);
+    expect(longPanic.ok).toBe(true);
+  });
   it('rejects invalid cue references and missing portable controller profiles', () => {
     const invalidShow = { ...manifest, show: { ...manifest.show, sets: [{ ...manifest.show.sets[0]!, cueOrder: ['missing'] }] } };
     const invalid = validateShowBundle(invalidShow, entries);

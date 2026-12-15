@@ -64,7 +64,7 @@ export function resolveVoiceDirector() {
         if (signal?.aborted || isCriticalSessionActive()) throw new Error('Speech model download cancelled');
         const destination = modelFile(); if (destination.exists) destination.delete(); await staged.move(destination);
       } catch (error) { await reader?.cancel().catch(() => undefined); try {handle.close()} catch { /* Already closed. */ } if (staged.exists) staged.delete(); throw error; }
-      finally { reader?.releaseLock(); }
+      finally { try { reader?.releaseLock(); } catch { /* Keep the original download error. */ } }
       } finally { modelDownloadInProgress = false; }
     },
     suggestVariants(phrase: string): readonly string[] {

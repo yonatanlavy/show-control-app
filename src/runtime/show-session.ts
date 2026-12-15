@@ -18,6 +18,7 @@ import {
   type Show,
 } from '../domain';
 import { validateLocalShow } from '../domain/validate-show';
+import { isCriticalShowSession } from './critical-session-gate';
 
 export type SessionPhase =
   | 'unavailable'
@@ -324,9 +325,10 @@ export class ShowSession {
     if (this.attaching || this.state.nativeSessionPending) return { ok: false, detail: 'Wait for the existing native session to be inspected or exited.' };
     this.listenToEngine();
     const compiled = compileRunSnapshot(show, setId, profiles);
-    // A refused show never reaches native, so the run it would replace is still
-    // the one making sound. Leave that run, its queue and Panic/Stop intact.
-    if (!compiled.ok && this.state.snapshot !== null) {
+    // A refused show never reaches native, so a live run it would replace is
+    // still the one making sound. Leave that run, its queue and Panic/Stop intact.
+    // An ended or unavailable run is cleared as before, so its cues never linger.
+    if (!compiled.ok && isCriticalShowSession(this.state)) {
       return { ok: false, detail: compiled.issues.map((issue) => issue.message).join(' ') };
     }
     const generation = ++this.prepareGeneration;
@@ -527,6 +529,8 @@ export class ShowSession {
     // Native faults a seek on anything but the playing main song. A late scrub
     // release after that song ended or GO moved on must not lock the rehearsal.
     if (this.state.snapshot.cues[cueId]?.type !== 'audio' || cueId !== this.state.currentCueId || !['running', 'paused', 'fading'].includes(this.state.phase)) return null;
+    // During a pre-wait countdown the song has no voice yet, so native would fault the seek too.
+    if (this.state.countdownRemainingMs > 0) return null;
     return this.enqueue({ type: 'SEEK_REHEARSAL', cueId, positionMs }, inputFingerprint);
   }
 

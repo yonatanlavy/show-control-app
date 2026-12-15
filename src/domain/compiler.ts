@@ -32,6 +32,12 @@ export type CompileIssue = {
   readonly cueId?: Id;
 };
 
+/**
+ * Issues that only matter when a show is prepared to run. They block preflight
+ * and arming, never saving, editing, restoring or importing a show.
+ */
+export const PREPARATION_ONLY_ISSUES: ReadonlySet<CompileIssue['code']> = new Set(['UNSUPPORTED_GROUP_CHILD', 'PANIC_FADE_TOO_LONG']);
+
 export type CompileResult =
   | { readonly ok: true; readonly snapshot: RunSnapshot }
   | { readonly ok: false; readonly issues: readonly CompileIssue[] };
