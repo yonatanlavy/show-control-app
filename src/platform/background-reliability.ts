@@ -106,7 +106,9 @@ export const BackgroundReliability = {
     return withDeviceSettingsAction(async () => {
     idleOnly();
     if (!targets.has(target)) throw new Error('Unsupported system settings target.');
-    const raw = await ShowAudio.openBackgroundSettings(target);
+    const reply: unknown = await ShowAudio.openBackgroundSettings(target);
+    // An older or failing native bridge may resolve with nothing; that is "not opened", not a crash.
+    const raw = reply && typeof reply === 'object' ? reply as Record<string, unknown> : {};
     const openedTarget = targets.has(raw.openedTarget as BackgroundSettingsTarget) ? raw.openedTarget as BackgroundSettingsTarget : null;
     return {
       opened: raw.opened === true && openedTarget !== null,

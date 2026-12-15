@@ -20,3 +20,13 @@ it('suppresses queued reconnect presses and prefers exact bindings to portable g
   expect(normalizeInput(input, fallback)?.command.type).toBe('GO')
   expect(normalizeInput({ ...input, isRepeat: true }, fallback)).toBeNull()
 })
+
+it('does not report a false duplicate when device or input IDs contain a colon', () => {
+  const colonIds: ControllerProfile = { id: 'colon-ids', name: 'Colon IDs', bindings: [
+    { adapterId: 'hid', deviceId: 'AA:BB', inputKey: 'Enter', command: { type: 'GO' } },
+    { adapterId: 'hid:AA', deviceId: 'BB', inputKey: 'Enter', command: { type: 'PANIC_FADE' } },
+  ] }
+  expect(validateProfile(colonIds)).toEqual([])
+  const repeated: ControllerProfile = { ...colonIds, bindings: [...colonIds.bindings, { adapterId: 'hid', deviceId: 'AA:BB', inputKey: 'Enter', command: { type: 'SKIP' } }] }
+  expect(validateProfile(repeated)).toEqual(['Input Enter is assigned more than once.'])
+})

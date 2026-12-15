@@ -5,7 +5,8 @@ export function validateProfile(profile: ControllerProfile): readonly string[] {
   const inputs = new Set<string>();
   const errors: string[] = [];
   for (const binding of profile.bindings) {
-    const identity = `${binding.adapterId ?? '*'}:${binding.deviceId ?? '*'}:${binding.inputKey}`;
+    // Same separator as the compiler: adapter/device IDs may themselves contain ':'.
+    const identity = [binding.adapterId ?? '*', binding.deviceId ?? '*', binding.inputKey].join('\u001f');
     if (inputs.has(identity)) errors.push(`Input ${binding.inputKey} is assigned more than once.`);
     inputs.add(identity);
   }

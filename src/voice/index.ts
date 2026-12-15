@@ -9,6 +9,14 @@ const MODEL_SHA = '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2
 const MODEL_BYTES = 147951465;
 const MODEL_URL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin';
 let modelDownloadInProgress = false;
+// A stream that stops delivering bytes would otherwise keep setup busy forever.
+const MODEL_STALL_TIMEOUT_MS = 60_000;
+function readBeforeStall<T>(read: Promise<T>): Promise<T> {
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([read, new Promise<never>((_resolve, reject) => {
+    deadline = setTimeout(() => reject(new Error('Offline speech model download failed')), MODEL_STALL_TIMEOUT_MS);
+  })]).finally(() => clearTimeout(deadline));
+}
 function modelFile(): File { return new File(Paths.document, 'speech-models', 'ggml-base.bin'); }
 function setupStatus(status: VoiceStatus): VoiceStatus {
   // Native modelReady describes an in-memory recognizer, which is unloaded
@@ -46,9 +54,10 @@ export function resolveVoiceDirector() {
         reader = response.body.getReader(); let received = 0;
         while (true) {
           if (signal?.aborted || isCriticalSessionActive()) throw new Error('Speech model download cancelled');
-          const chunk = await reader.read(); if (chunk.done) break;
+          const chunk = await readBeforeStall(reader.read()); if (chunk.done) break;
           received += chunk.value.length; if (received > MODEL_BYTES) throw new Error('Offline model size mismatch');
-          handle.writeBytes(chunk.value); onProgress?.(Math.floor(received * 100 / MODEL_BYTES));
+          handle.writeBytes(chunk.value);
+          try { onProgress?.(Math.floor(received * 100 / MODEL_BYTES)); } catch { /* A display observer must not abort or delete the download. */ }
         }
         handle.close();
         if (received !== MODEL_BYTES || await ShowAudio.sha256File(staged.uri) !== MODEL_SHA) throw new Error('Offline model checksum mismatch');

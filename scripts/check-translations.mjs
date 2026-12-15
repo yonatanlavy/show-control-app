@@ -28,7 +28,14 @@ if (Object.keys(messages).sort().join('|') !== expected.sort().join('|')) throw 
 const englishKeys = Object.keys(messages.en).sort()
 const placeholders = (message) => [...message.matchAll(/\{([^}]+)\}/g)].map((match) => match[1]).sort().join('|')
 for (const [locale, dictionary] of Object.entries(messages)) {
-  if (Object.keys(dictionary).sort().join('|') !== englishKeys.join('|')) throw new Error(`Key parity failed: ${locale}`)
+  if (Object.keys(dictionary).sort().join('|') !== englishKeys.join('|')) {
+    const present = new Set(Object.keys(dictionary))
+    const english = new Set(englishKeys)
+    const listed = (keys) => keys.length > 20 ? `${keys.slice(0, 20).join(', ')} (+${keys.length - 20} more)` : keys.join(', ')
+    const missing = englishKeys.filter((key) => !present.has(key))
+    const extra = Object.keys(dictionary).filter((key) => !english.has(key)).sort()
+    throw new Error(`Key parity failed: ${locale}` + (missing.length ? `; missing ${missing.length}: ${listed(missing)}` : '') + (extra.length ? `; not in English ${extra.length}: ${listed(extra)}` : ''))
+  }
   for (const key of englishKeys) {
     if (typeof dictionary[key] !== 'string' || !dictionary[key].trim()) throw new Error(`Empty ${locale} translation: ${key}`)
     if (placeholders(dictionary[key]) !== placeholders(messages.en[key])) throw new Error(`Placeholder mismatch: ${locale}/${key}`)

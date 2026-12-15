@@ -131,6 +131,14 @@ it('reports the actual settings fallback and does not infer a changed battery po
   expect(open).not.toHaveBeenCalled();
 });
 
+it.each([null, undefined, 'opened', 1])('reports a malformed native settings reply as not opened instead of throwing: %s', async (reply) => {
+  open.mockResolvedValueOnce(reply);
+  await expect(BackgroundReliability.openSettings('battery')).resolves.toEqual({
+    opened: false, requestedTarget: 'battery', openedTarget: null, usedFallback: false,
+  });
+  expect(isDeviceSettingsActionPending()).toBe(false);
+});
+
 it('keeps reads available during a show but blocks settings and permission prompts at execution time', async () => {
   read.mockResolvedValueOnce({ platform: 'android', serviceRunning: true });
   setCriticalSessionActive(true);

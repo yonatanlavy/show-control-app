@@ -59,6 +59,11 @@ export class SerializedCommandRouter {
   enqueue(command: EngineCommandWithoutId, inputFingerprint?: string): number | null {
     const stamp = this.now();
     if (inputFingerprint) {
+      // Native presses carry a unique event fingerprint, so drop entries that can
+      // no longer bounce. An entry outside the window would be accepted anyway.
+      for (const [fingerprint, recorded] of this.seen) {
+        if (Math.abs(stamp - recorded) >= bounceWindowMs) this.seen.delete(fingerprint);
+      }
       const previous = this.seen.get(inputFingerprint);
       // A wall clock can step backwards (network time, manual change). A large
       // step must not mute GO or panic until the clock catches up, but a press
