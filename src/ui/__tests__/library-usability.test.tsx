@@ -4,6 +4,7 @@ import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import { sampleShow, type AudioCue, type Show, type ShowSet } from '../../domain'
 import { I18nProvider, messages } from '../../i18n'
 import { usabilityLibraryEnglish } from '../../i18n/usability-library-messages'
+import { polishEnglish } from '../../i18n/polish-messages'
 import { BuilderScreen, LibraryScreen } from '../library-screens'
 import { CollectionRow, WorkflowDialog } from '../workflow-components'
 
@@ -263,6 +264,17 @@ describe('library and playlist task usability', () => {
     expect(screen.getAllByRole('button', { name: messages.en['common.delete'] })).toHaveLength(1)
     fireEvent.press(screen.getByRole('button', { name: messages.en['common.cancel'] }))
     expect(screen.getByRole('button', { name: messages.en['common.duplicate'] })).toBeTruthy()
+    expect(mockLibrary.removeCue).not.toHaveBeenCalled()
+    expect(screen.queryByText(/because they only act on this cue/)).toBeNull()
+  })
+
+  it('names a Stop that the delete takes with it, before anything is deleted', () => {
+    mockShow = { ...mockShow, cues: { ...mockShow.cues, 'stop-sting': { id: 'stop-sting', type: 'stop', name: 'Stop the sting', tags: [], selector: { kind: 'cueIds', cueIds: ['hit-only'] } } } }
+    mockApp.show = mockShow
+    const screen = render(wrap(<BuilderScreen />))
+    fireEvent.press(screen.getByRole('button', { name: text['use.library.manageHit'] + ' · Comic Sting' }))
+    fireEvent.press(screen.getByRole('button', { name: messages.en['common.delete'] }))
+    expect(screen.getByText(polishEnglish['polish.deleteAlsoRemoves'].replace('{names}', 'Stop the sting'))).toBeTruthy()
     expect(mockLibrary.removeCue).not.toHaveBeenCalled()
   })
 

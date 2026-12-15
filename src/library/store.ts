@@ -10,7 +10,7 @@ import { MediaImportTransaction, type PickedMedia } from '../storage/contracts';
 import { inspectStagedFile } from '../storage/staged-inspection';
 import { cleanupAbandonedStaging, ensureLibraryDirectories, ExpoMediaFiles, libraryDirectory, pickMedia, requireFreeSpace } from '../storage/media-files';
 import { configureLibraryBusyTimeout, listProfiles, migrateLibrary, portableSettings, readSetting, retryLibraryRead, SqliteMediaRepository, SqlitePromptRepository, SqliteShowRepository, writeSetting } from '../storage/sqlite';
-import { checkedName, copyDocument, duplicateSetDocument, duplicateShowDocument, editSet, exactOrder, newAudioCue, newShow, removeCueDocument, revised } from './operations';
+import { checkedName, copyDocument, duplicateSetDocument, duplicateShowDocument, editSet, exactOrder, newAudioCue, newShow, removeCueCascade, revised } from './operations';
 import { DEFAULT_LIBRARY_SETTINGS, type AssistantPromptInput, type AssistantPromptRecord, type LibrarySettings, type LibrarySnapshot, type LibraryStore, type RevisionHistoryCursor, type RevisionHistoryPage, type SongImportOptions } from './types';
 import { validateLocalShow } from './validate';
 import { isCriticalSessionActive } from '../runtime/critical-session-gate';
@@ -208,16 +208,7 @@ class PersistentLibraryStore implements LibraryStore {
     const copied = { ...duplicate.cues[newId]!, name: copiedLibraryName(original.name, ' copy', 256) };
     return { ...editSet({ ...duplicate, sets: show.sets }, setId, (target) => set.cueOrder.includes(cueId) ? { ...target, cueOrder: [...target.cueOrder, newId] } : { ...target, hitCueIds: [...target.hitCueIds, newId] }), cues: { ...duplicate.cues, [newId]: copied } };
   });
-  removeCue = (showId: string, cueId: string): Promise<Show> => this.change(showId, (show) => {
-    let changed = removeCueDocument(show, cueId);
-    // A group, Fade or Stop left with nothing to act on by this removal goes with it, so deleting
-    // the only song a Stop targets never leaves the show unsavable. Fades and Stops that already
-    // had no targets are left for preflight to report.
-    const targetless = (cue: Cue) => cue.type === 'group' ? cue.children.length === 0 :
-      (cue.type === 'fade' || cue.type === 'stop') && cue.selector.kind === 'cueIds' && cue.selector.cueIds.length === 0;
-    const hadTargets = (cue: Cue) => { const before = Object.prototype.hasOwnProperty.call(show.cues, cue.id) ? show.cues[cue.id] : undefined; return before !== undefined && !targetless(before); };
-    for (;;) { const empty = Object.values(changed.cues).find((cue) => targetless(cue) && (cue.type === 'group' || hadTargets(cue))); if (!empty) return changed; changed = removeCueDocument(changed, empty.id); }
-  });
+  removeCue = (showId: string, cueId: string): Promise<Show> => this.change(showId, (show) => removeCueCascade(show, cueId));
   reorderCues = (showId: string, setId: string, cueIds: readonly string[], asHits = false): Promise<Show> => this.change(showId, (show) => editSet(show, setId, (set) => asHits ? { ...set, hitCueIds: exactOrder(set.hitCueIds, cueIds) } : { ...set, cueOrder: exactOrder(set.cueOrder, cueIds) }));
   copyLibrarySong = (sourceShowId: string, cueId: string, showId: string, setId: string, category?: MusicCategory): Promise<Show> => this.change(showId, (show) => {
     return copySongToSection(show, this.show(sourceShowId), cueId, setId, randomUUID, category);

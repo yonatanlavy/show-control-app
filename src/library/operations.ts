@@ -63,6 +63,26 @@ export function duplicateSetDocument(show: Show, setId: string, name: string, id
     cueOrder: set.cueOrder.map((cueId) => ids.get(cueId)!), hitCueIds: set.hitCueIds.map((cueId) => ids.get(cueId)!) }],
     voiceRules: [...(show.voiceRules ?? []), ...(show.voiceRules ?? []).filter((rule) => rule.cueId && ids.has(rule.cueId)).map((rule) => remapRule(rule, ids, id))] };
 }
+/**
+ * Remove a cue and any group, Fade or Stop that this removal leaves with nothing to act on, so
+ * deleting the only song a Stop targets never leaves the show unsavable. Fades and Stops that
+ * already had no targets are left for preflight to report.
+ */
+export function removeCueCascade(show: Show, cueId: string): Show {
+  let changed = removeCueDocument(show, cueId);
+  const targetless = (cue: Cue) => cue.type === 'group' ? cue.children.length === 0 :
+    (cue.type === 'fade' || cue.type === 'stop') && cue.selector.kind === 'cueIds' && cue.selector.cueIds.length === 0;
+  const hadTargets = (cue: Cue) => { const before = Object.prototype.hasOwnProperty.call(show.cues, cue.id) ? show.cues[cue.id] : undefined; return before !== undefined && !targetless(before); };
+  for (;;) { const empty = Object.values(changed.cues).find((cue) => targetless(cue) && (cue.type === 'group' || hadTargets(cue))); if (!empty) return changed; changed = removeCueDocument(changed, empty.id); }
+}
+
+/** The other cues that removing this cue would also delete, in show order, for the confirmation. */
+export function cuesRemovedWith(show: Show, cueId: string): readonly Cue[] {
+  if (!Object.prototype.hasOwnProperty.call(show.cues, cueId)) return [];
+  const after = removeCueCascade(show, cueId).cues;
+  return Object.values(show.cues).filter((cue) => cue.id !== cueId && !Object.prototype.hasOwnProperty.call(after, cue.id));
+}
+
 export function removeCueDocument(show: Show, cueId: string): Show {
   if (!show.cues[cueId]) throw new Error('Cue does not exist.');
   const cues: Record<string, Cue> = {};

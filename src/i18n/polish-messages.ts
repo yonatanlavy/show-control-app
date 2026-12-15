@@ -37,6 +37,8 @@ const copy = [
   ['polish.stepDone', 'Step {number}, done', 'שלב {number}, הושלם', 'Paso {number}, completado', 'Étape {number}, terminée', 'Schritt {number}, erledigt', 'Passaggio {number}, completato', 'Passo {number}, concluído', 'Шаг {number}, выполнен', 'ステップ{number}、完了', 'الخطوة {number}، مكتملة'],
   // A saved voice rule's action and its delay in seconds, with a localized unit.
   ['polish.voiceRuleTiming', '{action} · {seconds} s', '{action} · {seconds} שנ׳', '{action} · {seconds} s', '{action} · {seconds} s', '{action} · {seconds} s', '{action} · {seconds} s', '{action} · {seconds} s', '{action} · {seconds} с', '{action} · {seconds}秒', '{action} · {seconds} ث'],
+  // Delete confirmation: other cues removed with this one because they only act on it. {names} is a localized list.
+  ['polish.deleteAlsoRemoves', 'It also deletes {names}, because they only act on this cue.', 'הפעולה מוחקת גם את {names}, כי הם פועלים רק על הקיו הזה.', 'También elimina {names}, porque solo actúan sobre esta señal.', 'Cela supprime aussi {names}, qui n’agissent que sur ce top.', 'Außerdem wird gelöscht: {names}. Es wirkt nur auf diesen Cue.', 'Elimina anche {names}, perché agiscono solo su questo cue.', 'Também elimina {names}, porque só atuam sobre esta deixa.', 'Также будет удалено: {names}. Они действуют только на эту команду.', 'このキューだけに作用する{names}も削除されます。', 'يحذف هذا أيضًا {names}، لأنها تعمل على هذه الإشارة فقط.'],
 ] as const
 type Key = typeof copy[number][0]
 type Catalogue = Record<Key, string>
