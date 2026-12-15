@@ -516,7 +516,7 @@ export class ShowSession {
   }
 
   seekRehearsal(cueId: Id, positionMs: number, inputFingerprint?: string): number | null {
-    if (this.state.sessionPurpose !== 'rehearsal' || !Number.isFinite(positionMs) || positionMs < 0 || !this.state.snapshot?.cues[cueId]) return null;
+    if (this.state.sessionPurpose !== 'rehearsal' || !Number.isFinite(positionMs) || positionMs < 0 || !this.state.snapshot || !Object.prototype.hasOwnProperty.call(this.state.snapshot.cues, cueId)) return null;
     return this.enqueue({ type: 'SEEK_REHEARSAL', cueId, positionMs }, inputFingerprint);
   }
 

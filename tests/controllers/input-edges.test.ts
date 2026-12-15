@@ -16,7 +16,7 @@ describe('duplicate suppression across wall-clock steps', () => {
     clock += 119; expect(router.enqueue({ type: 'GO' }, 'touch:go')).toBeNull()
     clock += 1; expect(router.enqueue({ type: 'GO' }, 'touch:go')).toBe(2)
   })
-  it.each([1, 120, 60_000, 3_600_000])('accepts touch GO and panic after the clock steps back %i ms', (step) => {
+  it.each([120, 60_000, 3_600_000])('accepts touch GO and panic after the clock steps back %i ms', (step) => {
     let clock = 10_000_000; const dispatched: EngineCommand[] = []
     const router = new SerializedCommandRouter(engine(dispatched), () => clock)
     expect(router.enqueue({ type: 'GO' }, 'touch:go')).toBe(1)
@@ -26,6 +26,14 @@ describe('duplicate suppression across wall-clock steps', () => {
     expect(router.enqueue({ type: 'PANIC_FADE' }, 'touch:panic')).toBe(4)
     // The stepped clock becomes the new reference, so a real bounce is still caught.
     clock += 50; expect(router.enqueue({ type: 'PANIC_FADE' }, 'touch:panic')).toBeNull()
+  })
+  it('treats a small backwards step inside the window as a bounce', () => {
+    let clock = 10_000_000; const dispatched: EngineCommand[] = []
+    const router = new SerializedCommandRouter(engine(dispatched), () => clock)
+    expect(router.enqueue({ type: 'GO' }, 'touch:go')).toBe(1)
+    clock -= 1; expect(router.enqueue({ type: 'GO' }, 'touch:go')).toBeNull()
+    clock -= 118; expect(router.enqueue({ type: 'GO' }, 'touch:go')).toBeNull()
+    clock += 500; expect(router.enqueue({ type: 'GO' }, 'touch:go')).toBe(2)
   })
 })
 

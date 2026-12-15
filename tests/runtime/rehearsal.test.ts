@@ -178,6 +178,7 @@ describe('native full-sequence rehearsal session', () => {
     expect(engine.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'SEEK_REHEARSAL', cueId: 'opening', positionMs: 12500 }))
     for (const position of [Number.NaN, Number.POSITIVE_INFINITY, -1]) expect(session.seekRehearsal('opening', position)).toBeNull()
     expect(session.seekRehearsal('outside-set', 1000)).toBeNull()
+    for (const inherited of ['toString', 'constructor', '__proto__']) expect(session.seekRehearsal(inherited, 1000)).toBeNull()
     expect(engine.dispatch).toHaveBeenCalledTimes(1)
   })
 
