@@ -29,5 +29,5 @@ export function bindInput(profile: ControllerProfile, input: ControllerInput, co
 export function diagnosticAction(input: ControllerInput & { resolvedCommandType?: string }, profile?: ControllerProfile): ControllerCommand['type'] | null {
   if (input.phase !== 'down' || input.isRepeat || input.wasQueued) return null
   const binding = profile?.bindings.filter((candidate) => candidate.inputKey === input.inputKey && (!candidate.adapterId || candidate.adapterId === input.adapterId) && (!candidate.deviceId || candidate.deviceId === input.deviceId)).sort((a, b) => Number(!!b.adapterId) + Number(!!b.deviceId) - Number(!!a.adapterId) - Number(!!a.deviceId))[0]
-  return binding?.command.type ?? (input.adapterId === 'system-media' ? mediaDefaults[input.inputKey] ?? null : null)
+  return binding?.command.type ?? (input.adapterId === 'system-media' && Object.prototype.hasOwnProperty.call(mediaDefaults, input.inputKey) ? mediaDefaults[input.inputKey] ?? null : null)
 }

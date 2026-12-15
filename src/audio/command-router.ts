@@ -60,7 +60,10 @@ export class SerializedCommandRouter {
     const stamp = this.now();
     if (inputFingerprint) {
       const previous = this.seen.get(inputFingerprint);
-      if (previous !== undefined && stamp - previous < bounceWindowMs) return null;
+      // A wall clock stepped backwards (network time, manual change) gives a
+      // negative gap. That is not a bounce and must not mute GO or panic.
+      const elapsed = previous === undefined ? Number.POSITIVE_INFINITY : stamp - previous;
+      if (elapsed >= 0 && elapsed < bounceWindowMs) return null;
       this.seen.set(inputFingerprint, stamp);
     }
     const full = { ...command, id: this.nextId++ } as EngineCommand;

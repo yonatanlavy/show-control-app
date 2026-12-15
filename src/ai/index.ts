@@ -78,7 +78,8 @@ export const AiAssistant = {
       const payload = await response.json() as { output?: { type?: string; name?: string; arguments?: string }[] };
       const calls = payload.output?.filter((item) => item.type === 'function_call' && item.name === 'prepare_playlist') ?? [];
       if (calls.length !== 1 || !calls[0]?.arguments || calls[0].arguments.length > 256_000) throw new Error('The assistant returned an invalid operation');
-      rawPlan = JSON.parse(calls[0].arguments) as unknown;
+      // Truncated or malformed provider JSON is an invalid plan, not a raw parser error.
+      try { rawPlan = JSON.parse(calls[0].arguments) as unknown; } catch { throw new Error('The assistant returned an invalid operation'); }
     } else {
       const response = await request('https://api.anthropic.com/v1/messages', provider, { model, max_tokens: 8192, system: instructions,
         messages: [{ role: 'user', content: `${context}\nUser request: ${input.prompt}` }],

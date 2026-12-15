@@ -31,9 +31,10 @@ function active(signal?: AbortSignal): void {
 }
 export function checkedSourceUrl(value: string): string {
   let url: URL; try { url = new URL(value.trim()); } catch { throw new Error('DOWNLOAD_URL'); }
-  const host = url.hostname.toLowerCase();
+  // A fully qualified name ("localhost.", "printer.local.") is the same host.
+  const host = url.hostname.toLowerCase().replace(/\.+$/, '');
   if (value.length > 4096 || /[\u0000-\u001f]/.test(value) || url.protocol !== 'https:' || url.username || url.password || url.port && url.port !== '443' ||
-      host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.includes(':') ||
+      !host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.includes(':') ||
       /^(?:127\.|10\.|192\.168\.|0\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(host)) throw new Error('DOWNLOAD_URL');
   return url.toString();
 }
@@ -161,7 +162,9 @@ async function waitForDownload(library: LibraryStore, id: string, signal?: Abort
         const connection = await HelperSettings.read(); active(signal); if (!connection) throw new Error('DOWNLOAD_HELPER_MISSING');
         await NativeDownloads.receive(id, connection.url + '/jobs/' + id + '/audio', connection.token);
       } else await NativeDownloads.updateExternal(id, status.stage, status.percent, status.errorCode);
-      job = (await NativeDownloads.getJobs()).find((item) => item.id === id)!;
+      // The native record can be removed while the helper is polled.
+      job = (await NativeDownloads.getJobs()).find((item) => item.id === id);
+      if (!job) throw new Error('DOWNLOAD_NOT_FOUND');
     }
     onProgress?.(job);
     if (job.stage === 'attached') return 'attached';

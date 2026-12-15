@@ -44,6 +44,9 @@ export function activePromotions(
   nowEpochMs: number,
   allowedHosts?: readonly string[],
 ): readonly PromoPlacementV1[] {
+  // A cached or downloaded manifest is untrusted JSON: null or a non-object
+  // falls back to no placement instead of throwing into an idle screen.
+  if (!manifest || typeof manifest !== 'object') return [];
   if (manifest.schemaVersion !== 1 || !Number.isSafeInteger(manifest.revision) || manifest.revision < 0 ||
       !Array.isArray(manifest.placements) || !validEpoch(nowEpochMs)) return [];
   const seen = new Set<string>();
