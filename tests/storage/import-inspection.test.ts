@@ -74,4 +74,18 @@ describe('native import reader lifetime', () => {
     expect(task.files.commit).not.toHaveBeenCalled(); expect(task.assets.save).not.toHaveBeenCalled();
     expect(task.files.remove).toHaveBeenCalledTimes(1);
   });
+
+  it('saves a decoder codec label without surrounding spaces, so the imported song can be armed', async () => {
+    const task = fixture();
+    const pending = new MediaImportTransaction(task.files, task.assets).import(task.picked);
+    task.metadata.resolve({ ...probe, codec: '  mp4a.40.2 \n' }); task.digest.resolve(checksum);
+    const asset = await pending;
+    expect(asset.codec).toBe('mp4a.40.2');
+    expect(task.assets.save).toHaveBeenCalledWith(expect.objectContaining({ codec: 'mp4a.40.2' }));
+    const blank = fixture();
+    const refused = new MediaImportTransaction(blank.files, blank.assets).import(blank.picked).catch((error: unknown) => error);
+    blank.metadata.resolve({ ...probe, codec: '   ' }); blank.digest.resolve(checksum);
+    expect(await refused).toEqual(expect.objectContaining({ message: 'Decoded codec is invalid' }));
+    expect(blank.files.commit).not.toHaveBeenCalled(); expect(blank.assets.save).not.toHaveBeenCalled();
+  });
 });

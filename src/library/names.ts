@@ -26,3 +26,18 @@ export function copiedLibraryName(name: string, suffix = ' copy', maxLength = LI
   if (!prefix) throw new Error('Invalid copy name.');
   return (prefix.trimEnd() + ending).trim();
 }
+
+/**
+ * A new song's name from its file name. Surrounding spaces are not a name, so a
+ * file called "   .mp3" is named Audio instead of failing after its media was copied.
+ * The bound never splits a character in two.
+ */
+export function importedSongName(displayName: string, fallback = 'Audio'): string {
+  const base = displayName.replace(/\.[^.]+$/, '').trim().normalize('NFC');
+  let name = '';
+  for (const character of base) {
+    if (name.length + character.length > LIBRARY_NAME_MAX_LENGTH) break;
+    name += character;
+  }
+  return name.trim() || fallback;
+}

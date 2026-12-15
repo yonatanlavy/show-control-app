@@ -25,6 +25,8 @@ export type RunAction =
   | 'RECOVER'
   | 'EXIT';
 
+// Panic is accepted in every live mode. A repeated press, or a press after the
+// audio already stopped, never throws; it keeps the safe mode it is in.
 const transitions: Record<RunMode, Partial<Record<RunAction, RunMode>>> = {
   editing: { REHEARSE: 'rehearsal', PREFLIGHT: 'preflight' },
   rehearsal: { PREFLIGHT: 'preflight', EXIT: 'editing' },
@@ -32,10 +34,10 @@ const transitions: Record<RunMode, Partial<Record<RunAction, RunMode>>> = {
   armed: { GO: 'running', PANIC: 'fading', INTERRUPT: 'interrupted', FAULT: 'fault', EXIT: 'editing' },
   running: { PAUSE: 'paused', PANIC: 'fading', FINISH: 'complete', INTERRUPT: 'interrupted', FAULT: 'fault', RECOVER: 'recovery' },
   paused: { RESUME: 'running', PANIC: 'fading', INTERRUPT: 'interrupted', FAULT: 'fault', RECOVER: 'recovery' },
-  fading: { FINISH: 'complete', FAULT: 'fault', RECOVER: 'recovery' },
+  fading: { PANIC: 'fading', FINISH: 'complete', FAULT: 'fault', RECOVER: 'recovery' },
   complete: { EXIT: 'editing' },
-  interrupted: { RECOVER: 'recovery', EXIT: 'editing' },
-  fault: { RECOVER: 'recovery', EXIT: 'editing' },
+  interrupted: { PANIC: 'interrupted', RECOVER: 'recovery', EXIT: 'editing' },
+  fault: { PANIC: 'fault', RECOVER: 'recovery', EXIT: 'editing' },
   recovery: { RESUME: 'running', PANIC: 'fading', FINISH: 'complete', EXIT: 'editing' },
 };
 

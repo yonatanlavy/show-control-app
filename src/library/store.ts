@@ -15,7 +15,7 @@ import { DEFAULT_LIBRARY_SETTINGS, type AssistantPromptInput, type AssistantProm
 import { validateLocalShow } from './validate';
 import { isCriticalSessionActive } from '../runtime/critical-session-gate';
 import { categoryTags, categoryPreset, type MusicCategory } from '../music/categories';
-import { copiedLibraryName } from './names';
+import { copiedLibraryName, importedSongName } from './names';
 import { copySongToSection } from '../music/library';
 import { validateProfile } from '../controllers/normalize';
 
@@ -28,6 +28,12 @@ const profileIdentity = (profile: ControllerProfile): string => JSON.stringify([
 function freeze<T>(value: T): T {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) { Object.values(value).forEach(freeze); Object.freeze(value); }
   return value;
+}
+/** A saved selection of the wrong shape falls back; the first show is then selected. */
+function savedSelection(value: unknown, fallback: { showId: string | null; setId: string | null }): { showId: string | null; setId: string | null } {
+  if (!value || typeof value !== 'object') return fallback;
+  const { showId, setId } = value as { showId?: unknown; setId?: unknown };
+  return { showId: typeof showId === 'string' ? showId : null, setId: typeof setId === 'string' ? setId : null };
 }
 const requireIdleLibrary = () => { if (isCriticalSessionActive()) throw new Error('library.armed'); };
 const cancelled = (signal?: AbortSignal) => { if (signal?.aborted) throw new Error('Import cancelled.'); requireIdleLibrary(); };
@@ -48,10 +54,10 @@ class PersistentLibraryStore implements LibraryStore {
     const [shows, profiles, preferences, selection] = await Promise.allSettled([
       retryLibraryRead(() => new SqliteShowRepository(db).all()), retryLibraryRead(() => listProfiles(db)),
       retryLibraryRead(() => readSetting(db, 'preferences', DEFAULT_LIBRARY_SETTINGS)),
-      retryLibraryRead(() => readSetting(db, 'selection', fallbackSelection)),
+      retryLibraryRead(() => readSetting<unknown>(db, 'selection', fallbackSelection)),
     ]);
     const value = <T>(result: PromiseSettledResult<T>): T => { if (result.status === 'rejected') throw result.reason; return result.value; };
-    return { shows: value(shows), profiles: value(profiles), preferences: value(preferences), selection: value(selection) };
+    return { shows: value(shows), profiles: value(profiles), preferences: value(preferences), selection: savedSelection(value(selection), fallbackSelection) };
   }
   clearError = (): void => { if (this.snapshot.status === 'ready' && this.snapshot.error) { const { error: _error, ...value } = this.snapshot; this.publish(value); } };
   initialize = (): Promise<void> => {
@@ -220,7 +226,7 @@ class PersistentLibraryStore implements LibraryStore {
       // Metadata and cue references commit together in persist; no intermediate visible media row.
       const importer = new MediaImportTransaction(new ExpoMediaFiles(() => cancelled(signal)), existing, () => cancelled(signal));
       const asset = await importer.prepare(selected, signal); cancelled(signal);
-      const current = this.show(showId); const fresh = newAudioCue(asset.id, selected.displayName.replace(/\.[^.]+$/, '').slice(0, 200) || 'Audio', randomUUID);
+      const current = this.show(showId); const fresh = newAudioCue(asset.id, importedSongName(selected.displayName), randomUUID);
       const cue = { ...fresh, ...(options?.applyPreset && options.category ? categoryPreset(options.category) : {}),
         tags: [...categoryTags(fresh.tags, options?.category ? [options.category] : []), ...(options?.downloadId ? [`download:${options.downloadId}`] : [])],
         ...(options?.notes ? { notes: options.notes.slice(0, 8192) } : {}) };

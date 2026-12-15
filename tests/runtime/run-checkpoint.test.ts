@@ -1,6 +1,7 @@
 import type { ResumePoint } from '../../src/audio'
 import { sampleShow } from '../../src/domain'
-import type { ShowSessionState } from '../../src/runtime'
+import type { RunSnapshot } from '../../src/domain'
+import { armablePlace, validResumePoint, type ShowSessionState } from '../../src/runtime'
 import { CHECKPOINT_MAX_AGE_MS, readRunCheckpoint, trackRunCheckpoint } from '../../src/storage/run-checkpoint'
 
 const set = sampleShow.sets[0]!; const [first, second] = set.cueOrder as [string, string]
@@ -49,6 +50,20 @@ describe('the place kept for a show whose process is killed', () => {
     expect(run.saved(NOW + CHECKPOINT_MAX_AGE_MS + 1)).toBeNull()
     expect(run.saved(NOW, { ...sampleShow, revisionId: 'edited' })).toBeNull()
     run.storage.write('{"version":1,'); expect(run.saved()).toBeNull()
+  })
+  it('offers the same song arming will start when a damaged place lies past its end', () => {
+    const run = fixture()
+    run.storage.write(JSON.stringify({ version: 1, showId: sampleShow.id, setId: set.id, revisionId: sampleShow.revisionId, savedAt: NOW, place: { cueId: first, positionMs: 90_000, durationMs: 78_000 } }))
+    const offered = run.saved()
+    expect(offered).toEqual({ cueId: first, positionMs: null, durationMs: 78_000 })
+    // The armable place and the place preparation accepts now name the same song.
+    const runSnapshot = { cues: sampleShow.cues, cueOrder: set.cueOrder } as unknown as RunSnapshot
+    expect(armablePlace(offered, runSnapshot)).toEqual(armablePlace(validResumePoint(offered, runSnapshot as RunSnapshot), runSnapshot))
+    expect(armablePlace(offered, runSnapshot)?.cueId).toBe(first)
+    run.storage.write(JSON.stringify({ version: 1, showId: sampleShow.id, setId: set.id, revisionId: sampleShow.revisionId, savedAt: NOW, place: { cueId: first, positionMs: 78_000, durationMs: 78_000 } }))
+    expect(run.saved()?.positionMs).toBeNull()
+    run.storage.write(JSON.stringify({ version: 1, showId: sampleShow.id, setId: set.id, revisionId: sampleShow.revisionId, savedAt: NOW, place: { cueId: first, positionMs: 77_999, durationMs: 78_000 } }))
+    expect(run.saved()?.positionMs).toBe(77_999)
   })
   it('never lets a storage failure reach the show', () => {
     const run = fixture(); run.storage.write.mockImplementation(() => { throw new Error('full') })

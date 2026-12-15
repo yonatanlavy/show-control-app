@@ -35,6 +35,8 @@ export type CompileResult =
   | { readonly ok: false; readonly issues: readonly CompileIssue[] };
 
 const MAX_ID_LENGTH = 256;
+/** Android's native engine refuses to prepare a longer song crossfade (24 hours). */
+const MAX_CROSSFADE_MS = 86_400_000;
 const SHA_256 = /^[a-f0-9]{64}$/i;
 
 function isValidId(value: unknown): value is Id {
@@ -47,6 +49,11 @@ function isNonNegativeSafeInteger(value: unknown): value is number {
 
 function isPositiveSafeInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+/** Own entries only: an inherited name such as `toString` is never a cue or an asset. */
+function own<T>(record: Readonly<Record<Id, T>> | undefined, key: Id): T | undefined {
+  return record !== undefined && Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
 }
 
 function issue(code: CompileIssue['code'], message: string, cueId?: Id): CompileIssue {
@@ -71,7 +78,7 @@ function validateSelector(selector: CueSelector, cue: Cue, show: Show, reachable
       issues.push(issue('TARGET_MISSING', `${cue.name} has no cue targets.`, cue.id));
     }
     for (const id of selector.cueIds) {
-      if (!isValidId(id) || !show.cues[id] || !reachableIds.has(id)) {
+      if (!isValidId(id) || !own(show.cues, id) || !reachableIds.has(id)) {
         issues.push(issue('TARGET_MISSING', `${cue.name} has an invalid or missing cue target.`, cue.id));
       }
     }
@@ -83,7 +90,7 @@ function validateSelector(selector: CueSelector, cue: Cue, show: Show, reachable
   const validTags = selector.tags.filter((tag) => isValidId(tag));
   if (validTags.length !== selector.tags.length || validTags.length === 0) {
     issues.push(issue('TARGET_MISSING', `${cue.name} has invalid or empty tag targets.`, cue.id));
-  } else if (![...reachableIds].some((id) => show.cues[id]?.tags.some((tag) => validTags.includes(tag)))) {
+  } else if (![...reachableIds].some((id) => own(show.cues, id)?.tags.some((tag) => validTags.includes(tag)))) {
     issues.push(issue('TARGET_MISSING', `${cue.name} has no cue matching its tag targets.`, cue.id));
   }
   if (duplicateValues(selector.tags).length > 0) {
@@ -112,7 +119,7 @@ function validateCue(cue: Cue, recordId: Id, show: Show, reachableIds: ReadonlyS
   }
 
   if (cue.type === 'audio') {
-    const media = show.media[cue.mediaAssetId];
+    const media = own(show.media, cue.mediaAssetId);
     if (!isValidId(cue.mediaAssetId) || !media) {
       issues.push(issue('MEDIA_MISSING', `${cue.name} has no local media.`, cue.id));
     } else {
@@ -123,7 +130,7 @@ function validateCue(cue: Cue, recordId: Id, show: Show, reachableIds: ReadonlyS
       !isNonNegativeSafeInteger(cue.fadeInMs) || !isNonNegativeSafeInteger(cue.fadeOutMs) ||
       !isNonNegativeSafeInteger(cue.preWaitMs) || !Number.isFinite(cue.gainDb) ||
       (cue.playbackRate !== undefined && (!Number.isFinite(cue.playbackRate) || cue.playbackRate < 0.7 || cue.playbackRate > 2)) ||
-      (cue.crossfadeMs !== undefined && !isNonNegativeSafeInteger(cue.crossfadeMs)) ||
+      (cue.crossfadeMs !== undefined && (!isNonNegativeSafeInteger(cue.crossfadeMs) || cue.crossfadeMs > MAX_CROSSFADE_MS)) ||
       (cue.autoPlay !== undefined && typeof cue.autoPlay !== 'boolean') ||
       (cue.crossfadeEnabled !== undefined && typeof cue.crossfadeEnabled !== 'boolean');
     const effectiveEndMs = cue.trimOutMs ?? media?.durationMs;
@@ -132,7 +139,7 @@ function validateCue(cue: Cue, recordId: Id, show: Show, reachableIds: ReadonlyS
       issues.push(issue('INVALID_TIMING', `${cue.name} has invalid trim, gain, fade, or wait timing.`, cue.id));
     }
     for (const assetId of [cue.artworkAssetId, cue.visualAssetId]) {
-      if (assetId !== undefined && !show.visualAssets?.[assetId]) {
+      if (assetId !== undefined && !own(show.visualAssets, assetId)) {
         issues.push(issue('MEDIA_MISSING', `${cue.name} has missing visual media.`, cue.id));
       }
     }
@@ -146,7 +153,7 @@ function validateCue(cue: Cue, recordId: Id, show: Show, reachableIds: ReadonlyS
       issues.push(issue('CUE_MISSING', `${cue.name} has no children.`, cue.id));
     }
     for (const child of cue.children) {
-      const target = show.cues[child.cueId];
+      const target = own(show.cues, child.cueId);
       if (!isValidId(child.cueId) || !target) {
         issues.push(issue('CUE_MISSING', `${cue.name} points to a missing cue.`, cue.id));
       } else {
@@ -212,11 +219,11 @@ function validateController(profile: ControllerProfile | undefined, show: Show, 
   }
   for (const binding of profile.bindings) {
     if (binding.command.type === 'TRIGGER_HIT' &&
-        (!show.cues[binding.command.cueId] || !set.hitCueIds.includes(binding.command.cueId))) {
+        (!own(show.cues, binding.command.cueId) || !set.hitCueIds.includes(binding.command.cueId))) {
       issues.push(issue('CONTROLLER_INVALID', 'The selected controller profile targets a missing Hit cue.'));
     }
     if ((binding.command.type === 'PLAY' || binding.command.type === 'SELECT') &&
-        (!show.cues[binding.command.cueId] || !set.cueOrder.includes(binding.command.cueId))) {
+        (!own(show.cues, binding.command.cueId) || !set.cueOrder.includes(binding.command.cueId))) {
       issues.push(issue('CONTROLLER_INVALID', 'The selected controller profile targets a missing main cue.'));
     }
   }
@@ -273,7 +280,7 @@ export function compileRunSnapshot(show: Show, setId: Id, profiles: readonly Con
       issues.push(issue('INVALID_MEDIA', 'Visual media metadata is invalid.'));
     }
   }
-  if (show.fallbackVisualAssetId !== undefined && !show.visualAssets?.[show.fallbackVisualAssetId]) {
+  if (show.fallbackVisualAssetId !== undefined && !own(show.visualAssets, show.fallbackVisualAssetId)) {
     issues.push(issue('MEDIA_MISSING', 'The default visual is missing.'));
   }
   const voiceIds = new Set<string>();
@@ -284,8 +291,8 @@ export function compileRunSnapshot(show: Show, setId: Id, profiles: readonly Con
         !Array.isArray(rule.phrases) || rule.phrases.length < 1 || rule.phrases.length > 20 ||
         rule.phrases.some((phrase) => !isValidId(phrase)) || !isNonNegativeSafeInteger(rule.delayMs) ||
         rule.delayMs > 3_600_000 || !actions.includes(rule.action.type) ||
-        (rule.cueId !== undefined && !show.cues[rule.cueId]) ||
-        (rule.action.type === 'PLAY' && !show.cues[rule.action.cueId])) {
+        (rule.cueId !== undefined && !own(show.cues, rule.cueId)) ||
+        (rule.action.type === 'PLAY' && !own(show.cues, rule.action.cueId))) {
       issues.push(issue('INVALID_ID', 'A voice rule has invalid identity, phrase, timing, or target.'));
     }
     voiceIds.add(rule.id);
@@ -294,7 +301,7 @@ export function compileRunSnapshot(show: Show, setId: Id, profiles: readonly Con
   const selectedIds = [...set.cueOrder, ...set.hitCueIds];
   const reachableIds = new Set<Id>();
   for (const id of selectedIds) {
-    const cue = show.cues[id];
+    const cue = own(show.cues, id);
     if (!cue) {
       issues.push(issue('CUE_MISSING', `Cue ${id} is missing.`, id));
       continue;
@@ -307,10 +314,10 @@ export function compileRunSnapshot(show: Show, setId: Id, profiles: readonly Con
 
   const cues: Record<Id, ResolvedCue> = {};
   for (const id of reachableIds) {
-    const cue = show.cues[id];
+    const cue = own(show.cues, id);
     if (!cue) continue;
     issues.push(...validateCue(cue, id, show, reachableIds));
-    const mediaAsset = cue.type === 'audio' ? show.media[cue.mediaAssetId] : undefined;
+    const mediaAsset = cue.type === 'audio' ? own(show.media, cue.mediaAssetId) : undefined;
     cues[id] = cue.type === 'audio' && mediaAsset ? { ...cue, mediaAsset } : cue;
   }
 

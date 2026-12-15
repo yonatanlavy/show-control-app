@@ -39,7 +39,10 @@ export function readRunCheckpoint(show: Show | null, setId: string | undefined, 
     if (typeof raw.savedAt !== 'number' || !(Math.abs(now - raw.savedAt) <= CHECKPOINT_MAX_AGE_MS)) return null
     if (!place || !show.sets.find((set) => set.id === setId)?.cueOrder.includes(place.cueId)) return null
     const measured = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
-    return { cueId: place.cueId, positionMs: measured(place.positionMs), durationMs: measured(place.durationMs) }
+    const durationMs = measured(place.durationMs); const positionMs = measured(place.positionMs)
+    // Preparation drops a position at or past the song's end and starts that song, so the
+    // offer must too: otherwise it would name the following song and a clock beyond the end.
+    return { cueId: place.cueId, positionMs: positionMs !== null && (durationMs === null || positionMs < durationMs) ? positionMs : null, durationMs }
   } catch { return null }
 }
 

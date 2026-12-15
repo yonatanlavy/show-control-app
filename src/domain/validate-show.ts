@@ -52,8 +52,8 @@ export function validateShowDocument(show: Show): void {
     if (asset.id !== key) throw new Error('Local media identity is inconsistent.');
   for (const [key, definition] of Object.entries(show.cues)) {
     if (definition.id !== key) throw new Error('Local cue identity is inconsistent.');
-    if (definition.type === 'audio' && !show.media[definition.mediaAssetId]) throw new Error('Local cue refers to missing audio.');
-    if (definition.type === 'group' && definition.children.some((child) => !show.cues[child.cueId])) throw new Error('Local group refers to a missing cue.');
+    if (definition.type === 'audio' && !Object.prototype.hasOwnProperty.call(show.media, definition.mediaAssetId)) throw new Error('Local cue refers to missing audio.');
+    if (definition.type === 'group' && definition.children.some((child) => !Object.prototype.hasOwnProperty.call(show.cues, child.cueId))) throw new Error('Local group refers to a missing cue.');
   }
   // Saved assignments can be incomplete or refer to songs moved during editing.
   // This projection is used only for validation; no snapshot leaves this function.

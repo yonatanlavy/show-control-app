@@ -9,7 +9,7 @@ import { ensureLibraryDirectories } from '../../src/storage/media-files';
 import { migrateLibrary, readSetting, replaceLibrary, retryLibraryRead, SqliteShowRepository, writeSetting } from '../../src/storage/sqlite';
 import { setCriticalSessionActive } from '../../src/runtime/critical-session-gate';
 import { importLibraryBackup } from '../../src/storage/backup';
-import { checkedName, copiedLibraryName } from '../../src/library/names';
+import { checkedName, copiedLibraryName, importedSongName } from '../../src/library/names';
 
 jest.mock('expo-crypto', () => ({ randomUUID: () => jest.requireActual<typeof import('node:crypto')>('node:crypto').randomUUID() }));
 jest.mock('expo-file-system', () => ({ Directory: class { uri = 'file:///documents/library/recovery'; } }));
@@ -64,6 +64,16 @@ describe('library naming boundaries', () => {
     expect(checkedName('  ' + 'e\u0301'.repeat(200) + '  ')).toBe('é'.repeat(200));
     expect(() => checkedName('x'.repeat(201))).toThrow('200');
     expect(() => checkedName('   ')).toThrow('200');
+  });
+  it('names an imported song from its file without failing on a blank or very long name', () => {
+    expect(importedSongName('Opening theme.mp3')).toBe('Opening theme');
+    expect(importedSongName('   .mp3')).toBe('Audio');
+    expect(importedSongName('.wav')).toBe('Audio');
+    expect(importedSongName('  Bows  .m4a')).toBe('Bows');
+    const long = importedSongName('😀'.repeat(150) + '.wav');
+    expect(long).toBe('😀'.repeat(100)); expect(checkedName(long)).toBe(long);
+    expect(long).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+    expect(checkedName(importedSongName(' '.repeat(10) + 'x'.repeat(300) + '.flac'))).toBe('x'.repeat(200));
   });
   it('shortens only a generated prefix and never splits a surrogate pair', () => {
     const original = '😀'.repeat(100);
@@ -417,6 +427,23 @@ describe('production library retry and queued mutation boundaries', () => {
     expect(store.getSnapshot().shows[0]!.revisionId).toBe(before.revisionId)
     expect(store.getSnapshot().shows[0]!.visualAssets).toEqual(before.visualAssets)
   })
+  it('opens the library with defaults when a saved preference or selection value is damaged', async () => {
+    for (const [preferences, selection] of [['{"locale":', 'null'], ['"he"', '{"showId":'], ['null', '7'], ['[]', '{"showId":42,"setId":null}']] as const) {
+      const setup = connection();
+      await setup.db.runAsync('INSERT OR REPLACE INTO library_settings (key, value_json) VALUES (?, ?)', 'preferences', preferences);
+      await setup.db.runAsync('INSERT OR REPLACE INTO library_settings (key, value_json) VALUES (?, ?)', 'selection', selection);
+      setup.close();
+      const library = createLibraryStore(); await library.initialize();
+      expect(library.getSnapshot()).toMatchObject({ status: 'ready', selectedShowId: sampleShow.id, selectedSetId: sampleShow.sets[0]!.id, settings: { locale: 'en', theme: 'darkBlue' } });
+      expect(library.getSnapshot().shows.map((show) => show.id)).toEqual([sampleShow.id]);
+      // The next deliberate change writes whole, valid values again.
+      await library.updateSettings({ locale: 'he' }); await library.select(sampleShow.id);
+      const check = connection();
+      expect(await readSetting(check.db, 'preferences', null)).toMatchObject({ locale: 'he' });
+      expect(await readSetting(check.db, 'selection', null)).toEqual({ showId: sampleShow.id, setId: sampleShow.sets[0]!.id });
+      check.close();
+    }
+  });
   it('reopens persisted shows and preferences after a cached native handle was released', async () => {
     let cached: ReturnType<typeof connection> | undefined;
     opened.mockImplementation(async (_name, options) => {

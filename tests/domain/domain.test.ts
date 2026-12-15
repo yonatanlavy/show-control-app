@@ -1,4 +1,5 @@
-import { compileRunSnapshot, sampleControllerProfiles, sampleShow, transitionRunState } from '../../src/domain';
+import { compileRunSnapshot, isLiveMode, sampleControllerProfiles, sampleShow, transitionRunState } from '../../src/domain';
+import { validateShowDocument } from '../../src/domain/validate-show';
 import type { Show } from '../../src/domain';
 
 describe('run snapshot compiler', () => {
@@ -58,6 +59,37 @@ describe('run snapshot compiler', () => {
       expect(result.issues.some((item) => item.code === 'CONTROLLER_MISSING')).toBe(true);
     }
   });
+  it('rejects a song crossfade the native engine would refuse to prepare', () => {
+    const opening = sampleShow.cues.opening;
+    if (opening?.type !== 'audio') throw new Error('Sample opening must be audio.');
+    const withCrossfade = (crossfadeMs: number): Show => ({ ...sampleShow, cues: { ...sampleShow.cues, opening: { ...opening, crossfadeMs } } });
+    expect(compileRunSnapshot(withCrossfade(86_400_000), 'set-main', sampleControllerProfiles).ok).toBe(true);
+    const result = compileRunSnapshot(withCrossfade(86_400_001), 'set-main', sampleControllerProfiles);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.issues).toEqual([expect.objectContaining({ code: 'INVALID_TIMING', cueId: 'opening' })]);
+    expect(() => validateShowDocument(withCrossfade(86_400_001))).toThrow('INVALID_TIMING');
+  });
+  it('reports inherited object names as missing cues and media instead of failing preflight', () => {
+    const crossfade = sampleShow.cues.crossfade;
+    const opening = sampleShow.cues.opening;
+    if (crossfade?.type !== 'group' || opening?.type !== 'audio') throw new Error('Sample cues changed.');
+    for (const name of ['toString', 'hasOwnProperty', 'valueOf']) {
+      const ordered: Show = { ...sampleShow, sets: [{ ...sampleShow.sets[0]!, cueOrder: [...sampleShow.sets[0]!.cueOrder, name] }] };
+      const missingCue = compileRunSnapshot(ordered, 'set-main', sampleControllerProfiles);
+      expect(missingCue.ok).toBe(false);
+      if (!missingCue.ok) expect(missingCue.issues).toEqual([expect.objectContaining({ code: 'CUE_MISSING', cueId: name })]);
+      const child: Show = { ...sampleShow, cues: { ...sampleShow.cues, crossfade: { ...crossfade, children: [...crossfade.children, { cueId: name, offsetMs: 0 }] } } };
+      const missingChild = compileRunSnapshot(child, 'set-main', sampleControllerProfiles);
+      expect(missingChild.ok).toBe(false);
+      if (!missingChild.ok) expect(missingChild.issues.map((item) => item.code)).toContain('CUE_MISSING');
+      expect(() => validateShowDocument(child)).toThrow('Local group refers to a missing cue.');
+      const media: Show = { ...sampleShow, cues: { ...sampleShow.cues, opening: { ...opening, mediaAssetId: name } } };
+      const missingMedia = compileRunSnapshot(media, 'set-main', sampleControllerProfiles);
+      expect(missingMedia.ok).toBe(false);
+      if (!missingMedia.ok) expect(missingMedia.issues).toEqual([expect.objectContaining({ code: 'MEDIA_MISSING', cueId: 'opening' })]);
+      expect(() => validateShowDocument(media)).toThrow('Local cue refers to missing audio.');
+    }
+  });
   it('rejects missing local media', () => {
     const show = { ...sampleShow, media: {} };
     const result = compileRunSnapshot(show, 'set-main');
@@ -72,5 +104,16 @@ describe('run state', () => {
     state = transitionRunState(state, 'INTERRUPT'); expect(state).toBe('interrupted');
     expect(() => transitionRunState(state, 'RESUME')).toThrow();
     state = transitionRunState(state, 'RECOVER'); expect(transitionRunState(state, 'RESUME')).toBe('running');
+  });
+  it('accepts panic in every live mode, including a repeated press and after audio stopped', () => {
+    for (const mode of ['armed', 'running', 'paused', 'fading', 'interrupted', 'fault', 'recovery'] as const) {
+      expect(isLiveMode(mode)).toBe(true);
+      expect(() => transitionRunState(mode, 'PANIC')).not.toThrow();
+    }
+    expect(transitionRunState(transitionRunState('running', 'PANIC'), 'PANIC')).toBe('fading');
+    // Nothing becomes audible or ready: an interrupted or faulted run still needs deliberate recovery.
+    expect(transitionRunState('interrupted', 'PANIC')).toBe('interrupted');
+    expect(transitionRunState('fault', 'PANIC')).toBe('fault');
+    expect(() => transitionRunState(transitionRunState('interrupted', 'PANIC'), 'RESUME')).toThrow();
   });
 });

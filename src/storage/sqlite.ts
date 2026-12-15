@@ -145,7 +145,10 @@ export class SqlitePromptRepository {
 }
 export async function readSetting<T>(db: SQLConnection, key: string, fallback: T): Promise<T> {
   const row = await db.getFirstAsync<{ value_json: string }>('SELECT value_json FROM library_settings WHERE key = ?', key);
-  return row ? JSON.parse(row.value_json) as T : fallback;
+  if (!row) return fallback;
+  // Preferences and selection are recoverable view state. A damaged value must
+  // not keep every show closed; database errors still propagate unchanged.
+  try { return JSON.parse(row.value_json) as T; } catch { return fallback; }
 }
 export async function writeSetting(db: SQLConnection, key: string, value: unknown): Promise<void> {
   await db.runAsync('INSERT OR REPLACE INTO library_settings (key, value_json) VALUES (?, ?)', key, JSON.stringify(value));

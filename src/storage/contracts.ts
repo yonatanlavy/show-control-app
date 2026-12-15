@@ -87,7 +87,7 @@ export interface MediaImportPort {
 const isPositiveSafeInteger = (value: number): boolean => Number.isSafeInteger(value) && value > 0;
 function validateProbe(probe: ProbedMedia): void {
   if (!isPositiveSafeInteger(probe.durationMs)) throw new Error('Decoded duration is invalid');
-  if (typeof probe.codec !== 'string' || probe.codec.trim().length === 0 || probe.codec.length > 64) throw new Error('Decoded codec is invalid');
+  if (typeof probe.codec !== 'string' || probe.codec.trim().length === 0 || probe.codec.trim().length > 64) throw new Error('Decoded codec is invalid');
   if (!Number.isSafeInteger(probe.channels) || probe.channels < 1 || probe.channels > 32) throw new Error('Decoded channel count is invalid');
   if (!Number.isSafeInteger(probe.sampleRate) || probe.sampleRate < 1 || probe.sampleRate > 384_000) throw new Error('Decoded sample rate is invalid');
 }
@@ -113,6 +113,8 @@ export class MediaImportTransaction {
       if (picked.declaredBytes !== undefined && picked.declaredBytes !== staged.bytes) throw new Error('Imported file size changed');
       const { metadata: probe, checksum: rawChecksum } = await inspectStagedFile(() => this.files.probe(staged.uri), () => this.files.sha256(staged.uri), checkCancelled);
       checkCancelled();
+      // A decoder label with surrounding spaces is still the same codec. Saving it
+      // untrimmed would import the song and then block arming as invalid media.
       validateProbe(probe);
       const checksum = rawChecksum.toLowerCase();
       if (!/^[a-f0-9]{64}$/.test(checksum)) throw new Error('Invalid SHA-256 checksum');
@@ -133,7 +135,7 @@ export class MediaImportTransaction {
         throw new Error('Managed media commit attestation is invalid');
       }
       const asset: MediaAsset = { id: `media-${checksum}`, checksumSha256: checksum, localUri: committed.uri,
-        bytes: staged.bytes, durationMs: probe.durationMs, codec: probe.codec, channels: probe.channels, sampleRate: probe.sampleRate };
+        bytes: staged.bytes, durationMs: probe.durationMs, codec: probe.codec.trim(), channels: probe.channels, sampleRate: probe.sampleRate };
       checkCancelled();
       return asset;
     } finally {
