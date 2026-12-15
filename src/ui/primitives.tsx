@@ -277,14 +277,14 @@ export function BackLink({ onPress, disabled = false, label }: { onPress: () => 
 }
 
 function FeedbackToast({ maxHeight }: { maxHeight: number }) {
-  const { feedback, failure, dismiss, undo } = useTaskFeedback(); const { t } = useI18n(); const colors = useThemeColors()
+  const { feedback, failure, dismiss, undo } = useTaskFeedback(); const { t } = useI18n(); const colors = useThemeColors(); const { focused, focusHandlers } = useFocusRing()
   const visible = maxHeight > 0
   useEffect(() => { if (!feedback || failure || !visible) return undefined; const timer = setTimeout(dismiss, 10000); return () => clearTimeout(timer) }, [feedback, failure, dismiss, visible])
   const toastStyle = [styles.toast, { maxHeight, backgroundColor: colors.surfaceRaised, borderColor: failure ? colors.warning : colors.borderStrong }]
   if (!visible) return null
   if (failure) return <FailureNotice key={failure.detail} failure={failure} style={toastStyle} />
   if (!feedback) return null
-  return <View testID="app-feedback-notice" style={toastStyle}><ScrollView style={styles.feedbackScroll} contentContainerStyle={styles.feedbackContent} keyboardShouldPersistTaps="handled"><View style={uiStyles.row}><AppText style={uiStyles.grow} accessibilityLiveRegion="polite">✓ {t(feedback.message)}</AppText><Pressable accessibilityRole="button" accessibilityLabel={t('common.dismiss')} onPress={dismiss} style={styles.toastDismiss}><AppIcon name="close" small /></Pressable></View>{feedback.undo ? <Button label={t('library.restoreRevision')} onPress={undo} /> : null}</ScrollView></View>
+  return <View testID="app-feedback-notice" style={toastStyle}><ScrollView style={styles.feedbackScroll} contentContainerStyle={styles.feedbackContent} keyboardShouldPersistTaps="handled"><View style={uiStyles.row}><AppText style={uiStyles.grow} accessibilityLiveRegion="polite">✓ {t(feedback.message)}</AppText><Pressable accessibilityRole="button" accessibilityLabel={t('common.dismiss')} onPress={dismiss} {...focusHandlers} style={({ pressed }) => [styles.toastDismiss, pressed && { opacity: opacity.muted }, focused && styles.focused]}><AppIcon name="close" small /></Pressable></View>{feedback.undo ? <Button label={t('library.restoreRevision')} onPress={undo} /> : null}</ScrollView></View>
 }
 
 function FailureNotice({ failure, style }: { failure: TaskFailure; style: StyleProp<ViewStyle> }) {

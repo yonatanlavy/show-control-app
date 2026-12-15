@@ -140,7 +140,7 @@ describe('remote hub and silent workflows', () => {
   it('does not count duplicate delivery of the same native event as ten presses', async () => {
     const screen = render(wrap()); fireEvent.press(screen.getByRole('button', { name: messages.en['remote.test'] })); await waitFor(() => expect(mockBegin).toHaveBeenCalledWith('test'))
     mockApp.controllerInputs = Array.from({ length: 10 }, () => press(1, { diagnosticMode: 'test' })); screen.rerender(wrap())
-    expect(screen.queryByText(messages.en['remote.testComplete'])).toBeNull(); expect(screen.getByText(messages.en['remote.testCount'].replace('{count}', '1'))).toBeTruthy()
+    expect(screen.queryByText(messages.en['remote.testComplete'])).toBeNull(); expect(screen.getByText(messages.en['remote.testCount'].replace('{count}', '1').replace('{total}', '10'))).toBeTruthy()
   })
   it('disables learning and testing while armed or without the native module', () => {
     mockApp.liveSession = true; const screen = renderButtons(); expect(screen.getByRole('button', { name: learnGo() })).toBeDisabled(); expect(screen.getByRole('button', { name: messages.en['remote.test'] })).toBeDisabled(); expect(mockRefresh).not.toHaveBeenCalled()
