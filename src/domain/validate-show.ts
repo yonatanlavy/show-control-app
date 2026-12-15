@@ -61,7 +61,10 @@ export function validateShowDocument(show: Show): void {
   const { controllerProfileId: _savedController, ...content } = show;
   for (const set of content.sets) {
     const compiled = compileRunSnapshot(content, set.id);
-    if (!compiled.ok) throw new Error(`Local show is invalid: ${compiled.issues.map((issue) => issue.code).join(', ')}.`);
+    // A wait inside a group only fails when the show is prepared to run, so it
+    // blocks preflight and arming but never saving, editing or restoring a backup.
+    const blocking = compiled.ok ? [] : compiled.issues.filter((issue) => issue.code !== 'UNSUPPORTED_GROUP_CHILD');
+    if (blocking.length > 0) throw new Error(`Local show is invalid: ${blocking.map((issue) => issue.code).join(', ')}.`);
   }
 }
 

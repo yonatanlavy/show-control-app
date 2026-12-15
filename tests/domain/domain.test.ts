@@ -23,6 +23,25 @@ describe('run snapshot compiler', () => {
       expect(result.ok).toBe(size <= 8);
     }
   });
+  it('blocks a wait cue inside a group at preflight but still lets the show be saved', () => {
+    const crossfade = sampleShow.cues.crossfade;
+    if (crossfade?.type !== 'group' || sampleShow.cues.hold?.type !== 'wait') throw new Error('Sample cues changed.');
+    const show: Show = { ...sampleShow, cues: { ...sampleShow.cues,
+      crossfade: { ...crossfade, children: [...crossfade.children, { cueId: 'hold', offsetMs: 0 }] } } };
+    const result = compileRunSnapshot(show, 'set-main', sampleControllerProfiles);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.issues).toEqual([expect.objectContaining({ code: 'UNSUPPORTED_GROUP_CHILD', cueId: 'crossfade' })]);
+    expect(() => validateShowDocument(show)).not.toThrow();
+  });
+  it('still accepts audio, fade and stop children in a group', () => {
+    const crossfade = sampleShow.cues.crossfade;
+    if (crossfade?.type !== 'group') throw new Error('Sample cues changed.');
+    const children = Object.values(sampleShow.cues).filter((cue) => cue.type === 'audio' || cue.type === 'fade' || cue.type === 'stop').slice(0, 8).map((cue) => ({ cueId: cue.id, offsetMs: 0 }));
+    expect(children.some((child) => sampleShow.cues[child.cueId]?.type !== 'audio')).toBe(true);
+    const show: Show = { ...sampleShow, cues: { ...sampleShow.cues, crossfade: { ...crossfade, children } } };
+    expect(compileRunSnapshot(show, 'set-main', sampleControllerProfiles).ok).toBe(true);
+  });
   it('counts only audio children against group voice capacity', () => {
     const crossfade = sampleShow.cues.crossfade;
     const finale = sampleShow.cues.finale;

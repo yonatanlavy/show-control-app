@@ -16,6 +16,7 @@ export type CompileIssue = {
     | 'CUE_MISSING'
     | 'MEDIA_MISSING'
     | 'NESTED_GROUP'
+    | 'UNSUPPORTED_GROUP_CHILD'
     | 'GROUP_CAPACITY'
     | 'TARGET_MISSING'
     | 'AUTOFOLLOW_LOOP'
@@ -158,6 +159,9 @@ function validateCue(cue: Cue, recordId: Id, show: Show, reachableIds: ReadonlyS
         issues.push(issue('CUE_MISSING', `${cue.name} points to a missing cue.`, cue.id));
       } else {
         if (target.type === 'group') issues.push(issue('NESTED_GROUP', `${cue.name} nests a group.`, cue.id));
+        // Native engines in schema 1 play only audio, fade and stop children.
+        // Android refuses to prepare anything else; iOS faults when the group fires.
+        if (target.type === 'wait') issues.push(issue('UNSUPPORTED_GROUP_CHILD', `${cue.name} contains a wait cue, which a group cannot play. Move the wait outside the group.`, cue.id));
         if (target.type === 'audio') audioVoices += 1;
       }
       if (!isNonNegativeSafeInteger(child.offsetMs)) {
