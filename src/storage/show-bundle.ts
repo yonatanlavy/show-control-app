@@ -1,5 +1,5 @@
 import { compileRunSnapshot, PREPARATION_ONLY_ISSUES, type ControllerProfile, type Cue, type MediaAsset, type Show } from '../domain';
-import { validateControllerProfileDefinitions } from '../domain/validate-show';
+import { validateControllerProfileDefinitions, validateShowDocument } from '../domain/validate-show';
 export const SHOW_BUNDLE_SCHEMA_VERSION = 1 as const;
 export interface ShowBundleFileV1 { readonly path: string; readonly sha256: string; readonly bytes: number; readonly mediaAssetId: string }
 export interface PortableMediaAssetV1 extends Omit<MediaAsset, 'localUri'> { readonly bundlePath: string }
@@ -103,6 +103,9 @@ export function validateShowBundle(raw: unknown, entries: readonly ArchiveEntry[
   if (parsedShow && profiles) {
     if (parsedShow.materialized.controllerProfileId && !profiles.some((profile) => profile.id === parsedShow.materialized.controllerProfileId))
       issues.push({ code: 'INVALID_SHOW', message: 'The referenced controller profile is not included.' });
+    // Import must accept only what the library can then save: every cue, played or not.
+    try { validateShowDocument(parsedShow.materialized); }
+    catch { issues.push({ code: 'INVALID_SHOW', message: 'Portable show is not a valid local show document.' }); }
     for (const set of parsedShow.materialized.sets) {
       const compiled = compileRunSnapshot(parsedShow.materialized, set.id, profiles);
       const blocking = compiled.ok ? [] : compiled.issues.filter((issue) => !PREPARATION_ONLY_ISSUES.has(issue.code));

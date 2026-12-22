@@ -24,3 +24,15 @@ describe('show bundle controller profiles', () => {
     expect(validateShowBundle(manifest([profile([]), spare]), entries).ok).toBe(false)
   })
 })
+
+describe('show bundle documents', () => {
+  it('rejects a show the library could not save, even in a cue no set plays', () => {
+    const spare = { ...sampleShow.cues.opening!, id: 'spare', playbackRate: 5 }
+    const bundle = { ...manifest([profile([])]), show: { ...show, cues: { ...show.cues, spare } } }
+    expect(validateShowBundle(bundle, entries)).toMatchObject({ ok: false, issues: [{ code: 'INVALID_SHOW' }] })
+  })
+  it('rejects unknown fields that saving would refuse', () => {
+    const bundle = { ...manifest([profile([])]), show: { ...show, sets: [{ ...show.sets[0]!, script: 'run()' }] } }
+    expect(validateShowBundle(bundle, entries).ok).toBe(false)
+  })
+})
