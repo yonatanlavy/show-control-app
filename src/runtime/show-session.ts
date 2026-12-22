@@ -548,8 +548,10 @@ export class ShowSession {
       case 'TRIGGER_HIT': return this.triggerHit(command.cueId, inputFingerprint);
       case 'SELECT': return this.select(command.cueId, inputFingerprint);
       case 'PLAY': return this.startCue(command.cueId, inputFingerprint);
-      case 'PAUSE': return this.enqueue({ type: 'PAUSE' }, inputFingerprint);
-      case 'RESUME': return this.enqueue({ type: 'RESUME' }, inputFingerprint);
+      // Native refuses a pause with nothing to pause, or a resume of an unpaused
+      // engine, as a fault. A stray media key must never lock the run.
+      case 'PAUSE': return canPauseResumeSession(this.state) && this.state.phase !== 'paused' ? this.enqueue({ type: 'PAUSE' }, inputFingerprint) : null;
+      case 'RESUME': return canPauseResumeSession(this.state) && this.state.phase === 'paused' ? this.enqueue({ type: 'RESUME' }, inputFingerprint) : null;
     }
   }
 
