@@ -796,13 +796,15 @@ export class ShowSession {
         this.patch({ phase: event.state === 'playing' ? 'running' : event.state, lastEvent: event, ...(snapshot?.schemaVersion === 2 || this.adoptedNativeVoiceState ? {} : { activeVoiceCount: this.activeVoices.size }) });
         return;
       case 'INTERRUPTION':
+        // A call after a fault keeps the fault (and its detail): the faulted owner must still be replaced.
+        if (this.state.phase === 'fault') { this.patch({ ...this.blockPlaybackForRecovery(), nativeGeneration: eventGeneration, lastEvent: event }); return; }
         this.patch({ ...this.blockPlaybackForRecovery(), nativeGeneration: eventGeneration, phase: 'interrupted', detail: event.reason, lastEvent: event });
         return;
       case 'ROUTE_CHANGE':
         this.patch({
           ...this.blockPlaybackForRecovery(),
           nativeGeneration: eventGeneration,
-          phase: event.safeStopped ? 'interrupted' : 'fault',
+          phase: event.safeStopped && this.state.phase !== 'fault' ? 'interrupted' : 'fault',
           detail: `Audio route changed from ${event.previous} to ${event.current}. Explicit recovery is required.`,
           lastEvent: event,
         });

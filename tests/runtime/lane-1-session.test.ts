@@ -132,3 +132,19 @@ describe('a fault followed by an interrupted observation', () => {
     expect(shutdowns).toBe(1)
   })
 })
+
+describe('a call or safe route stop after a fault', () => {
+  it.each([
+    { type: 'INTERRUPTION' as const, reason: 'AUDIO_INTERRUPTED' },
+    { type: 'ROUTE_CHANGE' as const, previous: 'wired', current: 'speaker', safeStopped: true },
+  ])('keeps the fault after $type so recovery replaces the owner', async (event) => {
+    const { engine, session } = await prepared()
+    let shutdowns = 0
+    engine.shutdown = async () => { shutdowns += 1 }
+    engine.emit({ type: 'FAULT', code: 'ENGINE_FAILED', message: 'decoder stopped' })
+    engine.emit(event)
+    expect(session.getState().phase).toBe('fault')
+    await expect(session.recoverShow()).resolves.toMatchObject({ ok: true })
+    expect(shutdowns).toBe(1)
+  })
+})
