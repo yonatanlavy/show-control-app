@@ -35,7 +35,8 @@ const transitions: Record<RunMode, Partial<Record<RunAction, RunMode>>> = {
   running: { PAUSE: 'paused', PANIC: 'fading', FINISH: 'complete', INTERRUPT: 'interrupted', FAULT: 'fault', RECOVER: 'recovery' },
   paused: { RESUME: 'running', PANIC: 'fading', INTERRUPT: 'interrupted', FAULT: 'fault', RECOVER: 'recovery' },
   fading: { PANIC: 'fading', FINISH: 'complete', INTERRUPT: 'interrupted', FAULT: 'fault', RECOVER: 'recovery' },
-  complete: { EXIT: 'editing' },
+  // The Run screen keeps Panic after the last cue; a late press stays complete.
+  complete: { PANIC: 'complete', EXIT: 'editing' },
   interrupted: { PANIC: 'interrupted', RECOVER: 'recovery', EXIT: 'editing' },
   fault: { PANIC: 'fault', RECOVER: 'recovery', EXIT: 'editing' },
   recovery: { RESUME: 'running', PANIC: 'fading', FINISH: 'complete', INTERRUPT: 'interrupted', FAULT: 'fault', EXIT: 'editing' },
