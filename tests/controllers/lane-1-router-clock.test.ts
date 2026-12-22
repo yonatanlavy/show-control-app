@@ -24,3 +24,21 @@ describe('default router clock', () => {
     expect(router.enqueue({ type: 'GO' }, 'touch:go')).toBeNull()
   })
 })
+
+describe('ordinary command order', () => {
+  it('dispatches ordinary presses in the order they were made while a dispatch is in flight', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const dispatched: EngineCommand[] = []
+    let first = true
+    const slow: AudioEngine = { ...engine(dispatched), dispatch: async (command) => { dispatched.push(command); if (first) { first = false; await gate } } }
+    const router = new SerializedCommandRouter(slow, () => 0)
+    router.enqueue({ type: 'TRIGGER_HIT', cueId: 'hit' })
+    router.enqueue({ type: 'GO' })
+    router.enqueue({ type: 'PAUSE' })
+    router.enqueue({ type: 'SELECT', cueId: 'bed' })
+    release()
+    for (let tick = 0; tick < 10; tick += 1) await Promise.resolve()
+    expect(dispatched.map((command) => command.type)).toEqual(['TRIGGER_HIT', 'GO', 'PAUSE', 'SELECT'])
+  })
+})

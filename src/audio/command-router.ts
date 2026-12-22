@@ -98,8 +98,9 @@ export class SerializedCommandRouter {
       }
       return full.id;
     }
+    // Ordinary work keeps the operator's press order. Only safety (handled above)
+    // may overtake it; a Pause must never run before the GO pressed ahead of it.
     this.queue.push(full);
-    this.queue.sort((a, b) => priority[b.type] - priority[a.type] || a.id - b.id);
     void this.drain();
     return full.id;
   }
