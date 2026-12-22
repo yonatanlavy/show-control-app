@@ -193,3 +193,15 @@ describe('an exit the native engine could not confirm', () => {
     expect(session.panic()).not.toBeNull()
   })
 })
+
+describe('a preparation the native engine refused', () => {
+  it('stays a recoverable fault when a late native state event arrives', async () => {
+    const engine = new FakeAudioEngine()
+    engine.prepare = async () => { throw Object.assign(new Error('decoder unavailable'), { code: 'PREPARE_FAILED' }) }
+    const session = new ShowSession({ engine })
+    await expect(session.prepareShow(sampleShow, 'set-main', sampleControllerProfiles)).resolves.toMatchObject({ ok: false })
+    engine.emit({ type: 'STATE', state: 'ready' })
+    expect(session.getState()).toMatchObject({ phase: 'fault', detail: expect.stringContaining('PREPARE_FAILED') })
+    expect(session.canRecover()).toBe(true)
+  })
+})

@@ -453,7 +453,8 @@ export class ShowSession {
         return { ok: false, detail: 'A newer preparation replaced this run.' };
       }
       const detail = preparationDetail(error);
-      this.patch({ phase: 'fault', detail });
+      // A refused preparation needs a deliberate retry; late native events must not make it look ready.
+      this.patch({ ...this.blockPlaybackForRecovery(), phase: 'fault', detail });
       return { ok: false, detail };
     }
   }
