@@ -44,3 +44,10 @@ describe('lane 5 countdown plurals', () => {
     expect(messages[locale]['run.countdown']).toMatch(/\{seconds\} (?:s|с|שנ׳|ث)$/u)
   })
 })
+
+describe('lane 5 unassigned-press plurals', () => {
+  // The controller test shows this for one press as often as for many.
+  it.each(['en', 'he', 'es', 'fr', 'de', 'it', 'pt', 'ru', 'ar'] as const)('%s states the unassigned count without a plural noun', (locale) => {
+    expect(messages[locale]['remote.unknownCount']).toMatch(/: \{count\}\./u)
+  })
+})
