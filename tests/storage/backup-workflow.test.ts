@@ -278,4 +278,16 @@ describe('complete backup workflow and conservative cleanup', () => {
       expect(restored.name).toBe(name); expect(restored.sets[0]!.name).toBe(name); expect(restored.id).not.toBe(show.id);
     } finally { fixture.close(); }
   });
+  it('restores a song whose decoder on this device labels the codec with surrounding spaces', async () => {
+    const fixture = database();
+    jest.spyOn(ShowAudio, 'probeMedia').mockResolvedValueOnce({ durationMs: 30000, codec: ' pcm\n', channels: 1, sampleRate: 44100 });
+    try {
+      await migrateLibrary(fixture.db, async () => undefined);
+      const uri = await exportLibraryBackup(snapshot, { share: false });
+      await expect(importLibraryBackup(fixture.db, { sourceUri: uri, displayName: 'codec.zip' })).resolves.toBe(1);
+      const restored = (await new SqliteShowRepository(fixture.db).all())[0]!;
+      expect(Object.values(restored.media)[0]!.codec).toBe('pcm');
+      expect(compileRunSnapshot(restored, restored.sets[0]!.id).ok).toBe(true);
+    } finally { fixture.close(); }
+  });
 });

@@ -115,7 +115,8 @@ export async function importLibraryBackup(db: SQLiteDatabase, picked?: PickedMed
       try { await extractStoredEntry(reader, entry, writer.sink, { ...(options.signal ? { signal: options.signal } : {}), onProgress: (bytes) => progress(options, 'validating', extractedBytes + bytes, totalBytes, extractedFiles, payloads.length) }); } finally { writer.close(); }
       checkBackupCancelled(options.signal);
       if (await ShowAudio.sha256File(staged.uri) !== declaration.sha256) throw new Error('Backup SHA-256 checksum mismatch.');
-      if (entry.path.startsWith('media/')) measuredAudio.set(entry.path, await ShowAudio.probeMedia(staged.uri));
+      // A decoder label with surrounding spaces is the same codec, as on import; untrimmed it fails the whole restore.
+      if (entry.path.startsWith('media/')) { const probe = await ShowAudio.probeMedia(staged.uri); measuredAudio.set(entry.path, typeof probe.codec === 'string' ? { ...probe, codec: probe.codec.trim() } : probe); }
       else measuredVisual.set(entry.path, await ShowVisual.probeVisual(staged.uri));
       checkBackupCancelled(options.signal); extractedBytes += entry.bytes; extractedFiles += 1; progress(options, 'validating', extractedBytes, totalBytes, extractedFiles, payloads.length);
     }
