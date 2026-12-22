@@ -64,3 +64,17 @@ describe('lane 3: malformed generation replies', () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('lane 3: transport failures', () => {
+  it.each(['openai', 'anthropic'] as const)('does not surface a raw %s transport error that can quote request headers', async (provider) => {
+    mockFetch.mockRejectedValue(new Error('Unexpected char 0x200b at 3 in x-api-key value: private-test-key'));
+    const result = AiAssistant.execute({ ...input(), provider });
+    await expect(result).rejects.toThrow('Offline');
+    await expect(result).rejects.toThrow(expect.objectContaining({ message: expect.not.stringContaining('private-test-key') }));
+  });
+  it('keeps a Cancel during the request as a cancellation', async () => {
+    const cancellation = new AbortController();
+    mockFetch.mockImplementation(async () => { cancellation.abort(); throw new DOMException('Aborted', 'AbortError'); });
+    await expect(AiAssistant.execute({ ...input(), signal: cancellation.signal })).rejects.toMatchObject({ name: 'AbortError' });
+  });
+});

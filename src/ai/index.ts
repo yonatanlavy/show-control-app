@@ -29,9 +29,15 @@ async function request(url: string, provider: AiProvider, body: unknown, signal?
   assertActive(signal);
   const key = await keyFor(provider);
   assertActive(signal);
-  const response = await expoFetch(url, { method: 'POST', ...(signal ? { signal } : {}), headers: { 'Content-Type': 'application/json',
-    ...(provider === 'openai' ? { Authorization: `Bearer ${key}` } : { [provider === 'anthropic' ? 'x-api-key' : 'xi-api-key']: key }),
-    ...(provider === 'anthropic' ? { 'anthropic-version': '2023-06-01' } : {}), }, body: JSON.stringify(body) });
+  let response: Response;
+  try {
+    response = await expoFetch(url, { method: 'POST', ...(signal ? { signal } : {}), headers: { 'Content-Type': 'application/json',
+      ...(provider === 'openai' ? { Authorization: `Bearer ${key}` } : { [provider === 'anthropic' ? 'x-api-key' : 'xi-api-key']: key }),
+      ...(provider === 'anthropic' ? { 'anthropic-version': '2023-06-01' } : {}), }, body: JSON.stringify(body) });
+  } catch {
+    // Native transport errors can quote a rejected header value, which is the key.
+    assertActive(signal); throw new Error(`Offline: ${provider} could not be reached`);
+  }
   assertActive(signal);
   if (!response.ok) {
     // Never surface raw provider bodies: they may echo keys, private prompts or URLs.
