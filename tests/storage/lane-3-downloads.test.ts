@@ -4,7 +4,7 @@ import { fetch as expoFetch } from 'expo/fetch';
 import NativeDownloads, { type DownloadJob } from '../../modules/show-downloads';
 import { sampleShow } from '../../src/domain';
 import type { LibraryStore } from '../../src/library/types';
-import { checkedSourceUrl, MusicDownloads } from '../../src/music/downloads';
+import { MusicDownloads } from '../../src/music/downloads';
 import { setCriticalSessionActive } from '../../src/runtime/critical-session-gate';
 
 const jobId = '4a3a31aa-ea0c-4099-a812-54d6c760779f';

@@ -10,7 +10,6 @@ jest.mock('expo-crypto', () => ({ randomUUID: () => 'generated-id' }));
 jest.mock('expo-file-system', () => ({ Paths: { cache: 'file:///cache' }, Directory: class {}, File: class {} }));
 const mockFetch = jest.mocked(expoFetch);
 type ExpoResponse = Awaited<ReturnType<typeof expoFetch>>;
-const reply = (argumentsText: string) => ({ ok: true, status: 200, json: async (): Promise<unknown> => ({ output: [{ type: 'function_call', name: 'prepare_playlist', arguments: argumentsText }] }) }) as unknown as ExpoResponse;
 const input = () => ({ show: sampleShow, setId: 'set-main', prompt: 'How many songs?', locale: 'en' as const });
 
 beforeEach(() => { jest.clearAllMocks(); setCriticalSessionActive(false); jest.mocked(SecureStore.getItemAsync).mockResolvedValue('private-test-key'); });
