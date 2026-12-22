@@ -229,8 +229,10 @@ export function AppProvider({ children }: PropsWithChildren) {
     if (isCriticalSessionActive()) throw new Error('REMOTE_SETUP_ARMED')
     await previewController.stop(); await refreshControllers()
     if (isCriticalSessionActive()) throw new Error('REMOTE_SETUP_ARMED')
+    // Clear before switching: a press can arrive while native confirms the mode, and it belongs to this session.
+    setLastInput(null); setControllerInputs([])
     const health = await ShowController.setDiagnosticMode(mode)
-    if (mountedRef.current) { setControllerHealth(health); setLastInput(null); setControllerInputs([]) }
+    if (mountedRef.current) setControllerHealth(health)
     else await ShowController.setDiagnosticMode('off')
     return health
   }, [previewController, refreshControllers])
