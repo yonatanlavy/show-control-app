@@ -576,9 +576,11 @@ export class ShowSession {
     try { event = await this.options.engine.getState(); }
     catch (error) {
       if (generation !== this.prepareGeneration || snapshot !== this.state.snapshot) return;
+      // A pre-wait or scheduled start is about to become audible too; read it before the block clears it.
+      const mayBecomeAudible = this.state.activeVoiceCount > 0 || this.state.countdownRemainingMs > 0 || this.state.hasPendingActions === true;
       this.patch({ ...this.blockPlaybackForRecovery(), phase: 'fault', detail: `NATIVE_STATE_UNAVAILABLE: ${errorDetail(error)}` });
       // When playback is uncertain, use the same global priority stop path.
-      if (this.state.activeVoiceCount > 0) this.stopAll('reconcile:uncertain');
+      if (mayBecomeAudible) this.stopAll('reconcile:uncertain');
       throw error;
     }
     if (generation !== this.prepareGeneration || snapshot !== this.state.snapshot) return;
@@ -586,7 +588,7 @@ export class ShowSession {
       const detail = 'NATIVE_SESSION_LOST: The native run is no longer prepared for this revision. Exit and prepare it again.';
       this.activeVoices.clear();
       this.patch({ ...this.blockPlaybackForRecovery(), phase: 'fault', detail, activeVoiceCount: event.activeVoiceCount });
-      if (event.activeVoiceCount > 0) this.stopAll('reconcile:replaced');
+      if (event.activeVoiceCount > 0 || event.countdownRemainingMs > 0 || event.hasPendingActions === true) this.stopAll('reconcile:replaced');
       throw new Error(detail);
     }
     this.handleEngineEvent(event);

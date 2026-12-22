@@ -148,3 +148,33 @@ describe('a call or safe route stop after a fault', () => {
     expect(shutdowns).toBe(1)
   })
 })
+
+describe('foreground reconciliation during a pre-wait', () => {
+  const omsShow = { ...sampleShow, schemaVersion: 2 as const, sets: sampleShow.sets.map((set) => ({ ...set, transportMode: 'oms' as const })) }
+  const waiting = { type: 'RUN_STATE' as const, showId: sampleShow.id, setId: 'set-main', revisionId: sampleShow.revisionId, generation: 1, transportMode: 'oms' as const, phase: 'fading' as const, selectedCueId: 'opening', currentCueId: 'opening', nextCueId: 'crossfade', currentCueIndex: 0, nextCueIndex: 1, activeVoiceCount: 0, hasPendingActions: true, mainSequenceVoiceCount: 0, countdownRemainingMs: 3_000 }
+
+  it('stops a pending start when native state cannot be read', async () => {
+    const engine = new FakeAudioEngine() as FakeAudioEngine & { getState?: () => Promise<typeof waiting> }
+    let fail = false
+    engine.getState = async () => { if (fail) throw new Error('bridge lost'); return waiting }
+    const session = new ShowSession({ engine })
+    await session.prepareShow(omsShow, 'set-main', sampleControllerProfiles)
+    expect(session.getState()).toMatchObject({ countdownRemainingMs: 3_000, activeVoiceCount: 0 })
+    fail = true
+    await expect(session.reconcile()).rejects.toThrow('bridge lost')
+    await Promise.resolve()
+    expect(engine.dispatched.map((command) => command.type)).toEqual(['STOP_ALL'])
+  })
+
+  it('stops a pending start of a run that native replaced', async () => {
+    const engine = new FakeAudioEngine() as FakeAudioEngine & { getState?: () => Promise<Omit<typeof waiting, 'revisionId'> & { revisionId: string }> }
+    let replaced = false
+    engine.getState = async () => replaced ? { ...waiting, revisionId: 'other' } : waiting
+    const session = new ShowSession({ engine })
+    await session.prepareShow(omsShow, 'set-main', sampleControllerProfiles)
+    replaced = true
+    await expect(session.reconcile()).rejects.toThrow('NATIVE_SESSION_LOST')
+    await Promise.resolve()
+    expect(engine.dispatched.map((command) => command.type)).toEqual(['STOP_ALL'])
+  })
+})
