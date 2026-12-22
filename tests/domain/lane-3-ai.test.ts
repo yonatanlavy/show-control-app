@@ -1,6 +1,6 @@
 import { fetch as expoFetch } from 'expo/fetch';
 import * as SecureStore from 'expo-secure-store';
-import { AiAssistant, generateArtwork, generateMusic } from '../../src/ai';
+import { AiAssistant, generateArtwork, generateMusic, ProviderKeys } from '../../src/ai';
 import { sampleShow } from '../../src/domain';
 import { setCriticalSessionActive } from '../../src/runtime/critical-session-gate';
 
@@ -76,5 +76,16 @@ describe('lane 3: transport failures', () => {
     const cancellation = new AbortController();
     mockFetch.mockImplementation(async () => { cancellation.abort(); throw new DOMException('Aborted', 'AbortError'); });
     await expect(AiAssistant.execute({ ...input(), signal: cancellation.signal })).rejects.toMatchObject({ name: 'AbortError' });
+  });
+});
+
+describe('lane 3: provider key validation', () => {
+  it.each(['sk-abc\u200bdef', 'sk-abc def', 'sk-abc\tdef', 'sk-“abc”'])('refuses a pasted key with characters no API key has: %p', async (key) => {
+    await expect(ProviderKeys.set('openai', key)).rejects.toThrow('Invalid provider key');
+    expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
+  });
+  it('still saves an ordinary trimmed key', async () => {
+    await ProviderKeys.set('anthropic', '  sk-ant-api03_ABC-123.xyz  ');
+    expect(SecureStore.setItemAsync).toHaveBeenCalledWith('showcontrol.provider.anthropic', 'sk-ant-api03_ABC-123.xyz', expect.anything());
   });
 });

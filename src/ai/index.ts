@@ -19,6 +19,9 @@ export const ProviderKeys = {
     const clean = key.trim();
     if (clean.length > 512 || /[\r\n\u0000]/.test(clean)) throw new Error('Invalid provider key');
     if (!clean) return SecureStore.deleteItemAsync(`showcontrol.provider.${provider}`);
+    // Provider keys are printable ASCII. A pasted space, smart quote or zero-width
+    // character would be stored and then break every request header.
+    if (!/^[\x21-\x7e]+$/.test(clean)) throw new Error('Invalid provider key');
     await SecureStore.setItemAsync(`showcontrol.provider.${provider}`, clean, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
   },
 };
