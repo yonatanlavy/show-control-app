@@ -272,7 +272,7 @@ export function RecoveryScreen() {
         const name = cue?.name ?? row.id
         const selected = selectedId === row.id
         return <CollectionRow title={name} label={`${String(row.index + 1).padStart(2, '0')} · ${name}`} hint={t('practice.selectionHelp')} selected={selected} disabled={playbackDisabled} last={index === matches.length - 1}
-          leading={<AppText tone="caption" muted>{String(row.index + 1).padStart(2, '0')}</AppText>} onPress={() => { if (currentIntent()) { Keyboard.dismiss(); selectCue(row.id) } }}
+          leading={<AppText tone="caption" muted>{String(row.index + 1).padStart(2, '0')}</AppText>} onPress={() => { if (currentIntent() && !intent.current.pending) { Keyboard.dismiss(); selectCue(row.id) } }}
           action={selected ? <IconButton label={`${t('recovery.select')} · ${name}`} icon="play" emphasis disabled={startDisabled} onPress={startSelected} /> : null} />
       }} /></View>
   </AppShell>

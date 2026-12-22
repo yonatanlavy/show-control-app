@@ -81,3 +81,14 @@ it('collapses the stack the same way after getting an interrupted run ready agai
   await act(async () => { fireEvent.press(screen.getByRole('button', { name: messages.en['interrupt.getReady'] })) })
   expect(mockRouter.dismissAll).toHaveBeenCalledTimes(1); expect(mockRouter.replace).toHaveBeenCalledWith('/run')
 })
+
+it('ignores a cue row tap while an earlier command is still pending, like every other Recovery transport', () => {
+  mockApp.session = { ...mockApp.session, pendingCommandIds: [7] }
+  const screen = render(view())
+  const second = legacy.cues[legacy.cueOrder[1]!]!.name
+  fireEvent.press(screen.getByRole('button', { name: `02 · ${second}` }))
+  expect(mockApp.selectCue).not.toHaveBeenCalled()
+  mockApp.session = { ...mockApp.session, pendingCommandIds: [] }; screen.rerender(view())
+  fireEvent.press(screen.getByRole('button', { name: `02 · ${second}` }))
+  expect(mockApp.selectCue).toHaveBeenCalledWith(legacy.cueOrder[1])
+})
