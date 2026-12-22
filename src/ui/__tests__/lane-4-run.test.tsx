@@ -46,3 +46,17 @@ it('disarms voice without clearing the warning the Run screen is showing', async
   fireEvent.press(screen.getByRole('button', { name: messages.en['voice.disarm'] }))
   expect(mockApp.runTask).toHaveBeenCalledWith(mockApp.disarmVoice, expect.anything(), true)
 })
+
+it('tells screen readers whether the Hits and stopwatch panels are open', async () => {
+  const screen = render(wrap())
+  await act(async () => undefined)
+  const hits = () => screen.getByRole('button', { name: messages.en['run.hits'] })
+  const timer = () => screen.getByRole('button', { name: messages.en['timer.title'] })
+  expect(hits().props.accessibilityState).toEqual(expect.objectContaining({ expanded: false }))
+  expect(timer().props.accessibilityState).toEqual(expect.objectContaining({ expanded: false }))
+  fireEvent.press(hits())
+  expect(hits().props.accessibilityState).toEqual(expect.objectContaining({ expanded: true }))
+  fireEvent.press(timer())
+  expect(timer().props.accessibilityState).toEqual(expect.objectContaining({ expanded: true }))
+  expect(hits().props.accessibilityState).toEqual(expect.objectContaining({ expanded: false }))
+})
