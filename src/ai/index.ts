@@ -41,6 +41,14 @@ async function request(url: string, provider: AiProvider, body: unknown, signal?
   return response;
 }
 
+/** A provider body that is not a JSON object is an invalid result, never a raw parser error. */
+async function providerJson(response: Response, signal?: AbortSignal): Promise<object> {
+  let payload: unknown;
+  try { payload = await response.json(); } catch { assertActive(signal); throw new Error('The assistant returned an invalid operation'); }
+  if (!payload || typeof payload !== 'object') throw new Error('The assistant returned an invalid operation');
+  return payload;
+}
+
 export type AssistantResult =
   | { kind: 'answer'; text: string }
   | { kind: 'clarification'; text: string; choices: string[] }
@@ -75,9 +83,9 @@ export const AiAssistant = {
         instructions, input: `${context}\nUser request: ${input.prompt}`, reasoning: { effort: 'low' },
         tools: [{ type: 'function', name: 'prepare_playlist', description: 'Propose finite playlist edits or answer/clarify', strict: true, parameters: schema }],
         tool_choice: { type: 'function', name: 'prepare_playlist' }, parallel_tool_calls: false }, input.signal);
-      const payload = await response.json() as { output?: { type?: string; name?: string; arguments?: string }[] };
-      const calls = payload.output?.filter((item) => item.type === 'function_call' && item.name === 'prepare_playlist') ?? [];
-      if (calls.length !== 1 || !calls[0]?.arguments || calls[0].arguments.length > 256_000) throw new Error('The assistant returned an invalid operation');
+      const payload = await providerJson(response, input.signal) as { output?: unknown };
+      const calls = (Array.isArray(payload.output) ? payload.output as ({ type?: string; name?: string; arguments?: unknown } | null)[] : []).filter((item) => item?.type === 'function_call' && item.name === 'prepare_playlist');
+      if (calls.length !== 1 || typeof calls[0]?.arguments !== 'string' || !calls[0].arguments || calls[0].arguments.length > 256_000) throw new Error('The assistant returned an invalid operation');
       // Truncated or malformed provider JSON is an invalid plan, not a raw parser error.
       try { rawPlan = JSON.parse(calls[0].arguments) as unknown; } catch { throw new Error('The assistant returned an invalid operation'); }
     } else {
@@ -85,13 +93,15 @@ export const AiAssistant = {
         messages: [{ role: 'user', content: `${context}\nUser request: ${input.prompt}` }],
         tools: [{ name: 'prepare_playlist', description: 'Propose finite playlist edits or answer/clarify', input_schema: schema, strict: true }],
         tool_choice: { type: 'tool', name: 'prepare_playlist', disable_parallel_tool_use: true } }, input.signal);
-      const payload = await response.json() as { content?: { type?: string; name?: string; input?: unknown }[] };
-      const calls = payload.content?.filter((item) => item.type === 'tool_use' && item.name === 'prepare_playlist') ?? [];
+      const payload = await providerJson(response, input.signal) as { content?: unknown };
+      const calls = (Array.isArray(payload.content) ? payload.content as ({ type?: string; name?: string; input?: unknown } | null)[] : []).filter((item) => item?.type === 'tool_use' && item.name === 'prepare_playlist');
       if (calls.length !== 1) throw new Error('The assistant returned an invalid operation');
       rawPlan = calls[0]?.input;
     }
     assertActive(input.signal);
-    const plan = assistantPlanSchema.parse(rawPlan);
+    const parsed = assistantPlanSchema.safeParse(rawPlan);
+    if (!parsed.success) throw new Error('The assistant returned an invalid operation');
+    const plan = parsed.data;
     input.onProgress?.({ stage: 'complete' });
     if (plan.kind === 'answer') { if (plan.operations.length) throw new Error('A read-only answer included edits'); return { kind: 'answer', text: plan.text }; }
     if (plan.kind === 'clarification') { if (plan.operations.length || !plan.choices.length) throw new Error('Invalid clarification'); return { kind: 'clarification', text: plan.text, choices: plan.choices }; }
