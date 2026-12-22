@@ -281,7 +281,7 @@ export function RecoveryScreen() {
 export const languageNames = { en: 'English', he: 'עברית', es: 'Español', fr: 'Français', de: 'Deutsch', it: 'Italiano', pt: 'Português', ru: 'Русский', ja: '日本語', ar: 'العربية' } as const
 export function LanguagePicker() {
   const { library, libraryState, runTask, busy } = useApp()
-  return <View style={uiStyles.wrap}>{(Object.keys(languageNames) as (keyof typeof languageNames)[]).map((locale) => <ChoiceChip key={locale} label={languageNames[locale]} disabled={busy || libraryState.status !== 'ready'} selected={libraryState.settings.locale === locale} onPress={() => { void runTask(() => library.updateSettings({ locale })) }} />)}</View>
+  return <View style={uiStyles.wrap}>{(Object.keys(languageNames) as (keyof typeof languageNames)[]).map((locale) => <ChoiceChip key={locale} label={languageNames[locale]} accessibilityLanguage={locale} disabled={busy || libraryState.status !== 'ready'} selected={libraryState.settings.locale === locale} onPress={() => { void runTask(() => library.updateSettings({ locale })) }} />)}</View>
 }
 function ThemeTile({ theme, selected, stacked, unavailable, onPress, onTextLayout }: { theme: 'darkBlue' | 'purpleNight' | 'cobra'; selected: boolean; stacked: boolean; unavailable: boolean; onPress: () => void; onTextLayout: ((event: NativeSyntheticEvent<TextLayoutEventData>) => void) | undefined }) {
   const { t } = useI18n(); const palette = themeColors[theme]; const { focused, focusHandlers } = useFocusRing()

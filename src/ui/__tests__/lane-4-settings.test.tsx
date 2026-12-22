@@ -34,3 +34,10 @@ it('draws a visible keyboard focus ring on a theme tile', () => {
   act(() => { fireEvent(screen.getByRole('button', { name: messages.en['theme.purpleNight'] }), 'blur') })
   expect(StyleSheet.flatten(screen.getByRole('button', { name: messages.en['theme.purpleNight'] }).props.style).outlineWidth).toBeUndefined()
 })
+
+it('has VoiceOver read each language name in that language', () => {
+  const screen = render(<I18nProvider><SettingsScreen /></I18nProvider>)
+  fireEvent.press(screen.getByRole('button', { name: messages.en['settings.language'] }))
+  expect(screen.getByRole('button', { name: 'עברית' }).props.accessibilityLanguage).toBe('he')
+  expect(screen.getByRole('button', { name: '日本語' }).props.accessibilityLanguage).toBe('ja')
+})
