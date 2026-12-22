@@ -102,7 +102,8 @@ export function MusicScreen() {
   const tempoValid = /^\d+(?:\.\d{0,3})?$/.test(tempoText) && request.tempo >= 20 && request.tempo <= 300
   const lengthValid = /^\d+$/.test(lengthText) && request.lengthSeconds >= 3 && request.lengthSeconds <= 600
   if (!show || !set) return <EmptySelection />
-  const generate = () => { const operation = new AbortController(); cancellationRef.current = operation; setWorking(true); setProgress(null); void runTask(async () => { try {
+  // Each request spends the creator's own provider credit; a second tap before `working` rerenders must not start another.
+  const generate = () => { if (cancellationRef.current) return; const operation = new AbortController(); cancellationRef.current = operation; setWorking(true); setProgress(null); void runTask(async () => { try {
     const prompt = [request.purpose, request.style, request.description ?? ''].filter(Boolean).join('\n').slice(0, 8000) || t('music.title'); const beforeRevisionId = show.revisionId
     await library.recordPrompt(show.id, { prompt, response: t('progress.generating'), kind: 'generateMusic', beforeRevisionId })
     if (operation.signal.aborted) return
