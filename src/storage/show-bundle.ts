@@ -1,4 +1,5 @@
 import { compileRunSnapshot, PREPARATION_ONLY_ISSUES, type ControllerProfile, type Cue, type MediaAsset, type Show } from '../domain';
+import { validateControllerProfileDefinitions } from '../domain/validate-show';
 export const SHOW_BUNDLE_SCHEMA_VERSION = 1 as const;
 export interface ShowBundleFileV1 { readonly path: string; readonly sha256: string; readonly bytes: number; readonly mediaAssetId: string }
 export interface PortableMediaAssetV1 extends Omit<MediaAsset, 'localUri'> { readonly bundlePath: string }
@@ -58,22 +59,11 @@ function validCue(value: unknown, key: string): value is Cue {
       return false;
   }
 }
-function validControllerCommand(value: unknown): boolean {
-  if (!object(value) || !nonEmptyString(value.type)) return false;
-  return ['GO', 'PANIC_FADE', 'PAUSE_RESUME', 'REPLAY', 'PREVIOUS', 'SKIP', 'STOP_ALL'].includes(value.type) ||
-    (value.type === 'TRIGGER_HIT' && nonEmptyString(value.cueId));
-}
+/** The same profile contract the library saves: every command, strict bindings and no colliding inputs. */
 function parseControllerProfiles(value: unknown): ControllerProfile[] | null {
   if (!Array.isArray(value)) return null;
-  const profiles: ControllerProfile[] = [];
-  const ids = new Set<string>();
-  for (const candidate of value) {
-    if (!object(candidate) || !nonEmptyString(candidate.id) || ids.has(candidate.id) || !nonEmptyString(candidate.name) || !Array.isArray(candidate.bindings) ||
-        !candidate.bindings.every((binding) => object(binding) && nonEmptyString(binding.inputKey) && validControllerCommand(binding.command))) return null;
-    ids.add(candidate.id);
-    profiles.push(candidate as unknown as ControllerProfile);
-  }
-  return profiles;
+  try { validateControllerProfileDefinitions(value as ControllerProfile[]); } catch { return null; }
+  return value as ControllerProfile[];
 }
 function parsePortableShow(value: unknown): { portable: PortableShowV1; materialized: Show } | null {
   if (!object(value) || !nonEmptyString(value.id) || !nonEmptyString(value.revisionId) || !nonEmptyString(value.name) ||
