@@ -96,7 +96,9 @@ type RawModule = {
   ): NativeSubscription;
 };
 
-const raw = requireOptionalNativeModule<RawModule>('ShowController');
+let raw: RawModule | null = null;
+try { raw = requireOptionalNativeModule<RawModule>('ShowController'); }
+catch { /* Optional controller loading cannot prevent local shows from opening. */ }
 
 export interface ControllerAvailability {
   readonly nativeModuleAvailable: boolean;
