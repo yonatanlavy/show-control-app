@@ -12,3 +12,12 @@ describe('lane 5 Hits-bank wording', () => {
     expect(messages[locale]['remote.targetOutsideHit']).not.toMatch(/Hits?/)
   })
 })
+
+// "3 / 10" between neutral spaces is reordered to "10 / 3" in a right-to-left
+// paragraph. VoiceCapacity already isolates the same shape as left-to-right.
+const isolatedRatio = /\u2066\{(\w+)\} \/ \{(\w+)\}\u2069/u
+describe('lane 5 right-to-left counters', () => {
+  it.each(['he', 'ar'] as const)('%s keeps the remote test counter in reading order', (locale) => {
+    expect(messages[locale]['remote.testCount']).toMatch(isolatedRatio)
+  })
+})
