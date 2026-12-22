@@ -15,3 +15,14 @@ it('contains a native controller registration failure at import instead of crash
   await expect(entry.probeAvailability()).resolves.toMatchObject({ nativeModuleAvailable: false })
   expect(() => entry.start()).toThrow('ShowController is unavailable')
 })
+
+it('never forwards a non-finite stale-queue age that iOS cannot convert to an integer', async () => {
+  const configure = jest.fn(async () => undefined)
+  mockOptional.mockReturnValue({ configure })
+  const entry = load()
+  await entry.configure({ staleQueueMaxAgeMs: Number.NaN })
+  await entry.configure({ staleQueueMaxAgeMs: Number.POSITIVE_INFINITY, background: false })
+  await entry.configure({ staleQueueMaxAgeMs: 2_000 })
+  await entry.configure()
+  expect(configure.mock.calls).toEqual([[15_000, true], [15_000, false], [2_000, true], [15_000, true]])
+})

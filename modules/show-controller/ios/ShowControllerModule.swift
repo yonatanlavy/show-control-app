@@ -47,7 +47,8 @@ public final class ShowControllerModule: Module {
     Events("onControllerInput", "onControllerHealth", "onControllerScan")
 
     AsyncFunction("configure") { (staleMs: Double, background: Bool) in
-      self.staleQueueMaxAgeMs = min(120_000, max(0, Int(staleMs)))
+      // Clamp as Double: Int(NaN), Int(.infinity) or a huge value traps.
+      self.staleQueueMaxAgeMs = staleMs.isFinite ? Int(min(120_000, max(0, staleMs))) : 15_000
       self.backgroundRequested = background
       self.flic.configure(
         withBackground: background,
