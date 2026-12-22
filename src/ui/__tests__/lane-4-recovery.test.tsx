@@ -1,0 +1,46 @@
+import { cleanup, fireEvent, render } from '@testing-library/react-native'
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
+import { compileRunSnapshot, sampleControllerProfiles, sampleShow, type RunSnapshot } from '../../domain'
+import { I18nProvider, messages } from '../../i18n'
+import { setCriticalSessionActive } from '../../runtime/critical-session-gate'
+import type { ShowSessionState } from '../../runtime'
+import { RecoveryScreen } from '../screens'
+
+const legacyCompiled = compileRunSnapshot(sampleShow, sampleShow.sets[0]!.id, sampleControllerProfiles)
+const omsCompiled = compileRunSnapshot({ ...sampleShow, schemaVersion: 2 }, sampleShow.sets[0]!.id, sampleControllerProfiles)
+if (!legacyCompiled.ok || !omsCompiled.ok) throw new Error('fixtures must compile')
+const legacy = legacyCompiled.snapshot
+const oms = omsCompiled.snapshot
+const first = legacy.cueOrder[0]!
+const mockRouter = { push: jest.fn(), replace: jest.fn(), dismissAll: jest.fn() }
+const mockApp = {
+  session: { snapshot: legacy as RunSnapshot | null, selectedCueId: first, currentCueId: first, currentCueIndex: 0, pendingCommandIds: [] as number[], phase: 'running' as ShowSessionState['phase'], detail: '', sessionPurpose: 'performance', nativeGeneration: 1 },
+  liveSession: true, busy: false, error: null as string | null, clearError: jest.fn(), retryLastTask: jest.fn(),
+  libraryState: { status: 'ready', error: null, saving: false },
+  replay: jest.fn(), previous: jest.fn(), skip: jest.fn(), selectCue: jest.fn(), startCue: jest.fn(),
+  panic: jest.fn(), stopAll: jest.fn(), exitShow: jest.fn(), voiceStatus: null, disarmVoice: jest.fn(), runTask: jest.fn(), recoverShow: jest.fn(),
+}
+jest.mock('expo-router', () => ({ useRouter: () => mockRouter }))
+jest.mock('../AppProvider', () => ({ useApp: () => mockApp }))
+const view = () => <SafeAreaInsetsContext.Provider value={{ top: 0, bottom: 0, left: 0, right: 0 }}><I18nProvider><RecoveryScreen /></I18nProvider></SafeAreaInsetsContext.Provider>
+beforeEach(() => {
+  jest.clearAllMocks(); setCriticalSessionActive(true)
+  mockApp.session = { ...mockApp.session, snapshot: legacy, selectedCueId: first, currentCueId: first, currentCueIndex: 0, pendingCommandIds: [], phase: 'running', nativeGeneration: 1 }
+  mockApp.runTask.mockImplementation(async (work: () => Promise<unknown>) => { try { await work(); return true } catch { return false } })
+})
+afterEach(() => { cleanup(); setCriticalSessionActive(false) })
+
+it('disables Replay while a legacy show is paused, because the paused engine refuses a fresh trigger', () => {
+  mockApp.session.phase = 'paused'
+  const screen = render(view())
+  const replay = screen.getByRole('button', { name: messages.en['recovery.replay'] })
+  expect(replay).toBeDisabled()
+  fireEvent.press(replay)
+  expect(mockApp.replay).not.toHaveBeenCalled()
+})
+
+it('keeps Replay available while an OMS show is paused, where native replays the paused song', () => {
+  mockApp.session = { ...mockApp.session, snapshot: oms, phase: 'paused' }
+  const screen = render(view())
+  expect(screen.getByRole('button', { name: messages.en['recovery.replay'] })).toBeEnabled()
+})
