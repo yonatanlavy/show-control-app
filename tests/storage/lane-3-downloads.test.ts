@@ -48,3 +48,19 @@ describe('lane 3: helper job status codes', () => {
     expect(native.updateExternal.mock.calls[0]).toEqual([jobId, 'error', null, persisted]);
   });
 });
+
+describe('lane 3: download recovery with several jobs', () => {
+  it('keeps recovering later jobs after one recovered job fails, then reports the failure', async () => {
+    Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true });
+    const otherId = 'b1b2c3d4-0000-4000-8000-000000000001';
+    const failed = { ...job('error'), errorCode: 'DOWNLOAD_SOURCE_FAILED' };
+    const ready = { ...job('ready'), id: otherId, uri: 'file:///owned/downloads/other.mp3', bytes: 1000 };
+    native.getJobs.mockResolvedValue([{ ...job('downloading') }, ready]);
+    native.getJobs.mockResolvedValueOnce([{ ...job('downloading') }, ready]).mockResolvedValueOnce([failed, ready]);
+    native.complete.mockResolvedValue(undefined);
+    imported.mockResolvedValue(sampleShow);
+    await expect(MusicDownloads.recover(library)).rejects.toThrow('DOWNLOAD_SOURCE_FAILED');
+    expect(imported).toHaveBeenCalledTimes(1);
+    expect(native.complete).toHaveBeenCalledWith(otherId);
+  });
+});
