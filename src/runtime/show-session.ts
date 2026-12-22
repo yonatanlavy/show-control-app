@@ -640,7 +640,8 @@ export class ShowSession {
       return true;
     } catch (error) {
       if (generation !== this.prepareGeneration) return false;
-      this.patch({ phase: 'fault', detail: `The native engine could not confirm a silent exit: ${errorDetail(error)}` });
+      // Keep the uncertain exit visible: later native observations must not turn it back into a normal run.
+      this.patch({ ...this.blockPlaybackForRecovery(), phase: 'fault', detail: `The native engine could not confirm a silent exit: ${errorDetail(error)}` });
       return false;
     }
   }

@@ -178,3 +178,18 @@ describe('foreground reconciliation during a pre-wait', () => {
     expect(engine.dispatched.map((command) => command.type)).toEqual(['STOP_ALL'])
   })
 })
+
+describe('an exit the native engine could not confirm', () => {
+  it('stays a recoverable fault when native later reports playback', async () => {
+    const { engine, session } = await prepared()
+    expect(session.go()).toBe(1)
+    engine.emit({ type: 'ACK', commandId: 1, receivedAtMonotonicMs: 1 })
+    engine.shutdown = async () => { throw new Error('owner busy') }
+    await expect(session.exitRun()).resolves.toBe(false)
+    expect(session.getState().phase).toBe('fault')
+    engine.emit({ type: 'STATE', state: 'playing' })
+    expect(session.getState()).toMatchObject({ phase: 'fault', detail: expect.stringContaining('silent exit') })
+    expect(session.canRecover()).toBe(true)
+    expect(session.panic()).not.toBeNull()
+  })
+})
