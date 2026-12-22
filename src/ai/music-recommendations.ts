@@ -17,6 +17,8 @@ export type MusicRecommendation = z.infer<typeof musicRecommendationSchema>;
 export function validateMusicRecommendations(raw: unknown, songs: readonly LibrarySong[]): MusicRecommendation {
   const result = musicRecommendationSchema.safeParse(raw); if (!result.success) throw new Error('MUSIC_AI_INVALID');
   const plan = result.data; const known = new Map(songs.map((song) => [song.id, song])); const seen = new Set<string>();
+  // Each choice is a button keyed by its text: blank or repeated choices are not separate answers.
+  plan.choices = [...new Set(plan.choices.map((choice) => choice.trim()).filter(Boolean))];
   if (plan.clarification && (!plan.choices.length || plan.suggestions.length) || !plan.clarification && plan.choices.length) throw new Error('MUSIC_AI_INVALID');
   for (const item of plan.suggestions) {
     if (item.source === 'library') {
