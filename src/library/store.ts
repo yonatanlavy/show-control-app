@@ -254,7 +254,13 @@ class PersistentLibraryStore implements LibraryStore {
   };
   waveform = (uri: string, buckets = 1024): Promise<readonly number[]> => ShowAudio.waveform(uri, buckets);
   history = (showId: string, cursor?: RevisionHistoryCursor): Promise<RevisionHistoryPage> => new SqliteShowRepository(this.database()).history(showId, cursor);
-  restoreRevision = (showId: string, revisionId: string): Promise<Show> => this.serial(async () => { this.show(showId); const revision = await new SqliteShowRepository(this.database()).revision(showId, revisionId); if (!revision) throw new Error('Revision does not exist.'); return this.persist({ ...revision.show, id: showId }, 'restore'); });
+  restoreRevision = (showId: string, revisionId: string): Promise<Show> => this.serial(async () => {
+    const current = this.show(showId); const revision = await new SqliteShowRepository(this.database()).revision(showId, revisionId); if (!revision) throw new Error('Revision does not exist.');
+    // Versions saved before the buttons were first assigned carry no controller. Restoring one
+    // restores content; it must not silently leave the next performance without its buttons.
+    const keepController = revision.show.controllerProfileId === undefined && current.controllerProfileId !== undefined ? { controllerProfileId: current.controllerProfileId } : {};
+    return this.persist({ ...revision.show, id: showId, ...keepController }, 'restore');
+  });
   recordPrompt = (showId: string, entry: AssistantPromptInput): Promise<void> => this.serial(() => new SqlitePromptRepository(this.database()).record(showId, entry, randomUUID(), now(), requireIdleLibrary));
   listPrompts = (showId: string): Promise<readonly AssistantPromptRecord[]> => new SqlitePromptRepository(this.database()).list(showId);
   updateSettings = (changes: Partial<LibrarySettings>): Promise<void> => this.serial(async () => { const settings = portableSettings({ ...this.snapshot.settings, ...changes }); await this.database().withExclusiveTransactionAsync(async (tx) => { await configureLibraryBusyTimeout(tx); requireIdleLibrary(); await writeSetting(tx, 'preferences', settings); requireIdleLibrary(); }); this.publish({ ...this.snapshot, settings }); });

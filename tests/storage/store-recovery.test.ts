@@ -354,6 +354,15 @@ describe('committed backup reconciliation', () => {
 });
 
 describe('direct revision restore', () => {
+  it('keeps the controller assigned since an earlier version when that version is restored', async () => {
+    const { controllerProfileId: _linked, ...unlinked } = sampleShow;
+    const seed = connection(); await new SqliteShowRepository(seed.db).save({ ...unlinked, revisionId: 'before-buttons', updatedAt: '2026-08-11T00:00:00.000Z' }); await new SqliteShowRepository(seed.db).save(sampleShow); seed.close();
+    const library = createLibraryStore(); await library.initialize();
+    expect(library.getSnapshot().shows[0]!.controllerProfileId).toBe('profile-stage');
+    const restored = await library.restoreRevision(sampleShow.id, 'before-buttons');
+    expect(restored.controllerProfileId).toBe('profile-stage');
+    expect(library.getSnapshot().shows[0]!.controllerProfileId).toBe('profile-stage');
+  });
   it('restores the requested version even when an unrelated historical document is corrupt', async () => {
     const library = createLibraryStore(); await library.initialize(); const before = library.getSnapshot().shows[0]!.cues;
     await connections.at(-1)!.db.runAsync('INSERT INTO show_revisions VALUES (?, ?, ?, ?, ?)', 'unrelated-damaged', sampleShow.id, '2026-10-24T00:00:00Z', null, '{damaged');
