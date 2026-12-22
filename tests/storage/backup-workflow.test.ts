@@ -244,4 +244,17 @@ describe('complete backup workflow and conservative cleanup', () => {
     const base = fileURLToPath(libraryDirectory().uri); const directory = join(base, 'staging', randomUUID()); mkdirSync(directory); writeFileSync(join(directory, 'archive.zip'), 'new'); const old = new Date(Date.now() - 2 * 86400000); utimesSync(directory, old, old);
     expect(cleanupAbandonedStaging()).toBe(0); utimesSync(join(directory, 'archive.zip'), old, old); writeFileSync(join(directory, 'unknown'), 'keep'); utimesSync(join(directory, 'unknown'), old, old); utimesSync(directory, old, old); expect(cleanupAbandonedStaging()).toBe(0); expect(existsSync(directory)).toBe(true);
   });
+  it('restores a song whose end trim is past the duration this device measures', async () => {
+    const fixture = database(); const show = snapshot.shows[0]!; const cueId = show.sets[0]!.cueOrder[0]!;
+    snapshot = { ...snapshot, shows: [{ ...show, cues: { [cueId]: { ...show.cues[cueId]!, trimInMs: 1000, trimOutMs: 30000 } as typeof show.cues[string] } }] };
+    jest.spyOn(ShowAudio, 'probeMedia').mockResolvedValueOnce({ durationMs: 29_987, codec: 'pcm', channels: 1, sampleRate: 44100 });
+    try {
+      await migrateLibrary(fixture.db, async () => undefined);
+      const uri = await exportLibraryBackup(snapshot, { share: false });
+      await expect(importLibraryBackup(fixture.db, { sourceUri: uri, displayName: 'measured.zip' })).resolves.toBe(1);
+      const restored = (await new SqliteShowRepository(fixture.db).all())[0]!;
+      expect(Object.values(restored.media)[0]!.durationMs).toBe(29_987);
+      expect(Object.values(restored.cues)[0]).toMatchObject({ trimInMs: 1000, trimOutMs: 29_987 });
+    } finally { fixture.close(); }
+  });
 });

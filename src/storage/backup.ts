@@ -126,8 +126,14 @@ export async function importLibraryBackup(db: SQLiteDatabase, picked?: PickedMed
     const profiles: ControllerProfile[] = unboundControllerProfiles(manifest.controllerProfiles).map((profile) => ({ ...profile, id: ids.get(profile.id)! }));
     const shows: Show[] = manifest.shows.map((value) => {
       const restored = materializeLibraryShow(value, (path) => committed.get(path)!);
-      const inspected: Show = { ...restored,
-        media: Object.fromEntries(Object.entries(restored.media).map(([key, asset]) => [key, { ...asset, ...measuredAudio.get(value.media[key]!.bundlePath) }])),
+      const media: Record<string, MediaAsset> = Object.fromEntries(Object.entries(restored.media).map(([key, asset]) => [key, { ...asset, ...measuredAudio.get(value.media[key]!.bundlePath) }]));
+      // Decoders on another device can measure a few milliseconds less. An end trim saved
+      // at the old full length now ends at the measured end instead of failing the restore.
+      const cues = Object.fromEntries(Object.entries(restored.cues).map(([key, cue]) => {
+        const durationMs = cue.type === 'audio' && Object.prototype.hasOwnProperty.call(media, cue.mediaAssetId) ? media[cue.mediaAssetId]!.durationMs : undefined;
+        return [key, cue.type === 'audio' && durationMs !== undefined && cue.trimOutMs !== undefined && cue.trimOutMs > durationMs && cue.trimInMs < durationMs ? { ...cue, trimOutMs: durationMs } : cue];
+      }));
+      const inspected: Show = { ...restored, cues, media,
         visualAssets: Object.fromEntries(Object.entries(restored.visualAssets ?? {}).map(([key, asset]) => [key, { ...asset, ...measuredVisual.get(value.visualAssets[key]!.bundlePath) }])),
       };
       const duplicate = duplicateShowDocument(inspected, inspected.name, randomUUID, () => new Date().toISOString());
