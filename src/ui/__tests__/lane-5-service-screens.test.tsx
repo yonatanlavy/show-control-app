@@ -64,3 +64,19 @@ describe('lane 5 assistant requests', () => {
     expect(mockExecute).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('lane 5 assistant history restore', () => {
+  it('restores the earlier version once when Restore is tapped twice', async () => {
+    const entry = { id: 'prompt-1', showId: sampleShow.id, prompt: 'Louder opener', response: 'Done', kind: 'edit', beforeRevisionId: 'revision-1', createdAt: '2026-12-01T10:00:00.000Z' }
+    const restoreRevision = jest.fn(() => new Promise(() => undefined))
+    mockApp.library = { listPrompts: jest.fn().mockResolvedValue([entry]), restoreRevision, recordPrompt: jest.fn(), getSnapshot: jest.fn(), updateSettings: jest.fn() }
+    const screen = render(wrap(<AssistantScreen />))
+    fireEvent.press(screen.getByRole('button', { name: messages.en['ai.history'] }))
+    const open = await waitFor(() => screen.getAllByRole('button', { name: new RegExp(messages.en['history.restoreDated'].replace('{date}', '.+')) })[0]!)
+    fireEvent.press(open)
+    const confirm = screen.getAllByRole('button', { name: messages.en['library.restoreRevision'] }).at(-1)!
+    act(() => { fireEvent.press(confirm); fireEvent.press(confirm) })
+    await waitFor(() => expect(restoreRevision).toHaveBeenCalled())
+    expect(restoreRevision).toHaveBeenCalledTimes(1)
+  })
+})
