@@ -1,4 +1,4 @@
-import { act, fireEvent, render } from '@testing-library/react-native'
+import { act, render } from '@testing-library/react-native'
 import { useEffect } from 'react'
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import { compileRunSnapshot, sampleControllerProfiles, sampleShow } from '../../domain'
@@ -24,8 +24,8 @@ const mockApp = {
 }
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter }))
 jest.mock('../AppProvider', () => ({ useApp: () => mockApp }))
-function Locale({ locale }: { locale: Locale }) { const { setLocale } = useI18n(); useEffect(() => setLocale(locale), [locale, setLocale]); return null }
-const wrap = (locale: Locale = 'en') => <SafeAreaInsetsContext.Provider value={{ top: 0, bottom: 0, left: 0, right: 0 }}><I18nProvider><Locale locale={locale} /><RunScreen /></I18nProvider></SafeAreaInsetsContext.Provider>
+function SelectLocale({ locale }: { locale: Locale }) { const { setLocale } = useI18n(); useEffect(() => setLocale(locale), [locale, setLocale]); return null }
+const wrap = (locale: Locale = 'en') => <SafeAreaInsetsContext.Provider value={{ top: 0, bottom: 0, left: 0, right: 0 }}><I18nProvider><SelectLocale locale={locale} /><RunScreen /></I18nProvider></SafeAreaInsetsContext.Provider>
 
 beforeEach(() => {
   jest.clearAllMocks()

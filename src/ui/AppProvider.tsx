@@ -341,7 +341,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       // Acknowledge its previous durable error before the deliberate retry.
       library.clearError()
       return runTask(retry)
-    }, clearError: () => { setError(null); library.clearError() }, setTouchGuard,
+    }, clearError: () => { failedTaskRef.current = null; setError(null); library.clearError() }, setTouchGuard,
     setBlackout: (next) => { setBlackoutState(next); if (next) setTouchGuard(true) },
     toggleCheck: (key) => {
       const previous = checkStateRef.current
