@@ -745,7 +745,9 @@ export class ShowSession {
           ...(event.resumePoint || event.phase !== 'interrupted' ? { resumePoint: validResumePoint(event.resumePoint, snapshot) } : {}),
           nativeGeneration: event.generation,
           selectedCueId: event.selectedCueId,
-          phase: event.phase === 'playing' ? 'running' : event.phase,
+          // A later interrupted observation never downgrades a fault: a faulted
+          // owner cannot certify itself, so recovery must still replace it.
+          phase: event.phase === 'playing' ? 'running' : event.phase === 'interrupted' && this.state.phase === 'fault' ? 'fault' : event.phase,
           currentCueId: event.currentCueId,
           nextCueId: event.nextCueId,
           currentCueIndex: event.currentCueIndex,

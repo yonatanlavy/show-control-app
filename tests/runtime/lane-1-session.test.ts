@@ -118,3 +118,17 @@ describe('the place of a legacy run while only a Hit sounds', () => {
     expect(session.currentPlace()).toMatchObject({ cueId: 'crossfade', positionMs: null })
   })
 })
+
+describe('a fault followed by an interrupted observation', () => {
+  it('stays a fault so recovery replaces the faulted owner', async () => {
+    const { engine, session } = await prepared()
+    let shutdowns = 0
+    engine.shutdown = async () => { shutdowns += 1 }
+    engine.emit({ type: 'ROUTE_CHANGE', previous: 'wired', current: 'speaker', safeStopped: false })
+    expect(session.getState().phase).toBe('fault')
+    engine.emit({ type: 'RUN_STATE', generation: 2, transportMode: 'legacyCueStack', phase: 'interrupted', selectedCueId: '', currentCueId: '', nextCueId: 'opening', currentCueIndex: -1, nextCueIndex: 0, activeVoiceCount: 0, countdownRemainingMs: 0 })
+    expect(session.getState().phase).toBe('fault')
+    await expect(session.recoverShow()).resolves.toMatchObject({ ok: true })
+    expect(shutdowns).toBe(1)
+  })
+})
