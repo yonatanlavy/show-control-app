@@ -51,8 +51,11 @@ export function resolveVoiceDirector() {
       const staged = new File(directory, 'base.download');
       if (staged.exists) staged.delete(); staged.create();
       const handle = staged.open(); let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+      // A server that accepts the connection but never answers is a stall too.
+      const transfer = new AbortController(); const forward = () => transfer.abort();
+      signal?.addEventListener('abort', forward); if (signal?.aborted) forward();
       try {
-        const response = await expoFetch(MODEL_URL, { ...(signal ? {signal} : {}) });
+        const response = await readBeforeStall(expoFetch(MODEL_URL, { signal: transfer.signal }), signal);
         if (!response.ok || !response.body) throw new Error('Offline speech model download failed');
         reader = response.body.getReader(); let received = 0;
         while (true) {
@@ -66,8 +69,8 @@ export function resolveVoiceDirector() {
         if (received !== MODEL_BYTES || await ShowAudio.sha256File(staged.uri) !== MODEL_SHA) throw new Error('Offline model checksum mismatch');
         if (signal?.aborted || isCriticalSessionActive()) throw new Error('Speech model download cancelled');
         const destination = modelFile(); if (destination.exists) destination.delete(); await staged.move(destination);
-      } catch (error) { await reader?.cancel().catch(() => undefined); try {handle.close()} catch { /* Already closed. */ } if (staged.exists) staged.delete(); throw error; }
-      finally { try { reader?.releaseLock(); } catch { /* Keep the original download error. */ } }
+      } catch (error) { transfer.abort(); await reader?.cancel().catch(() => undefined); try {handle.close()} catch { /* Already closed. */ } if (staged.exists) staged.delete(); throw error; }
+      finally { signal?.removeEventListener('abort', forward); try { reader?.releaseLock(); } catch { /* Keep the original download error. */ } }
       } finally { modelDownloadInProgress = false; }
     },
     suggestVariants(phrase: string): readonly string[] {

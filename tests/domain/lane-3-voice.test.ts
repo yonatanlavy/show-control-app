@@ -64,3 +64,19 @@ describe('lane 3: speech model download cancellation and stalls', () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 });
+
+describe('lane 3: speech model response that never starts', () => {
+  it('fails a request whose response headers never arrive and allows a retry', async () => {
+    jest.useFakeTimers();
+    let requestSignal: AbortSignal | undefined;
+    fetchModel.mockImplementationOnce(((_url: string, options?: { signal?: AbortSignal }) => { requestSignal = options?.signal; return new Promise(() => undefined); }) as never);
+    const failed = expect(resolveVoiceDirector().downloadModel()).rejects.toThrow('Offline speech model download failed');
+    await jest.advanceTimersByTimeAsync(60_000);
+    await failed;
+    expect(requestSignal?.aborted).toBe(true);
+    expect(mockFiles.get('base.download')?.exists).toBe(false);
+    expect(jest.getTimerCount()).toBe(0);
+    streamOf([chunk(MODEL_BYTES)]);
+    await expect(resolveVoiceDirector().downloadModel()).resolves.toBeUndefined();
+  });
+});
