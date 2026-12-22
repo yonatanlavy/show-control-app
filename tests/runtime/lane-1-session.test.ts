@@ -205,3 +205,22 @@ describe('a preparation the native engine refused', () => {
     expect(session.canRecover()).toBe(true)
   })
 })
+
+describe('panic while a run is being prepared', () => {
+  it('silences by exiting instead of being ignored', async () => {
+    const engine = new FakeAudioEngine()
+    let finishPrepare!: () => void
+    let shutdowns = 0
+    engine.prepare = (snapshot) => { engine.prepared.push(snapshot); return new Promise<void>((resolve) => { finishPrepare = resolve }) }
+    engine.shutdown = async () => { shutdowns += 1 }
+    const session = new ShowSession({ engine })
+    const preparing = session.prepareShow(sampleShow, 'set-main', sampleControllerProfiles)
+    expect(session.getState().phase).toBe('preparing')
+    session.panic('touch:panic')
+    await Promise.resolve()
+    expect(shutdowns).toBe(1)
+    finishPrepare()
+    await expect(preparing).resolves.toMatchObject({ ok: false })
+    expect(session.getState()).toMatchObject({ phase: 'idle', snapshot: null })
+  })
+})

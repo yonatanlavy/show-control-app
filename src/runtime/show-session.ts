@@ -496,13 +496,21 @@ export class ShowSession {
   }
 
   panic(inputFingerprint?: string): number | null {
-    if (this.state.nativeSessionPending) { void this.exitRun(); return null; }
+    if (this.mustSilenceByExit()) { void this.exitRun(); return null; }
     return this.enqueue({ type: 'PANIC_FADE' }, inputFingerprint);
   }
 
   stopAll(inputFingerprint?: string): number | null {
-    if (this.state.nativeSessionPending) { void this.exitRun(); return null; }
+    if (this.mustSilenceByExit()) { void this.exitRun(); return null; }
     return this.enqueue({ type: 'STOP_ALL' }, inputFingerprint);
+  }
+
+  /**
+   * While an owner is inspected, prepared or replaced the router refuses
+   * commands, so Panic/Stop would do nothing. Silence by exiting instead.
+   */
+  private mustSilenceByExit(): boolean {
+    return this.state.nativeSessionPending === true || this.state.phase === 'preparing' && this.state.snapshot !== null && this.options.engine !== null;
   }
 
   pauseResume(inputFingerprint?: string): number | null {
