@@ -18,13 +18,13 @@ const mockApp = {
   liveSession: true, busy: false, error: null as string | null, clearError: jest.fn(), retryLastTask: jest.fn(),
   libraryState: { status: 'ready', error: null, saving: false },
   replay: jest.fn(), previous: jest.fn(), skip: jest.fn(), selectCue: jest.fn(), startCue: jest.fn(),
-  panic: jest.fn(), stopAll: jest.fn(), exitShow: jest.fn(), voiceStatus: null, disarmVoice: jest.fn(), runTask: jest.fn(), recoverShow: jest.fn(),
+  panic: jest.fn(), stopAll: jest.fn(), exitShow: jest.fn(), voiceStatus: null as { armed: boolean } | null, disarmVoice: jest.fn(), runTask: jest.fn(), recoverShow: jest.fn(),
 }
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter }))
 jest.mock('../AppProvider', () => ({ useApp: () => mockApp }))
 const view = () => <SafeAreaInsetsContext.Provider value={{ top: 0, bottom: 0, left: 0, right: 0 }}><I18nProvider><RecoveryScreen /></I18nProvider></SafeAreaInsetsContext.Provider>
 beforeEach(() => {
-  jest.clearAllMocks(); setCriticalSessionActive(true)
+  jest.clearAllMocks(); setCriticalSessionActive(true); mockApp.voiceStatus = null; mockApp.error = null
   mockApp.session = { ...mockApp.session, snapshot: legacy, selectedCueId: first, currentCueId: first, currentCueIndex: 0, pendingCommandIds: [], phase: 'running', nativeGeneration: 1 }
   mockApp.runTask.mockImplementation(async (work: () => Promise<unknown>) => { try { await work(); return true } catch { return false } })
 })
@@ -58,4 +58,11 @@ it('keeps Previous and Skip available on an OMS show', () => {
   mockApp.session = { ...mockApp.session, snapshot: oms }
   const screen = render(view())
   for (const key of ['recovery.previous', 'recovery.skip'] as const) expect(screen.getByRole('button', { name: messages.en[key] })).toBeEnabled()
+})
+
+it('disarms voice without clearing the interruption notice Recovery is explaining', () => {
+  mockApp.voiceStatus = { armed: true }; mockApp.session = { ...mockApp.session, phase: 'interrupted' }; mockApp.error = 'PLAYBACK_FAULT: AUDIO_INTERRUPTED'
+  const screen = render(view())
+  fireEvent.press(screen.getByRole('button', { name: messages.en['voice.disarm'] }))
+  expect(mockApp.runTask).toHaveBeenCalledWith(mockApp.disarmVoice, expect.anything(), true)
 })
