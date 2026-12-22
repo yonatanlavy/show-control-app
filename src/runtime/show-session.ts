@@ -590,7 +590,7 @@ export class ShowSession {
   }
 
   async shutdown(): Promise<void> {
-    this.prepareGeneration += 1;
+    const generation = ++this.prepareGeneration;
     this.acceptingPlaybackCommands = false;
     this.attaching = false; this.attachmentEvents = [];
     this.router?.invalidatePendingCommands();
@@ -607,6 +607,8 @@ export class ShowSession {
         // still required to fail silent when its owner is destroyed.
       }
     }
+    // A preparation started while the owner was shutting down now owns the view.
+    if (generation !== this.prepareGeneration) return;
     this.state = initialState(this.options.engine !== null, this.options.engine ? 'The native audio engine is shut down.' : this.state.detail);
     this.notify();
   }

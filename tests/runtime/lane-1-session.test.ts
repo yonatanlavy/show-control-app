@@ -76,3 +76,17 @@ describe('state observers', () => {
     expect(seen.at(-1)).toBe('')
   })
 })
+
+describe('shutdown racing a new preparation', () => {
+  it('does not wipe a run prepared while the previous owner was still shutting down', async () => {
+    const engine = new FakeAudioEngine()
+    let finishShutdown!: () => void
+    engine.shutdown = () => new Promise<void>((resolve) => { finishShutdown = resolve })
+    const session = new ShowSession({ engine })
+    const stopping = session.shutdown()
+    await expect(session.prepareShow(sampleShow, 'set-main', sampleControllerProfiles)).resolves.toMatchObject({ ok: true })
+    finishShutdown(); await stopping
+    expect(session.getState()).toMatchObject({ phase: 'ready', snapshot: { showId: sampleShow.id } })
+    expect(session.panic()).not.toBeNull()
+  })
+})
