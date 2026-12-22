@@ -62,3 +62,17 @@ describe('late progress events', () => {
     expect(session.getState()).toMatchObject({ progressCueId: '', progressPositionMs: null })
   })
 })
+
+describe('state observers', () => {
+  it('keeps notifying other observers and accepts GO when one observer throws', async () => {
+    const { engine, session } = await prepared()
+    const seen: string[] = []
+    session.subscribe(() => { throw new Error('stale screen') })
+    session.subscribe((state) => { seen.push(state.pendingCommandIds.join(',')) })
+    expect(() => session.go()).not.toThrow()
+    expect(seen).toContain('1')
+    expect(() => engine.emit({ type: 'ACK', commandId: 1, receivedAtMonotonicMs: 1 })).not.toThrow()
+    expect(session.getState()).toMatchObject({ currentCueId: 'opening' })
+    expect(seen.at(-1)).toBe('')
+  })
+})

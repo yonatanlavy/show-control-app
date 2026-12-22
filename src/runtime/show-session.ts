@@ -903,6 +903,11 @@ export class ShowSession {
   }
 
   private notify(): void {
-    for (const listener of this.listeners) listener(this.state);
+    // One failing observer must not hide the state from the others (the
+    // critical-session gate, run checkpoint) or throw into a GO or panic press.
+    for (const listener of [...this.listeners]) {
+      if (!this.listeners.has(listener)) continue;
+      try { listener(this.state); } catch { /* Observation never owns playback. */ }
+    }
   }
 }
