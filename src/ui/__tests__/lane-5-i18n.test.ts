@@ -28,3 +28,12 @@ describe('lane 5 right-to-left backup progress', () => {
     expect(messages[locale]['backup.byteProgress']).toMatch(isolatedRatio)
   })
 })
+
+describe('lane 5 right-to-left ranges', () => {
+  it.each(['he', 'ar'] as const)('%s keeps a numeric range in reading order', (locale) => {
+    expect(messages[locale]['common.range']).toContain('\u2066{min}–{max}\u2069')
+  })
+  it('keeps the Hebrew name-length range in reading order', () => {
+    expect(messages.he['use.library.nameLimit']).toContain('\u20661–200\u2069')
+  })
+})
