@@ -37,3 +37,10 @@ describe('lane 5 right-to-left ranges', () => {
     expect(messages.he['use.library.nameLimit']).toContain('\u20661–200\u2069')
   })
 })
+
+describe('lane 5 countdown plurals', () => {
+  // One template serves 1, 2, 5 and 11 seconds; a spelled-out plural word is wrong for some of them.
+  it.each(['en', 'he', 'es', 'fr', 'de', 'it', 'pt', 'ru', 'ar'] as const)('%s uses a count-independent unit for the GO countdown', (locale) => {
+    expect(messages[locale]['run.countdown']).toMatch(/\{seconds\} (?:s|с|שנ׳|ث)$/u)
+  })
+})

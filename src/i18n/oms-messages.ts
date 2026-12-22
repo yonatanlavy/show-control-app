@@ -22,7 +22,7 @@ export const omsEnglish = {
   'notification.voiceChannel': 'Local voice control', 'notification.voiceArmed': 'Local microphone control is armed',
   'controllers.keyboardListening': 'Keyboard input capture is active', 'controllers.keyboardDisconnected': 'No keyboard is connected', 'controllers.keyboardForeground': 'Keyboard input requires this app in the foreground. Rehearse your exact controller and keep touch controls available.',
   'tag.red': 'Red', 'tag.yellow': 'Yellow', 'tag.green': 'Green', 'tag.blue': 'Blue', 'tag.purple': 'Purple', 'tag.orange': 'Orange', 'tag.none': 'No color',
-  'run.pause': 'Pause', 'run.resume': 'Resume', 'run.countdown': 'Starts in {seconds} seconds',
+  'run.pause': 'Pause', 'run.resume': 'Resume', 'run.countdown': 'Starts in {seconds} s',
   'state.idle': 'Idle', 'state.unavailable': 'Unavailable', 'state.preparing': 'Preparing', 'state.ready': 'Ready', 'state.running': 'Playing', 'state.paused': 'Paused', 'state.fading': 'Transitioning', 'state.stopped': 'Stopped', 'state.interrupted': 'Recovery required', 'state.fault': 'Needs attention',
   'tag.accent': 'Blue', 'tag.success': 'Green', 'tag.warning': 'Amber', 'tag.danger': 'Red', 'tag.textMuted': 'Gray',
   'command.GO': 'GO', 'command.PANIC_FADE': 'Panic fade', 'command.PAUSE_RESUME': 'Pause / resume', 'command.REPLAY': 'Replay', 'command.PREVIOUS': 'Previous', 'command.SKIP': 'Skip', 'command.STOP_ALL': 'Stop all', 'command.PLAY': 'Start selected song', 'command.SELECT': 'Select silently', 'command.PAUSE': 'Pause', 'command.RESUME': 'Resume', 'command.TRIGGER_HIT': 'Trigger Hit',
