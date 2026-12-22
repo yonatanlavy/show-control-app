@@ -674,7 +674,8 @@ export class ShowSession {
   private observedPlace(): ResumePoint | null {
     const { snapshot, currentCueId, selectedCueId, nextCueId, progressCueId, progressPositionMs, progressDurationMs, resumePoint } = this.state;
     if (!snapshot) return null;
-    const running = currentCueId !== '' && (this.state.activeVoiceCount > 0 || snapshot.transportMode === 'oms');
+    // A legacy cue stays current after it ends; a Hit still sounding is not its place.
+    const running = currentCueId !== '' && (snapshot.transportMode === 'oms' || this.state.activeVoiceCount > 0 && this.state.mainSequenceVoiceCount !== 0);
     if (running) return validResumePoint({ cueId: currentCueId, ...(progressCueId === currentCueId ? { positionMs: progressPositionMs, durationMs: progressDurationMs } : {}) }, snapshot);
     return resumePoint ?? validResumePoint({ cueId: (snapshot.transportMode === 'oms' && selectedCueId) || nextCueId }, snapshot);
   }

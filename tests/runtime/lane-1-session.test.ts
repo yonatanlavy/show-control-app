@@ -105,3 +105,16 @@ describe('a refusal reported during preparation', () => {
     expect(session.panic()).not.toBeNull()
   })
 })
+
+describe('the place of a legacy run while only a Hit sounds', () => {
+  it('names the next song, not the finished one, once the main sequence has no voice', async () => {
+    const { engine, session } = await prepared()
+    expect(session.go()).toBe(1)
+    engine.emit({ type: 'ACK', commandId: 1, receivedAtMonotonicMs: 1 })
+    const base = { type: 'RUN_STATE' as const, generation: 3, transportMode: 'legacyCueStack' as const, phase: 'playing' as const, selectedCueId: 'opening', currentCueId: 'opening', nextCueId: 'crossfade', currentCueIndex: 0, nextCueIndex: 1, countdownRemainingMs: 0 }
+    engine.emit({ ...base, activeVoiceCount: 2, mainSequenceVoiceCount: 1 })
+    expect(session.currentPlace()).toMatchObject({ cueId: 'opening' })
+    engine.emit({ ...base, activeVoiceCount: 1, mainSequenceVoiceCount: 0 })
+    expect(session.currentPlace()).toMatchObject({ cueId: 'crossfade', positionMs: null })
+  })
+})
