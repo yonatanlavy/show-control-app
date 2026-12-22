@@ -27,7 +27,8 @@ interface AppValue {
   controllerInputs: readonly NativeControllerInput[]; controllerScan: ControllerScanEvent | null
   voiceStatus: VoiceStatus | null; disarmVoice: () => Promise<void>
   setTouchGuard: (value: boolean) => void; setBlackout: (value: boolean) => void; toggleCheck: (key: string) => void
-  runTask: (work: () => Promise<unknown>, feedback?: FeedbackOptions) => Promise<boolean>; clearError: () => void; retryLastTask: () => Promise<boolean>
+  /** keepCurrentNotice leaves an existing warning (for example a route change) in place instead of clearing it. */
+  runTask: (work: () => Promise<unknown>, feedback?: FeedbackOptions, keepCurrentNotice?: boolean) => Promise<boolean>; clearError: () => void; retryLastTask: () => Promise<boolean>
   /** A place is passed only when the performer chose to arm a killed show where it stopped. */
   armShow: (place?: ResumePoint) => Promise<boolean>; beginRehearsal: () => Promise<boolean>; go: () => number | null; panic: () => number | null; stopAll: () => number | null
   /** Makes the interrupted run ready at its place again. Silent; GO is still a separate press. */

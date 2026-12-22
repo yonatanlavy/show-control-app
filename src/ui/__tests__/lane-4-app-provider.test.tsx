@@ -52,3 +52,11 @@ it('does not replay a dismissed failed task through Retry', async () => {
   await act(async () => { expect(await app.retryLastTask()).toBe(false) })
   expect(work).toHaveBeenCalledTimes(1)
 })
+
+it('keeps a live warning in place while a task asks to keep the current notice', async () => {
+  await mount()
+  await act(async () => { await app.runTask(async () => { throw new Error('ROUTE_CHANGE') }) })
+  expect(feedback.failure?.detail).toBe('ROUTE_CHANGE')
+  await act(async () => { expect(await app.runTask(async () => undefined, { silent: true }, true)).toBe(true) })
+  expect(app.error).toBe('ROUTE_CHANGE')
+})

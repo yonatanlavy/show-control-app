@@ -1,4 +1,4 @@
-import { act, render } from '@testing-library/react-native'
+import { act, fireEvent, render } from '@testing-library/react-native'
 import { useEffect } from 'react'
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import { compileRunSnapshot, sampleControllerProfiles, sampleShow } from '../../domain'
@@ -37,4 +37,12 @@ it('writes the panic fade length with the language decimal separator', async () 
   const screen = render(wrap('de'))
   await act(async () => undefined)
   expect(screen.getByRole('button', { name: messages.de['run.fade'].replace('{seconds}', '2,5') })).toBeTruthy()
+})
+
+it('disarms voice without clearing the warning the Run screen is showing', async () => {
+  mockApp.voiceStatus = { armed: true }; mockApp.error = 'ROUTE_CHANGE'
+  const screen = render(wrap())
+  await act(async () => undefined)
+  fireEvent.press(screen.getByRole('button', { name: messages.en['voice.disarm'] }))
+  expect(mockApp.runTask).toHaveBeenCalledWith(mockApp.disarmVoice, expect.anything(), true)
 })
