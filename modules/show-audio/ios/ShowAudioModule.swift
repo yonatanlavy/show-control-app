@@ -1901,10 +1901,8 @@ public final class ShowAudioModule: Module {
     }
     for voice in selected {
       let sampleRate = voice.file.processingFormat.sampleRate
-      let target = min(
-        voice.trimEndFrame - 1,
-        AVAudioFramePosition(requestedMs * sampleRate / 1_000)
-      )
+      // Clamp in floating point first: a huge position would trap converting to Int64.
+      let target = AVAudioFramePosition(min(requestedMs * sampleRate / 1_000, Double(voice.trimEndFrame - 1)))
       voice.playbackGeneration += 1
       voice.player.stop()
       cancelGainEnvelope(voice, settingGainTo: 1)
