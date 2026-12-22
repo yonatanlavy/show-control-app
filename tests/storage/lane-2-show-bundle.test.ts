@@ -43,3 +43,10 @@ describe('show bundle payload names', () => {
     expect(validateShowBundle(manifest([profile([])]), renamed)).toMatchObject({ ok: false, issues: [{ code: 'MISSING_FILE', path }] })
   })
 })
+
+describe('show bundle manifest entry', () => {
+  it('requires the manifest under its exact name', () => {
+    const renamed = [{ ...entries[0]!, path: 'Manifest.JSON' }, entries[1]!]
+    expect(validateShowBundle(manifest([profile([])]), renamed)).toMatchObject({ ok: false, issues: [{ code: 'MISSING_FILE', path: 'manifest.json' }] })
+  })
+})

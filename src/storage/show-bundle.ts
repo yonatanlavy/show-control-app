@@ -149,7 +149,7 @@ export function validateShowBundle(raw: unknown, entries: readonly ArchiveEntry[
     if (entry.bytes > limits.maxFileBytes || ratio > limits.maxCompressionRatio) issues.push({ code: 'ARCHIVE_BOMB', path: entry.path, message: 'Archive entry exceeds safety limits.' });
   }
   if (entries.length > limits.maxFiles || total > limits.maxTotalBytes) issues.push({ code: 'ARCHIVE_BOMB', message: 'Archive exceeds aggregate safety limits.' });
-  if (!archive.has('manifest.json')) issues.push({ code: 'MISSING_FILE', path: 'manifest.json', message: 'Archive manifest is absent.' });
+  if (archive.get('manifest.json')?.path !== 'manifest.json') issues.push({ code: 'MISSING_FILE', path: 'manifest.json', message: 'Archive manifest is absent.' });
   for (const [key, file] of listed) {
     const entry = archive.get(key);
     // Lookups ignore case only to catch collisions; a payload stored under another case
