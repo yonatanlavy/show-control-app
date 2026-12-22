@@ -54,13 +54,15 @@ internal object AudioFileTools {
   fun waveform(context: Context, uri: String, requested: Int): List<Double> {
     require(requested in 16..16384) { "Invalid peak resolution." }
     val (extractor, format) = extractor(context, uri)
-    val decoder = MediaCodec.createDecoderByType(requireNotNull(format.getString(MediaFormat.KEY_MIME)))
+    // An unsupported codec must not leak the open extractor and file handle.
+    val decoder = try { MediaCodec.createDecoderByType(requireNotNull(format.getString(MediaFormat.KEY_MIME))) }
+    catch (error: Exception) { extractor.release(); throw error }
     val peaks = DoubleArray(requested)
-    var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-    val frameCount = max(1L, format.getLong(MediaFormat.KEY_DURATION) * format.getInteger(MediaFormat.KEY_SAMPLE_RATE) / 1_000_000)
     var frame = 0L
     var floatPcm = false
     try {
+      var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+      val frameCount = max(1L, format.getLong(MediaFormat.KEY_DURATION) * format.getInteger(MediaFormat.KEY_SAMPLE_RATE) / 1_000_000)
       decoder.configure(format, null, null, 0); decoder.start()
       var inputEnded = false
       var outputEnded = false
