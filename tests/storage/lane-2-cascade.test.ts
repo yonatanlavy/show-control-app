@@ -23,3 +23,18 @@ describe('deleting a cue never leaves a Fade or Stop unsavable', () => {
     expect(cuesRemovedWith(show, 'opening')).toEqual([])
   })
 })
+
+describe('deleting a group never leaves a Stop aimed at its child unsavable', () => {
+  const base: Show = { ...sampleShow, cues: { ...sampleShow.cues,
+    'stop-reveal': { id: 'stop-reveal', type: 'stop', name: 'Stop reveal', tags: [], selector: { kind: 'cueIds', cueIds: ['bed'] } },
+    'stop-pair': { id: 'stop-pair', type: 'stop', name: 'Stop pair', tags: [], selector: { kind: 'cueIds', cueIds: ['bed', 'opening'] } } },
+    sets: [{ ...sampleShow.sets[0]!, cueOrder: [...sampleShow.sets[0]!.cueOrder, 'stop-reveal', 'stop-pair'] }] }
+  it('drops the child it can no longer reach and removes a Stop left with nothing', () => {
+    validateShowDocument(base)
+    const after = removeCueCascade(base, 'crossfade')
+    expect(() => validateShowDocument(after)).not.toThrow()
+    expect(after.cues['stop-reveal']).toBeUndefined()
+    expect(after.cues['stop-pair']).toMatchObject({ selector: { kind: 'cueIds', cueIds: ['opening'] } })
+    expect(cuesRemovedWith(base, 'crossfade').map((cue) => cue.id)).toEqual(['stop-reveal'])
+  })
+})

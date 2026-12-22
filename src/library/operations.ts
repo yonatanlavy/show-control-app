@@ -98,6 +98,16 @@ export function removeCueCascade(show: Show, cueId: string): Show {
     const reachable = reachableBySet(changed);
     // A tag selector has nothing to act on once no song in its set carries one of its tags.
     const lostTags = (cue: Cue) => { const original = before(cue); return original !== undefined && tagsResolve(show, reachableBefore, original) && !tagsResolve(changed, reachable, cue); };
+    // A cue target that stays in the show but leaves every path of a set the Stop plays in, as a
+    // deleted group's child does, is dropped like a deleted target. Targets that were already
+    // unreachable stay for preflight to report.
+    const reaches = (map: ReadonlyMap<string, ReadonlySet<string>>, document: Show, holder: string, target: string) =>
+      Object.prototype.hasOwnProperty.call(document.cues, target) && [...map.values()].every((ids) => !ids.has(holder) || ids.has(target));
+    for (const cue of Object.values(changed.cues)) {
+      if ((cue.type !== 'fade' && cue.type !== 'stop') || cue.selector.kind !== 'cueIds') continue;
+      const kept = cue.selector.cueIds.filter((target) => reaches(reachable, changed, cue.id, target) || !reaches(reachableBefore, show, cue.id, target));
+      if (kept.length !== cue.selector.cueIds.length) changed = { ...changed, cues: { ...changed.cues, [cue.id]: { ...cue, selector: { kind: 'cueIds', cueIds: kept } } } };
+    }
     const empty = Object.values(changed.cues).find((cue) => (targetless(cue) && (cue.type === 'group' || hadTargets(cue))) || lostTags(cue));
     if (!empty) return changed;
     changed = removeCueDocument(changed, empty.id);
