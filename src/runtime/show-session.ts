@@ -432,6 +432,9 @@ export class ShowSession {
         return { ok: false, detail: 'A newer preparation replaced this run.' };
       }
       if (this.failedPrepareGeneration === generation || this.state.phase === 'interrupted' || this.state.phase === 'fault') {
+        // A refusal seen during preparation leaves the phase untouched. Never
+        // leave the run stuck in 'preparing', where Panic and recovery are refused.
+        if (this.state.phase === 'preparing') this.patch({ ...this.blockPlaybackForRecovery(), phase: 'fault' });
         return { ok: false, detail: this.state.detail };
       }
       this.patch({ phase: 'ready', detail: 'The immutable run snapshot is prepared.', ...(place ? { selectedCueId: place.cueId } : {}) });

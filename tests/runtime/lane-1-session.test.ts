@@ -90,3 +90,18 @@ describe('shutdown racing a new preparation', () => {
     expect(session.panic()).not.toBeNull()
   })
 })
+
+describe('a refusal reported during preparation', () => {
+  it('fails the preparation into a recoverable fault instead of staying in preparing', async () => {
+    const engine = new FakeAudioEngine()
+    engine.prepare = async (snapshot) => {
+      engine.prepared.push(snapshot)
+      engine.emit({ type: 'CAPACITY_REFUSAL', cueId: 'reveal', activeVoices: 8, limit: 8 })
+    }
+    const session = new ShowSession({ engine })
+    await expect(session.prepareShow(sampleShow, 'set-main', sampleControllerProfiles)).resolves.toMatchObject({ ok: false })
+    expect(session.getState().phase).toBe('fault')
+    expect(session.canRecover()).toBe(true)
+    expect(session.panic()).not.toBeNull()
+  })
+})
