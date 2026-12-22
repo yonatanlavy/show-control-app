@@ -62,7 +62,8 @@ internal object AudioFileTools {
     var floatPcm = false
     try {
       var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-      val frameCount = max(1L, format.getLong(MediaFormat.KEY_DURATION) * format.getInteger(MediaFormat.KEY_SAMPLE_RATE) / 1_000_000)
+      val durationUs = format.getLong(MediaFormat.KEY_DURATION)
+      var frameCount = max(1L, durationUs * format.getInteger(MediaFormat.KEY_SAMPLE_RATE) / 1_000_000)
       decoder.configure(format, null, null, 0); decoder.start()
       var inputEnded = false
       var outputEnded = false
@@ -82,6 +83,8 @@ internal object AudioFileTools {
         if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
           val output = decoder.outputFormat
           channels = output.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+          // HE-AAC/SBR decodes at a higher rate than the container reports; bucket by decoded frames.
+          if (output.containsKey(MediaFormat.KEY_SAMPLE_RATE)) frameCount = max(1L, durationUs * output.getInteger(MediaFormat.KEY_SAMPLE_RATE) / 1_000_000)
           floatPcm = output.containsKey(MediaFormat.KEY_PCM_ENCODING) && output.getInteger(MediaFormat.KEY_PCM_ENCODING) == 4
         } else if (index >= 0) {
           emptyPolls = 0
