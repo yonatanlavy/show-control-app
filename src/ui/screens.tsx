@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router'
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { BackHandler, FlatList, Keyboard, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
+import { BackHandler, FlatList, Keyboard, type NativeSyntheticEvent, Platform, Pressable, StyleSheet, type TextLayoutEventData, useWindowDimensions, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { color, font, opacity, radius, size, space, themeColors, useThemeColors } from '../design'
 import { useI18n, type MessageKey } from '../i18n'
@@ -29,7 +29,7 @@ import { CollectionSearch, collectionSearchMatches } from './CollectionSearch'
 import { useMounted } from './navigation'
 import { operationErrorKey, OperationStatus } from './library-screens'
 import { ShowIdentityContext, useShowIdentities } from './ShowIdentityContext'
-import { AppShell, AppText, Badge, Button, ChoiceChip, CoverTile, Disclosure, IconButton, IconTile, Progress, SectionCard, SectionHeader, Segments, StatusBanner, Surface, TaskRow, uiStyles, useWordBreakFallback, ValueSlider, WorkflowStep } from './primitives'
+import { AppShell, AppText, Badge, Button, ChoiceChip, CoverTile, Disclosure, IconButton, IconTile, Progress, SectionCard, SectionHeader, Segments, StatusBanner, Surface, TaskRow, uiStyles, useFocusRing, useWordBreakFallback, ValueSlider, WorkflowStep } from './primitives'
 export { LibraryScreen, BuilderScreen } from './library-screens'
 export { ControllersScreen } from './controller-screen'
 
@@ -278,16 +278,19 @@ export function LanguagePicker() {
   const { library, libraryState, runTask, busy } = useApp()
   return <View style={uiStyles.wrap}>{(Object.keys(languageNames) as (keyof typeof languageNames)[]).map((locale) => <ChoiceChip key={locale} label={languageNames[locale]} disabled={busy || libraryState.status !== 'ready'} selected={libraryState.settings.locale === locale} onPress={() => { void runTask(() => library.updateSettings({ locale })) }} />)}</View>
 }
+function ThemeTile({ theme, selected, stacked, unavailable, onPress, onTextLayout }: { theme: 'darkBlue' | 'purpleNight' | 'cobra'; selected: boolean; stacked: boolean; unavailable: boolean; onPress: () => void; onTextLayout: ((event: NativeSyntheticEvent<TextLayoutEventData>) => void) | undefined }) {
+  const { t } = useI18n(); const palette = themeColors[theme]; const { focused, focusHandlers } = useFocusRing()
+  return <Pressable accessibilityRole="button" accessibilityLabel={t(`theme.${theme}`)} accessibilityState={{ selected, disabled: unavailable }} disabled={unavailable} onPress={onPress} {...focusHandlers} style={({ pressed }) => [styles.themeOption, { flex: stacked ? undefined : 1, minWidth: size.control, gap: space.xs, backgroundColor: palette.canvas, borderColor: selected ? palette.accent : palette.borderSubtle, opacity: unavailable ? opacity.disabled : 1 }, pressed && { backgroundColor: palette.surfaceRaised }, focused && uiStyles.focusRing]}><View accessible={false} style={{ height: size.controlLarge, backgroundColor: palette.surface, padding: space.xs, borderRadius: radius.sm, justifyContent: 'space-between' }}><View style={{ width: '70%', height: space.xxs, borderRadius: radius.round, backgroundColor: palette.textMuted }} /><View style={{ width: '45%', height: space.xxs, borderRadius: radius.round, backgroundColor: palette.border }} /><View style={{ height: space.sm, borderRadius: radius.sm, backgroundColor: palette.accent }} /></View><AppText tone="caption" onTextLayout={onTextLayout} style={{ color: selected ? palette.accent : palette.textMuted, width: '100%', alignSelf: 'stretch', lineHeight: undefined }}>{selected ? '✓ ' : ''}{t(`theme.${theme}`)}</AppText></Pressable>
+}
 function ThemePicker() {
   const { t } = useI18n(); const { library, libraryState, runTask, busy } = useApp(); const viewport = useWindowDimensions()
   const themes = ['darkBlue', 'purpleNight', 'cobra'] as const
   // Three previews share a phone row only while every name fits whole ("Dunkelblau", "Фиолетовая" can't at ~60 dp).
   const fallback = useWordBreakFallback(themes.map((theme) => t(`theme.${theme}`)).join('\u0000'))
   const unavailable = busy || libraryState.status !== 'ready'; const stacked = viewport.fontScale > font.scale.stageMax || viewport.width < size.control * 7 || fallback.broken
-  return <View onLayout={fallback.onLayout} style={stacked ? uiStyles.gap : [uiStyles.row, { alignItems: 'stretch' }]}>{themes.map((theme) => {
-    const palette = themeColors[theme]; const selected = libraryState.settings.theme === theme
-    return <Pressable key={theme} accessibilityRole="button" accessibilityLabel={t(`theme.${theme}`)} accessibilityState={{ selected, disabled: unavailable }} disabled={unavailable} onPress={() => { void runTask(() => library.updateSettings({ theme })) }} style={({ pressed }) => [styles.themeOption, { flex: stacked ? undefined : 1, minWidth: size.control, gap: space.xs, backgroundColor: palette.canvas, borderColor: selected ? palette.accent : palette.borderSubtle, opacity: unavailable ? opacity.disabled : 1 }, pressed && { backgroundColor: palette.surfaceRaised }]}><View accessible={false} style={{ height: size.controlLarge, backgroundColor: palette.surface, padding: space.xs, borderRadius: radius.sm, justifyContent: 'space-between' }}><View style={{ width: '70%', height: space.xxs, borderRadius: radius.round, backgroundColor: palette.textMuted }} /><View style={{ width: '45%', height: space.xxs, borderRadius: radius.round, backgroundColor: palette.border }} /><View style={{ height: space.sm, borderRadius: radius.sm, backgroundColor: palette.accent }} /></View><AppText tone="caption" onTextLayout={stacked ? undefined : fallback.onTextLayout} style={{ color: selected ? palette.accent : palette.textMuted, width: '100%', alignSelf: 'stretch', lineHeight: undefined }}>{selected ? '✓ ' : ''}{t(`theme.${theme}`)}</AppText></Pressable>
-  })}</View>
+  return <View onLayout={fallback.onLayout} style={stacked ? uiStyles.gap : [uiStyles.row, { alignItems: 'stretch' }]}>{themes.map((theme) => (
+    <ThemeTile key={theme} theme={theme} selected={libraryState.settings.theme === theme} stacked={stacked} unavailable={unavailable} onTextLayout={stacked ? undefined : fallback.onTextLayout} onPress={() => { void runTask(() => library.updateSettings({ theme })) }} />
+  ))}</View>
 }
 /**
  * Panic fade length. Every step used to start a save that set `busy`, so quick
