@@ -220,6 +220,8 @@ function validateRestoredState(value: PreparedNativeSession, snapshot: RunSnapsh
 export class ShowSession {
   private readonly listeners = new Set<(state: ShowSessionState) => void>();
   private readonly activeVoices = new Set<string>();
+  /** Recently ended voices; their late progress must never describe the main cue again. */
+  private readonly endedVoices = new Set<string>();
   private progressVoiceId: string | null = null;
   private readonly pendingMainGo = new Map<number, number>();
   private readonly acknowledgements = new Map<number, Extract<EngineEvent, { type: 'ACK' }>>();
@@ -773,11 +775,14 @@ export class ShowSession {
         break;
       case 'VOICE_START':
         this.activeVoices.add(event.voiceId);
+        this.endedVoices.delete(event.voiceId);
         // A voice can be a Hit or group child. It never proves that the ordered
         // native GO pointer advanced; ACK/REMOTE_COMMAND are authoritative.
         break;
       case 'VOICE_END':
         this.activeVoices.delete(event.voiceId);
+        this.endedVoices.add(event.voiceId);
+        if (this.endedVoices.size > 64) this.endedVoices.delete(this.endedVoices.values().next().value as string);
         break;
       case 'STATE':
         this.patch({ phase: event.state === 'playing' ? 'running' : event.state, lastEvent: event, ...(snapshot?.schemaVersion === 2 || this.adoptedNativeVoiceState ? {} : { activeVoiceCount: this.activeVoices.size }) });
@@ -808,7 +813,8 @@ export class ShowSession {
         this.patch({ ...this.blockPlaybackForRecovery(), nativeGeneration: eventGeneration, phase: 'fault', detail: `${event.code}: ${event.message}`, lastEvent: event });
         return;
       case 'PROGRESS': {
-        if (event.mainTransport === false || this.state.mainSequenceVoiceCount === 0 || event.cueId !== this.state.currentCueId || !Number.isFinite(event.positionMs) || !Number.isFinite(event.durationMs) || event.positionMs < 0 || event.durationMs <= 0) break;
+        if (event.mainTransport === false || this.state.mainSequenceVoiceCount === 0 || event.cueId !== this.state.currentCueId ||
+            (event.voiceId !== undefined && this.endedVoices.has(event.voiceId)) || !Number.isFinite(event.positionMs) || !Number.isFinite(event.durationMs) || event.positionMs < 0 || event.durationMs <= 0) break;
         this.progressVoiceId = event.voiceId ?? null;
         this.patch({
           progressCueId: event.cueId,
@@ -864,6 +870,7 @@ export class ShowSession {
     this.pendingMainGo.clear();
     this.acknowledgements.clear();
     this.activeVoices.clear();
+    this.endedVoices.clear();
     this.patch({
       currentCueIndex: -1,
       nextCueIndex: 0,

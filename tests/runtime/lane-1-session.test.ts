@@ -46,3 +46,19 @@ describe('controller pause and resume bindings', () => {
     expect(engine.dispatched.map((command) => command.type)).toEqual(['TRIGGER_CUE', 'PAUSE', 'RESUME'])
   })
 })
+
+describe('late progress events', () => {
+  it('ignores progress that arrives after its voice ended while a Hit keeps playing', async () => {
+    const { engine, session } = await prepared()
+    expect(session.go()).toBe(1)
+    engine.emit({ type: 'ACK', commandId: 1, receivedAtMonotonicMs: 1 })
+    engine.emit({ type: 'VOICE_START', cueId: 'opening', voiceId: 'v1', mainTransport: true })
+    engine.emit({ type: 'STATE', state: 'playing' })
+    engine.emit({ type: 'PROGRESS', cueId: 'opening', voiceId: 'v1', positionMs: 1_000, durationMs: 78_000, mainTransport: true })
+    engine.emit({ type: 'VOICE_START', cueId: 'reveal', voiceId: 'h1', mainTransport: false })
+    engine.emit({ type: 'VOICE_END', cueId: 'opening', voiceId: 'v1', mainTransport: true })
+    expect(session.getState()).toMatchObject({ progressCueId: '', progressPositionMs: null, activeVoiceCount: 1 })
+    engine.emit({ type: 'PROGRESS', cueId: 'opening', voiceId: 'v1', positionMs: 77_900, durationMs: 78_000, mainTransport: true })
+    expect(session.getState()).toMatchObject({ progressCueId: '', progressPositionMs: null })
+  })
+})
