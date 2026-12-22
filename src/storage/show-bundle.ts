@@ -152,7 +152,9 @@ export function validateShowBundle(raw: unknown, entries: readonly ArchiveEntry[
   if (!archive.has('manifest.json')) issues.push({ code: 'MISSING_FILE', path: 'manifest.json', message: 'Archive manifest is absent.' });
   for (const [key, file] of listed) {
     const entry = archive.get(key);
-    if (!entry) { issues.push({ code: 'MISSING_FILE', path: file.path, message: 'Manifest file is absent.' }); continue; }
+    // Lookups ignore case only to catch collisions; a payload stored under another case
+    // would be extracted to a name the manifest never refers to on a case-sensitive volume.
+    if (!entry || entry.path !== file.path) { issues.push({ code: 'MISSING_FILE', path: file.path, message: 'Manifest file is absent.' }); continue; }
     if (entry.bytes !== file.bytes) issues.push({ code: 'SIZE_MISMATCH', path: file.path, message: 'File size does not match manifest.' });
     if (entry.sha256.toLowerCase() !== file.sha256.toLowerCase() || !/^[a-f0-9]{64}$/i.test(file.sha256)) issues.push({ code: 'CHECKSUM_MISMATCH', path: file.path, message: 'Checksum does not match manifest.' });
   }

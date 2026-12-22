@@ -36,3 +36,10 @@ describe('show bundle documents', () => {
     expect(validateShowBundle(bundle, entries).ok).toBe(false)
   })
 })
+
+describe('show bundle payload names', () => {
+  it('rejects a payload whose archive name differs from the manifest only in case', () => {
+    const renamed = [entries[0]!, { ...entries[1]!, path: 'Media/Track.wav' }]
+    expect(validateShowBundle(manifest([profile([])]), renamed)).toMatchObject({ ok: false, issues: [{ code: 'MISSING_FILE', path }] })
+  })
+})
