@@ -80,3 +80,16 @@ describe('lane 3: speech model response that never starts', () => {
     await expect(resolveVoiceDirector().downloadModel()).resolves.toBeUndefined();
   });
 });
+
+describe('lane 3: phrase variant suggestions', () => {
+  const suggest = (phrase: string) => resolveVoiceDirector().suggestVariants(phrase);
+  it.each(['look', 'network', 'fourteen', 'took a bow'])('does not rewrite part of a longer word: %s', (phrase) => {
+    expect(suggest(phrase).filter((value) => /4|2|okay|ok\b/.test(value) && value !== phrase)).toEqual([]);
+  });
+  it('still offers whole-word alternatives', () => {
+    expect(suggest('Okay, go')).toContain('ok go');
+    expect(suggest('ok go')).toContain('okay go');
+    expect(suggest('four cards')).toContain('4 cards');
+    expect(suggest('オーケーです')).toContain('okです');
+  });
+});

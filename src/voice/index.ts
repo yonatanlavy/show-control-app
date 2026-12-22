@@ -82,7 +82,11 @@ export function resolveVoiceDirector() {
         ['מוזיקה', 'מוסיקה'], ['יאללה', 'יאלה'], ['בסדר', 'ב סדר'], ['اوكي', 'أوكي'],
         ['d accord', 'daccord'], ['va bene', 'vabene'], ['поехали', 'по ехали'], ['オーケー', 'ok'],
       ];
-      const variants = alternatives.flatMap(([left, right]) => canonical.includes(left) ? [canonical.replace(left, right)] : canonical.includes(right) ? [canonical.replace(right, left)] : []);
+      // Spaced scripts match whole words ("ok" is not inside "look"); CJK text has no spaces.
+      const padded = ` ${canonical} `; const cjk = (term: string) => /[\u3040-\u30ff\u3400-\u9fff]/.test(term);
+      const has = (term: string) => cjk(term) ? canonical.includes(term) : padded.includes(` ${term} `);
+      const swap = (from: string, to: string) => cjk(from) ? canonical.replace(from, to) : padded.replace(` ${from} `, ` ${to} `).trim();
+      const variants = alternatives.flatMap(([left, right]) => has(left) ? [swap(left, right)] : has(right) ? [swap(right, left)] : []);
       return [...new Set([canonical, folded, ...variants])].filter((text) => text && text !== phrase).slice(0, 8);
     },
   };
