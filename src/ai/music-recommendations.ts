@@ -25,7 +25,13 @@ export function validateMusicRecommendations(raw: unknown, songs: readonly Libra
       if (!item.libraryId || !known.has(item.libraryId) || item.searchQuery !== null || seen.has(item.libraryId)) throw new Error('MUSIC_AI_INVALID');
       // A provider cannot rename a real library song to disguise an unrelated recommendation.
       item.title = known.get(item.libraryId)!.name; seen.add(item.libraryId);
-    } else if (item.libraryId !== null || !item.searchQuery || /:\/\/|[\u0000-\u001f]/.test(item.searchQuery)) throw new Error('MUSIC_AI_INVALID');
+    } else {
+      // Offer only a query that Find source accepts as a search, never a link or option.
+      const query = item.searchQuery?.trim();
+      if (item.libraryId !== null || !query || query.length < 2 || query.startsWith('-') || /:\/\/|[\u0000-\u001f]/.test(query) ||
+          /^(?:https?|file|content|ftp|javascript|data|blob|ws|wss):/i.test(query)) throw new Error('MUSIC_AI_INVALID');
+      item.searchQuery = query;
+    }
   }
   return plan;
 }

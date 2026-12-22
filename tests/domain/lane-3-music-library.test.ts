@@ -27,3 +27,15 @@ describe('lane 3: clarification choices', () => {
     expect(() => validateMusicRecommendations({ summary: 'Choose.', clarification: 'Warm or tense?', choices: ['  '], suggestions: [] }, songs)).toThrow('MUSIC_AI_INVALID');
   });
 });
+
+describe('lane 3: outside source suggestions', () => {
+  const songs = librarySongs([sampleShow]);
+  const outside = { source: 'search', libraryId: null, title: 'New title', artist: '', searchQuery: 'New title artist', category: 'ambient', reason: 'Fits.', start: 'Start.', stop: 'Stop.' };
+  const plan = (searchQuery: string) => ({ summary: 'Try this.', clarification: null, choices: [], suggestions: [{ ...outside, searchQuery }] });
+  it.each([' a', '-v song', 'javascript:alert(1)', 'data:audio/mp3;base64,AAA'])('rejects a query that Find source would refuse: %p', (query) => {
+    expect(() => validateMusicRecommendations(plan(query), songs)).toThrow('MUSIC_AI_INVALID');
+  });
+  it('trims the query it will search for', () => {
+    expect(validateMusicRecommendations(plan('  Gymnopédie Satie  '), songs).suggestions[0]!.searchQuery).toBe('Gymnopédie Satie');
+  });
+});
