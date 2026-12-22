@@ -10,7 +10,7 @@ jest.mock('expo-crypto', () => ({ randomUUID: () => 'generated-id' }));
 jest.mock('expo-file-system', () => ({ Paths: { cache: 'file:///cache' }, Directory: class {}, File: class {} }));
 const mockFetch = jest.mocked(expoFetch);
 type ExpoResponse = Awaited<ReturnType<typeof expoFetch>>;
-const reply = (argumentsText: string) => ({ ok: true, status: 200, json: async () => ({ output: [{ type: 'function_call', name: 'prepare_playlist', arguments: argumentsText }] }) }) as unknown as ExpoResponse;
+const reply = (argumentsText: string) => ({ ok: true, status: 200, json: async (): Promise<unknown> => ({ output: [{ type: 'function_call', name: 'prepare_playlist', arguments: argumentsText }] }) }) as unknown as ExpoResponse;
 const input = () => ({ show: sampleShow, setId: 'set-main', prompt: 'How many songs?', locale: 'en' as const });
 
 beforeEach(() => { jest.clearAllMocks(); setCriticalSessionActive(false); jest.mocked(SecureStore.getItemAsync).mockResolvedValue('private-test-key'); });
@@ -19,10 +19,10 @@ const raw = (json: () => Promise<unknown>) => ({ ok: true, status: 200, json }) 
 
 describe('lane 3: malformed provider envelopes', () => {
   it.each([
-    ['a non-JSON body', () => Promise.reject(new SyntaxError('JSON Parse error: Unexpected character: <'))],
-    ['a null body', async () => null],
-    ['a null output item', async () => ({ output: [null] })],
-    ['a non-array output', async () => ({ output: 'prepare_playlist' })],
+    ['a non-JSON body', (): Promise<unknown> => Promise.reject(new SyntaxError('JSON Parse error: Unexpected character: <'))],
+    ['a null body', async (): Promise<unknown> => null],
+    ['a null output item', async (): Promise<unknown> => ({ output: [null] })],
+    ['a non-array output', async (): Promise<unknown> => ({ output: 'prepare_playlist' })],
   ] as const)('reports %s from OpenAI as an invalid operation', async (_label, json) => {
     mockFetch.mockResolvedValue(raw(json));
     const result = AiAssistant.execute(input());
@@ -46,17 +46,17 @@ it('lane 3: keeps a Cancel during the body read as a cancellation', async () => 
 
 describe('lane 3: malformed generation replies', () => {
   it.each([
-    ['a non-JSON body', () => Promise.reject(new SyntaxError('Unexpected token <'))],
-    ['a null body', async () => null],
-    ['a null data item', async () => ({ data: [null] })],
+    ['a non-JSON body', (): Promise<unknown> => Promise.reject(new SyntaxError('Unexpected token <'))],
+    ['a null body', async (): Promise<unknown> => null],
+    ['a null data item', async (): Promise<unknown> => ({ data: [null] })],
   ] as const)('reports %s for artwork as invalid generated artwork', async (_label, json) => {
     mockFetch.mockResolvedValue(raw(json));
     await expect(generateArtwork({ prompt: 'A red door' })).rejects.toThrow('Invalid generated artwork');
   });
   it.each([
-    ['a non-JSON body', () => Promise.reject(new SyntaxError('Unexpected token <'))],
-    ['a null body', async () => null],
-    ['a schema-invalid plan', async () => ({ chunks: [{ text: 'x', duration_ms: 'long' }] })],
+    ['a non-JSON body', (): Promise<unknown> => Promise.reject(new SyntaxError('Unexpected token <'))],
+    ['a null body', async (): Promise<unknown> => null],
+    ['a schema-invalid plan', async (): Promise<unknown> => ({ chunks: [{ text: 'x', duration_ms: 'long' }] })],
   ] as const)('reports %s for a sung composition plan as an invalid composition', async (_label, json) => {
     mockFetch.mockResolvedValue(raw(json));
     const result = generateMusic({ purpose: 'Walk on', style: 'Jazz', tempo: 120, lengthSeconds: 30, lyrics: 'La la', locale: 'en' });
