@@ -28,7 +28,7 @@ export function copySongToSection(show: Show, source: Show, cueId: string, setId
   const original = source.cues[cueId]; if (original?.type !== 'audio') throw new Error('Library song is no longer available');
   const sourceAudio = source.media[original.mediaAssetId]; if (!sourceAudio) throw new Error('Library song is no longer available');
   const importAsset = <T extends MediaAsset | VisualAsset>(asset: T, existing: Readonly<Record<string, T>>): T => {
-    const same = Object.values(existing).find((value) => value.checksumSha256 === asset.checksumSha256 && value.bytes === asset.bytes);
+    const same = Object.values(existing).find((value) => value.checksumSha256.toLowerCase() === asset.checksumSha256.toLowerCase() && value.bytes === asset.bytes);
     if (same) return copyDocument(same);
     let assetId = asset.id; while (existing[assetId]) assetId = id();
     return { ...copyDocument(asset), id: assetId };
