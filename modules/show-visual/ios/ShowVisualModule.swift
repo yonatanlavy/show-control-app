@@ -176,7 +176,9 @@ public final class ShowVisualModule: Module {
     guard let track = asset.tracks(withMediaType: .video).first else { throw VisualError.invalidMedia }
     let extent = track.naturalSize.applying(track.preferredTransform)
     let duration = CMTimeGetSeconds(asset.duration) * 1000
-    guard duration.isFinite, duration > 0, abs(extent.width) <= 4096, abs(extent.height) <= 4096 else { throw VisualError.invalidMedia }
+    // Same bounds as Android: the library requires positive integer width, height and duration.
+    guard duration.isFinite, duration >= 1, abs(extent.width) >= 1, abs(extent.height) >= 1,
+          abs(extent.width) <= 4096, abs(extent.height) <= 4096 else { throw VisualError.invalidMedia }
     return ["kind": "video", "mimeType": "video/mp4", "width": Int(abs(extent.width)), "height": Int(abs(extent.height)), "durationMs": Int(duration)]
   }
 }
