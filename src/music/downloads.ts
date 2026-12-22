@@ -161,7 +161,7 @@ async function waitForDownload(library: LibraryStore, id: string, signal?: Abort
       if (status.stage === 'ready') {
         const connection = await HelperSettings.read(); active(signal); if (!connection) throw new Error('DOWNLOAD_HELPER_MISSING');
         await NativeDownloads.receive(id, connection.url + '/jobs/' + id + '/audio', connection.token);
-      } else await NativeDownloads.updateExternal(id, status.stage, status.percent, status.errorCode);
+      } else await NativeDownloads.updateExternal(id, status.stage, status.percent, status.errorCode === undefined ? undefined : retainedFailureCode(new Error(status.errorCode)));
       // The native record can be removed while the helper is polled.
       job = (await NativeDownloads.getJobs()).find((item) => item.id === id);
       if (!job) throw new Error('DOWNLOAD_NOT_FOUND');
