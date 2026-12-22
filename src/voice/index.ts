@@ -11,11 +11,14 @@ const MODEL_URL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c
 let modelDownloadInProgress = false;
 // A stream that stops delivering bytes would otherwise keep setup busy forever.
 const MODEL_STALL_TIMEOUT_MS = 60_000;
-function readBeforeStall<T>(read: Promise<T>): Promise<T> {
-  let deadline: ReturnType<typeof setTimeout> | undefined;
+// Cancel must not wait for the stall deadline while a read is outstanding.
+function readBeforeStall<T>(read: Promise<T>, signal?: AbortSignal): Promise<T> {
+  let deadline: ReturnType<typeof setTimeout> | undefined; let abort: (() => void) | undefined;
   return Promise.race([read, new Promise<never>((_resolve, reject) => {
     deadline = setTimeout(() => reject(new Error('Offline speech model download failed')), MODEL_STALL_TIMEOUT_MS);
-  })]).finally(() => clearTimeout(deadline));
+    abort = () => reject(new Error('Speech model download cancelled'));
+    signal?.addEventListener('abort', abort); if (signal?.aborted) abort();
+  })]).finally(() => { clearTimeout(deadline); if (abort) signal?.removeEventListener('abort', abort); });
 }
 function modelFile(): File { return new File(Paths.document, 'speech-models', 'ggml-base.bin'); }
 function setupStatus(status: VoiceStatus): VoiceStatus {
@@ -54,7 +57,7 @@ export function resolveVoiceDirector() {
         reader = response.body.getReader(); let received = 0;
         while (true) {
           if (signal?.aborted || isCriticalSessionActive()) throw new Error('Speech model download cancelled');
-          const chunk = await readBeforeStall(reader.read()); if (chunk.done) break;
+          const chunk = await readBeforeStall(reader.read(), signal); if (chunk.done) break;
           received += chunk.value.length; if (received > MODEL_BYTES) throw new Error('Offline model size mismatch');
           handle.writeBytes(chunk.value);
           try { onProgress?.(Math.floor(received * 100 / MODEL_BYTES)); } catch { /* A display observer must not abort or delete the download. */ }
