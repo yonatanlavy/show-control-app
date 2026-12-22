@@ -2707,7 +2707,9 @@ public final class ShowAudioModule: Module {
     var frame: Int64 = 0
     while file.framePosition < file.length {
       try file.read(into: buffer, frameCount: 8192)
-      guard buffer.frameLength > 0, let channels = buffer.floatChannelData else { throw error(13, "PCM float decoding unavailable") }
+      guard let channels = buffer.floatChannelData else { throw error(13, "PCM float decoding unavailable") }
+      // Compressed files can report an estimated length; an empty read is the real end.
+      if buffer.frameLength == 0 { break }
       for index in 0..<Int(buffer.frameLength) {
         var peak = 0.0
         for channel in 0..<Int(buffer.format.channelCount) { peak = max(peak, abs(Double(channels[channel][index]))) }
@@ -2715,6 +2717,7 @@ public final class ShowAudioModule: Module {
         peaks[bucket] = max(peaks[bucket], min(1, peak)); frame += 1
       }
     }
+    guard frame > 0 else { throw error(13, "Cannot decode waveform") }
     return peaks
   }
 
