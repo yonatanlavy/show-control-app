@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render } from '@testing-library/react-native'
+import { act, cleanup, fireEvent, render } from '@testing-library/react-native'
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import { compileRunSnapshot, sampleControllerProfiles, sampleShow, type RunSnapshot } from '../../domain'
 import { I18nProvider, messages } from '../../i18n'
@@ -65,4 +65,19 @@ it('disarms voice without clearing the interruption notice Recovery is explainin
   const screen = render(view())
   fireEvent.press(screen.getByRole('button', { name: messages.en['voice.disarm'] }))
   expect(mockApp.runTask).toHaveBeenCalledWith(mockApp.disarmVoice, expect.anything(), true)
+})
+
+it('returns to the show by collapsing the stack, so a pushed Recovery never leaves a second Run underneath', () => {
+  const screen = render(view())
+  fireEvent.press(screen.getByRole('button', { name: messages.en['recovery.armed'] }))
+  expect(mockRouter.dismissAll).toHaveBeenCalledTimes(1)
+  expect(mockRouter.replace).toHaveBeenCalledWith('/run')
+  expect(mockRouter.dismissAll.mock.invocationCallOrder[0]).toBeLessThan(mockRouter.replace.mock.invocationCallOrder[0]!)
+})
+
+it('collapses the stack the same way after getting an interrupted run ready again', async () => {
+  mockApp.session = { ...mockApp.session, phase: 'interrupted' }; mockApp.recoverShow.mockResolvedValueOnce(true)
+  const screen = render(view())
+  await act(async () => { fireEvent.press(screen.getByRole('button', { name: messages.en['interrupt.getReady'] })) })
+  expect(mockRouter.dismissAll).toHaveBeenCalledTimes(1); expect(mockRouter.replace).toHaveBeenCalledWith('/run')
 })
