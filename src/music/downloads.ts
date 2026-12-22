@@ -161,7 +161,7 @@ async function waitForDownload(library: LibraryStore, id: string, signal?: Abort
       if (status.stage === 'ready') {
         const connection = await HelperSettings.read(); active(signal); if (!connection) throw new Error('DOWNLOAD_HELPER_MISSING');
         await NativeDownloads.receive(id, connection.url + '/jobs/' + id + '/audio', connection.token);
-      } else await NativeDownloads.updateExternal(id, status.stage, status.percent, status.errorCode);
+      } else await NativeDownloads.updateExternal(id, status.stage, status.percent, status.errorCode === undefined ? undefined : retainedFailureCode(new Error(status.errorCode)));
       // The native record can be removed while the helper is polled.
       job = (await NativeDownloads.getJobs()).find((item) => item.id === id);
       if (!job) throw new Error('DOWNLOAD_NOT_FOUND');
@@ -199,7 +199,10 @@ export const MusicDownloads = {
       active(signal);
       const sources = Platform.OS === 'android' ? await NativeDownloads.search(input, id) : sourceListSchema.parse(await helper('/search', { method: 'POST', data: { id, query: input }, ...(signal ? { signal } : {}) })).sources;
       active(signal);
-      return z.array(sourceSchema).max(5).parse(sources).map((item) => ({ ...item, url: checkedSourceUrl(item.url) }));
+      // Rows are keyed and downloaded by link; a repeated link is one source.
+      const seen = new Set<string>();
+      return z.array(sourceSchema).max(5).parse(sources).map((item) => ({ ...item, url: checkedSourceUrl(item.url) }))
+        .filter((item) => !seen.has(item.url) && !!seen.add(item.url));
     } catch (error) {
       // Native rejection can arrive after the operator's Cancel was accepted.
       active(signal); throw error;
@@ -226,6 +229,8 @@ export const MusicDownloads = {
   },
   async recover(library: LibraryStore): Promise<void> {
     if (isCriticalSessionActive()) return;
+    // One failed or cancelled job must not strand the other recovered downloads.
+    let failure: unknown; let failed = false;
     for (const job of await NativeDownloads.getJobs()) {
       if (job.stage === 'cancelled') {
         // Recovery may finish bookkeeping only when SQL already contains the
@@ -235,8 +240,13 @@ export const MusicDownloads = {
         }
         continue;
       }
-      if (activeStages.has(job.stage) || job.stage === 'ready' && hasDownloadTarget(library, job)) await follow(library, job.id);
+      if (activeStages.has(job.stage) || job.stage === 'ready' && hasDownloadTarget(library, job)) {
+        try { await follow(library, job.id); } catch (error) {
+          active(); if (!failed) { failed = true; failure = error; }
+        }
+      }
     }
+    if (failed) throw failure;
   },
   cancel: (job: DownloadJob) => { active(); pending.get(job.id)?.cancellation.abort(); NativeDownloads.cancel(job.id); if (Platform.OS === 'ios') void helper('/jobs/' + job.id + '/cancel', { method: 'DELETE' }).catch(() => undefined); },
   async remove(job: DownloadJob): Promise<void> { active(); await NativeDownloads.remove(job.id); if (Platform.OS === 'ios') void helper('/jobs/' + job.id, { method: 'DELETE' }).catch(() => undefined); },

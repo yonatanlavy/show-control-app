@@ -6,7 +6,7 @@ import { strFromU8, strToU8 } from 'fflate';
 import ShowAudio from '../../modules/show-audio';
 import ShowVisual from '../../modules/show-visual';
 import type { ControllerProfile, MediaAsset, Show, VisualAsset } from '../domain';
-import { duplicateShowDocument } from '../library/operations';
+import { reidentifiedShowDocument } from '../library/operations';
 import type { LibrarySnapshot } from '../library/types';
 import type { PickedMedia } from './contracts';
 import { libraryPayloadUris, makeLibraryManifest, materializeLibraryShow, unboundControllerProfiles, validateLibraryManifest } from './library-bundle';
@@ -99,7 +99,9 @@ export async function importLibraryBackup(db: SQLiteDatabase, picked?: PickedMed
     const manifestEntry = entries.find((entry) => entry.path === 'manifest.json')!;
     const chunks: Uint8Array[] = []; await extractStoredEntry(reader, manifestEntry, { write: async (bytes) => { chunks.push(bytes); } }, options.signal ? { signal: options.signal } : {});
     const manifestBytes = new Uint8Array(manifestEntry.bytes); let offset = 0; for (const chunk of chunks) { manifestBytes.set(chunk, offset); offset += chunk.length; }
-    const manifest = validateLibraryManifest(JSON.parse(strFromU8(manifestBytes)) as unknown, entries);
+    let raw: unknown;
+    try { raw = JSON.parse(strFromU8(manifestBytes)) as unknown; } catch { throw new Error('Backup manifest is invalid or from an unsupported schema.'); }
+    const manifest = validateLibraryManifest(raw, entries);
     const files = new ExpoMediaFiles(() => { checkBackupCancelled(options.signal); commitGuard?.(); }); const committed = new Map<string, string>();
     const measuredAudio = new Map<string, Partial<MediaAsset>>();
     const measuredVisual = new Map<string, Partial<VisualAsset>>();
@@ -113,7 +115,8 @@ export async function importLibraryBackup(db: SQLiteDatabase, picked?: PickedMed
       try { await extractStoredEntry(reader, entry, writer.sink, { ...(options.signal ? { signal: options.signal } : {}), onProgress: (bytes) => progress(options, 'validating', extractedBytes + bytes, totalBytes, extractedFiles, payloads.length) }); } finally { writer.close(); }
       checkBackupCancelled(options.signal);
       if (await ShowAudio.sha256File(staged.uri) !== declaration.sha256) throw new Error('Backup SHA-256 checksum mismatch.');
-      if (entry.path.startsWith('media/')) measuredAudio.set(entry.path, await ShowAudio.probeMedia(staged.uri));
+      // A decoder label with surrounding spaces is the same codec, as on import; untrimmed it fails the whole restore.
+      if (entry.path.startsWith('media/')) { const probe = await ShowAudio.probeMedia(staged.uri); measuredAudio.set(entry.path, typeof probe.codec === 'string' ? { ...probe, codec: probe.codec.trim() } : probe); }
       else measuredVisual.set(entry.path, await ShowVisual.probeVisual(staged.uri));
       checkBackupCancelled(options.signal); extractedBytes += entry.bytes; extractedFiles += 1; progress(options, 'validating', extractedBytes, totalBytes, extractedFiles, payloads.length);
     }
@@ -123,16 +126,26 @@ export async function importLibraryBackup(db: SQLiteDatabase, picked?: PickedMed
       const result = await files.commit(new File(staging, declaration.path).uri, declaration.path); committed.set(declaration.path, result.uri);
     }
     const ids = new Map(manifest.controllerProfiles.map((profile) => [profile.id, randomUUID()]));
-    const profiles: ControllerProfile[] = unboundControllerProfiles(manifest.controllerProfiles).map((profile) => ({ ...profile, id: ids.get(profile.id)! }));
     const shows: Show[] = manifest.shows.map((value) => {
       const restored = materializeLibraryShow(value, (path) => committed.get(path)!);
-      const inspected: Show = { ...restored,
-        media: Object.fromEntries(Object.entries(restored.media).map(([key, asset]) => [key, { ...asset, ...measuredAudio.get(value.media[key]!.bundlePath) }])),
+      const media: Record<string, MediaAsset> = Object.fromEntries(Object.entries(restored.media).map(([key, asset]) => [key, { ...asset, ...measuredAudio.get(value.media[key]!.bundlePath) }]));
+      // Decoders on another device can measure a few milliseconds less. An end trim saved
+      // at the old full length now ends at the measured end instead of failing the restore.
+      const cues = Object.fromEntries(Object.entries(restored.cues).map(([key, cue]) => {
+        const durationMs = cue.type === 'audio' && Object.prototype.hasOwnProperty.call(media, cue.mediaAssetId) ? media[cue.mediaAssetId]!.durationMs : undefined;
+        return [key, cue.type === 'audio' && durationMs !== undefined && cue.trimOutMs !== undefined && cue.trimOutMs > durationMs && cue.trimInMs < durationMs ? { ...cue, trimOutMs: durationMs } : cue];
+      }));
+      const inspected: Show = { ...restored, cues, media,
         visualAssets: Object.fromEntries(Object.entries(restored.visualAssets ?? {}).map(([key, asset]) => [key, { ...asset, ...measuredVisual.get(value.visualAssets[key]!.bundlePath) }])),
       };
-      const duplicate = duplicateShowDocument(inspected, inspected.name, randomUUID, () => new Date().toISOString());
+      // Restore keeps the saved name; the shorter bound applies only to names typed for new work.
+      const duplicate = reidentifiedShowDocument(inspected, randomUUID, () => new Date().toISOString());
+      // A show finds an unfinished, still unlinked mapping by its own identity; keep that link.
+      const draft = `profile-${value.id}`;
+      if (!restored.controllerProfileId && ids.has(draft) && !manifest.shows.some((other) => other.controllerProfileId === draft)) ids.set(draft, `profile-${duplicate.id}`);
       return { ...duplicate, ...(restored.controllerProfileId ? { controllerProfileId: ids.get(restored.controllerProfileId)! } : {}) };
     });
+    const profiles: ControllerProfile[] = unboundControllerProfiles(manifest.controllerProfiles).map((profile) => ({ ...profile, id: ids.get(profile.id)! }));
     const checked = makeLibraryManifest(shows, profiles, manifest.settings, null, null, randomUUID());
     validateLibraryManifest(checked, [{ path: 'manifest.json', bytes: 1, crc32: 0, dataOffset: 0 }, ...checked.files.map((file) => ({ path: file.path, bytes: file.bytes, crc32: 0, dataOffset: 0 }))]);
     const selectedIndex = Math.max(0, manifest.shows.findIndex((show) => show.id === manifest.selectedShowId));

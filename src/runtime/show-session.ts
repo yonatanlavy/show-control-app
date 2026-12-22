@@ -202,7 +202,8 @@ function validateRestoredState(value: PreparedNativeSession, snapshot: RunSnapsh
       !Number.isInteger(state.activeVoiceCount) || state.activeVoiceCount < 0 || state.activeVoiceCount > 8 ||
       state.hasPendingActions !== undefined && typeof state.hasPendingActions !== 'boolean' ||
       state.mainSequenceVoiceCount !== undefined && (!Number.isInteger(state.mainSequenceVoiceCount) || state.mainSequenceVoiceCount < 0 || state.mainSequenceVoiceCount > state.activeVoiceCount) ||
-      !Number.isFinite(state.countdownRemainingMs) || state.countdownRemainingMs < 0 || state.countdownRemainingMs > 86_400_000 ||
+      // Pre-waits and group offsets the compiler accepts can count down for longer than a day.
+      !Number.isFinite(state.countdownRemainingMs) || state.countdownRemainingMs < 0 || state.countdownRemainingMs > Number.MAX_SAFE_INTEGER ||
       !Number.isInteger(state.currentCueIndex) || state.currentCueIndex < -1 || state.currentCueIndex > snapshot.cueOrder.length ||
       !Number.isInteger(state.nextCueIndex) || state.nextCueIndex < 0 || state.nextCueIndex > snapshot.cueOrder.length + 1 ||
       state.playbackRate !== undefined && (!Number.isFinite(state.playbackRate) || state.playbackRate < 0.7 || state.playbackRate > 2) ||
@@ -220,6 +221,8 @@ function validateRestoredState(value: PreparedNativeSession, snapshot: RunSnapsh
 export class ShowSession {
   private readonly listeners = new Set<(state: ShowSessionState) => void>();
   private readonly activeVoices = new Set<string>();
+  /** Recently ended voices; their late progress must never describe the main cue again. */
+  private readonly endedVoices = new Set<string>();
   private progressVoiceId: string | null = null;
   private readonly pendingMainGo = new Map<number, number>();
   private readonly acknowledgements = new Map<number, Extract<EngineEvent, { type: 'ACK' }>>();
@@ -430,6 +433,9 @@ export class ShowSession {
         return { ok: false, detail: 'A newer preparation replaced this run.' };
       }
       if (this.failedPrepareGeneration === generation || this.state.phase === 'interrupted' || this.state.phase === 'fault') {
+        // A refusal seen during preparation leaves the phase untouched. Never
+        // leave the run stuck in 'preparing', where Panic and recovery are refused.
+        if (this.state.phase === 'preparing') this.patch({ ...this.blockPlaybackForRecovery(), phase: 'fault' });
         return { ok: false, detail: this.state.detail };
       }
       this.patch({ phase: 'ready', detail: 'The immutable run snapshot is prepared.', ...(place ? { selectedCueId: place.cueId } : {}) });
@@ -448,7 +454,8 @@ export class ShowSession {
         return { ok: false, detail: 'A newer preparation replaced this run.' };
       }
       const detail = preparationDetail(error);
-      this.patch({ phase: 'fault', detail });
+      // A refused preparation needs a deliberate retry; late native events must not make it look ready.
+      this.patch({ ...this.blockPlaybackForRecovery(), phase: 'fault', detail });
       return { ok: false, detail };
     }
   }
@@ -490,13 +497,21 @@ export class ShowSession {
   }
 
   panic(inputFingerprint?: string): number | null {
-    if (this.state.nativeSessionPending) { void this.exitRun(); return null; }
+    if (this.mustSilenceByExit()) { void this.exitRun(); return null; }
     return this.enqueue({ type: 'PANIC_FADE' }, inputFingerprint);
   }
 
   stopAll(inputFingerprint?: string): number | null {
-    if (this.state.nativeSessionPending) { void this.exitRun(); return null; }
+    if (this.mustSilenceByExit()) { void this.exitRun(); return null; }
     return this.enqueue({ type: 'STOP_ALL' }, inputFingerprint);
+  }
+
+  /**
+   * While an owner is inspected, prepared or replaced the router refuses
+   * commands, so Panic/Stop would do nothing. Silence by exiting instead.
+   */
+  private mustSilenceByExit(): boolean {
+    return this.state.nativeSessionPending === true || this.state.phase === 'preparing' && this.state.snapshot !== null && this.options.engine !== null;
   }
 
   pauseResume(inputFingerprint?: string): number | null {
@@ -548,8 +563,10 @@ export class ShowSession {
       case 'TRIGGER_HIT': return this.triggerHit(command.cueId, inputFingerprint);
       case 'SELECT': return this.select(command.cueId, inputFingerprint);
       case 'PLAY': return this.startCue(command.cueId, inputFingerprint);
-      case 'PAUSE': return this.enqueue({ type: 'PAUSE' }, inputFingerprint);
-      case 'RESUME': return this.enqueue({ type: 'RESUME' }, inputFingerprint);
+      // Native refuses a pause with nothing to pause, or a resume of an unpaused
+      // engine, as a fault. A stray media key must never lock the run.
+      case 'PAUSE': return canPauseResumeSession(this.state) && this.state.phase !== 'paused' ? this.enqueue({ type: 'PAUSE' }, inputFingerprint) : null;
+      case 'RESUME': return canPauseResumeSession(this.state) && this.state.phase === 'paused' ? this.enqueue({ type: 'RESUME' }, inputFingerprint) : null;
     }
   }
 
@@ -569,9 +586,11 @@ export class ShowSession {
     try { event = await this.options.engine.getState(); }
     catch (error) {
       if (generation !== this.prepareGeneration || snapshot !== this.state.snapshot) return;
+      // A pre-wait or scheduled start is about to become audible too; read it before the block clears it.
+      const mayBecomeAudible = this.state.activeVoiceCount > 0 || this.state.countdownRemainingMs > 0 || this.state.hasPendingActions === true;
       this.patch({ ...this.blockPlaybackForRecovery(), phase: 'fault', detail: `NATIVE_STATE_UNAVAILABLE: ${errorDetail(error)}` });
       // When playback is uncertain, use the same global priority stop path.
-      if (this.state.activeVoiceCount > 0) this.stopAll('reconcile:uncertain');
+      if (mayBecomeAudible) this.stopAll('reconcile:uncertain');
       throw error;
     }
     if (generation !== this.prepareGeneration || snapshot !== this.state.snapshot) return;
@@ -579,14 +598,14 @@ export class ShowSession {
       const detail = 'NATIVE_SESSION_LOST: The native run is no longer prepared for this revision. Exit and prepare it again.';
       this.activeVoices.clear();
       this.patch({ ...this.blockPlaybackForRecovery(), phase: 'fault', detail, activeVoiceCount: event.activeVoiceCount });
-      if (event.activeVoiceCount > 0) this.stopAll('reconcile:replaced');
+      if (event.activeVoiceCount > 0 || event.countdownRemainingMs > 0 || event.hasPendingActions === true) this.stopAll('reconcile:replaced');
       throw new Error(detail);
     }
     this.handleEngineEvent(event);
   }
 
   async shutdown(): Promise<void> {
-    this.prepareGeneration += 1;
+    const generation = ++this.prepareGeneration;
     this.acceptingPlaybackCommands = false;
     this.attaching = false; this.attachmentEvents = [];
     this.router?.invalidatePendingCommands();
@@ -603,6 +622,8 @@ export class ShowSession {
         // still required to fail silent when its owner is destroyed.
       }
     }
+    // A preparation started while the owner was shutting down now owns the view.
+    if (generation !== this.prepareGeneration) return;
     this.state = initialState(this.options.engine !== null, this.options.engine ? 'The native audio engine is shut down.' : this.state.detail);
     this.notify();
   }
@@ -629,7 +650,8 @@ export class ShowSession {
       return true;
     } catch (error) {
       if (generation !== this.prepareGeneration) return false;
-      this.patch({ phase: 'fault', detail: `The native engine could not confirm a silent exit: ${errorDetail(error)}` });
+      // Keep the uncertain exit visible: later native observations must not turn it back into a normal run.
+      this.patch({ ...this.blockPlaybackForRecovery(), phase: 'fault', detail: `The native engine could not confirm a silent exit: ${errorDetail(error)}` });
       return false;
     }
   }
@@ -647,8 +669,11 @@ export class ShowSession {
   private handleDispatchError(command: EngineCommand, error: unknown): void {
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'RECOVERABLE_REFUSAL') {
       if (this.playbackRecoveryRequired) return;
-      this.clearPendingMainGo();
-      this.patch({ detail: `TRANSITION_REFUSED: ${errorDetail(error)}`, pendingCommandIds: Object.freeze([]) });
+      // Only the refused command stops waiting. A refused Hit says nothing about
+      // a GO still pending, and forgetting that GO would let a second press
+      // trigger the same song again.
+      this.pendingMainGo.delete(command.id);
+      this.patch({ detail: `TRANSITION_REFUSED: ${errorDetail(error)}`, pendingCommandIds: Object.freeze([...this.pendingMainGo.keys()]) });
       return;
     }
     this.patch({
@@ -665,7 +690,8 @@ export class ShowSession {
   private observedPlace(): ResumePoint | null {
     const { snapshot, currentCueId, selectedCueId, nextCueId, progressCueId, progressPositionMs, progressDurationMs, resumePoint } = this.state;
     if (!snapshot) return null;
-    const running = currentCueId !== '' && (this.state.activeVoiceCount > 0 || snapshot.transportMode === 'oms');
+    // A legacy cue stays current after it ends; a Hit still sounding is not its place.
+    const running = currentCueId !== '' && (snapshot.transportMode === 'oms' || this.state.activeVoiceCount > 0 && this.state.mainSequenceVoiceCount !== 0);
     if (running) return validResumePoint({ cueId: currentCueId, ...(progressCueId === currentCueId ? { positionMs: progressPositionMs, durationMs: progressDurationMs } : {}) }, snapshot);
     return resumePoint ?? validResumePoint({ cueId: (snapshot.transportMode === 'oms' && selectedCueId) || nextCueId }, snapshot);
   }
@@ -735,7 +761,9 @@ export class ShowSession {
           ...(event.resumePoint || event.phase !== 'interrupted' ? { resumePoint: validResumePoint(event.resumePoint, snapshot) } : {}),
           nativeGeneration: event.generation,
           selectedCueId: event.selectedCueId,
-          phase: event.phase === 'playing' ? 'running' : event.phase,
+          // A later interrupted observation never downgrades a fault: a faulted
+          // owner cannot certify itself, so recovery must still replace it.
+          phase: event.phase === 'playing' ? 'running' : event.phase === 'interrupted' && this.state.phase === 'fault' ? 'fault' : event.phase,
           currentCueId: event.currentCueId,
           nextCueId: event.nextCueId,
           currentCueIndex: event.currentCueIndex,
@@ -771,42 +799,48 @@ export class ShowSession {
         break;
       case 'VOICE_START':
         this.activeVoices.add(event.voiceId);
+        this.endedVoices.delete(event.voiceId);
         // A voice can be a Hit or group child. It never proves that the ordered
         // native GO pointer advanced; ACK/REMOTE_COMMAND are authoritative.
         break;
       case 'VOICE_END':
         this.activeVoices.delete(event.voiceId);
+        this.endedVoices.add(event.voiceId);
+        if (this.endedVoices.size > 64) this.endedVoices.delete(this.endedVoices.values().next().value as string);
         break;
       case 'STATE':
         this.patch({ phase: event.state === 'playing' ? 'running' : event.state, lastEvent: event, ...(snapshot?.schemaVersion === 2 || this.adoptedNativeVoiceState ? {} : { activeVoiceCount: this.activeVoices.size }) });
         return;
       case 'INTERRUPTION':
+        // A call after a fault keeps the fault (and its detail): the faulted owner must still be replaced.
+        if (this.state.phase === 'fault') { this.patch({ ...this.blockPlaybackForRecovery(), nativeGeneration: eventGeneration, lastEvent: event }); return; }
         this.patch({ ...this.blockPlaybackForRecovery(), nativeGeneration: eventGeneration, phase: 'interrupted', detail: event.reason, lastEvent: event });
         return;
       case 'ROUTE_CHANGE':
         this.patch({
           ...this.blockPlaybackForRecovery(),
           nativeGeneration: eventGeneration,
-          phase: event.safeStopped ? 'interrupted' : 'fault',
+          phase: event.safeStopped && this.state.phase !== 'fault' ? 'interrupted' : 'fault',
           detail: `Audio route changed from ${event.previous} to ${event.current}. Explicit recovery is required.`,
           lastEvent: event,
         });
         return;
       case 'CAPACITY_REFUSAL':
         if (this.playbackRecoveryRequired) return;
-        this.clearPendingMainGo();
-        this.patch({ detail: `The eight-voice limit refused ${event.cueId}. Existing playback was not disturbed.`, lastEvent: event, pendingCommandIds: Object.freeze([]) });
+        this.clearPendingMainGo(event.cueId);
+        this.patch({ detail: `The eight-voice limit refused ${event.cueId}. Existing playback was not disturbed.`, lastEvent: event, pendingCommandIds: Object.freeze([...this.pendingMainGo.keys()]) });
         return;
       case 'TRANSITION_REFUSED':
         if (this.playbackRecoveryRequired) return;
-        this.clearPendingMainGo();
-        this.patch({ detail: `TRANSITION_REFUSED: ${event.code}: ${event.message}`, lastEvent: event, pendingCommandIds: Object.freeze([]) });
+        this.clearPendingMainGo(event.cueId);
+        this.patch({ detail: `TRANSITION_REFUSED: ${event.code}: ${event.message}`, lastEvent: event, pendingCommandIds: Object.freeze([...this.pendingMainGo.keys()]) });
         return;
       case 'FAULT':
         this.patch({ ...this.blockPlaybackForRecovery(), nativeGeneration: eventGeneration, phase: 'fault', detail: `${event.code}: ${event.message}`, lastEvent: event });
         return;
       case 'PROGRESS': {
-        if (event.mainTransport === false || this.state.mainSequenceVoiceCount === 0 || event.cueId !== this.state.currentCueId || !Number.isFinite(event.positionMs) || !Number.isFinite(event.durationMs) || event.positionMs < 0 || event.durationMs <= 0) break;
+        if (event.mainTransport === false || this.state.mainSequenceVoiceCount === 0 || event.cueId !== this.state.currentCueId ||
+            (event.voiceId !== undefined && this.endedVoices.has(event.voiceId)) || !Number.isFinite(event.positionMs) || !Number.isFinite(event.durationMs) || event.positionMs < 0 || event.durationMs <= 0) break;
         this.progressVoiceId = event.voiceId ?? null;
         this.patch({
           progressCueId: event.cueId,
@@ -862,6 +896,7 @@ export class ShowSession {
     this.pendingMainGo.clear();
     this.acknowledgements.clear();
     this.activeVoices.clear();
+    this.endedVoices.clear();
     this.patch({
       currentCueIndex: -1,
       nextCueIndex: 0,
@@ -889,11 +924,23 @@ export class ShowSession {
     this.notify();
   }
 
-  private clearPendingMainGo(): void {
-    this.pendingMainGo.clear();
+  /** Forget pending GOs the refusal names (the cue, or a child of its group); all of them when it names none. */
+  private clearPendingMainGo(refusedCueId?: Id): void {
+    const snapshot = this.state.snapshot;
+    if (!refusedCueId || !snapshot) { this.pendingMainGo.clear(); return; }
+    for (const [commandId, cueIndex] of this.pendingMainGo) {
+      const cueId = snapshot.cueOrder[cueIndex];
+      const cue = cueId === undefined ? undefined : snapshot.cues[cueId];
+      if (cueId === refusedCueId || cue?.type === 'group' && cue.children.some((child) => child.cueId === refusedCueId)) this.pendingMainGo.delete(commandId);
+    }
   }
 
   private notify(): void {
-    for (const listener of this.listeners) listener(this.state);
+    // One failing observer must not hide the state from the others (the
+    // critical-session gate, run checkpoint) or throw into a GO or panic press.
+    for (const listener of [...this.listeners]) {
+      if (!this.listeners.has(listener)) continue;
+      try { listener(this.state); } catch { /* Observation never owns playback. */ }
+    }
   }
 }

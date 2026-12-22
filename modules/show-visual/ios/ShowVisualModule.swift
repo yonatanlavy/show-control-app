@@ -9,6 +9,7 @@ public final class ShowVisualModule: Module {
   private var fallback: URL?
   private var snapshot: [String: Any] = [:]
   private var output: UIWindow?
+  private var outputScreen: UIScreen?
   private var canvas: AudienceCanvas?
   private var currentCue = ""
   private var latestRunState: [String: Any] = [:]
@@ -30,8 +31,12 @@ public final class ShowVisualModule: Module {
         guard let self, let event = note.userInfo?["event"] as? [String: Any] else { return }
         self.update(event)
       })
-      self.observations.append(center.addObserver(forName: UIScreen.didDisconnectNotification, object: nil, queue: .main) { [weak self] _ in
-        guard let self else { return }; self.resetVisualState(); self.closeOutput(); self.enabled = false; self.detail = "Display disconnected; confirm output before reconnecting"; self.emit()
+      self.observations.append(center.addObserver(forName: UIScreen.didDisconnectNotification, object: nil, queue: .main) { [weak self] note in
+        guard let self else { return }
+        // As on Android, only the audience screen's own loss disables output.
+        let screen = note.object as? UIScreen
+        guard self.output != nil, screen == nil || screen === self.outputScreen else { self.emit(); return }
+        self.resetVisualState(); self.closeOutput(); self.enabled = false; self.detail = "Display disconnected; confirm output before reconnecting"; self.emit()
       })
       self.observations.append(center.addObserver(forName: UIScreen.didConnectNotification, object: nil, queue: .main) { [weak self] _ in self?.connect(); self?.emit() })
       self.observations.append(center.addObserver(forName: NSNotification.Name("ShowControlExternalSceneConnected"), object: nil, queue: .main) { [weak self] _ in self?.connect(); self?.emit() })
@@ -85,13 +90,13 @@ public final class ShowVisualModule: Module {
       self?.resetVisualState(); self?.errorCode = "decoderFailed"; self?.detail = "Visual decoder failed; audio remains active"; self?.emit()
     }
     controller.view = audience; window.rootViewController = controller; window.isHidden = false
-    output = window; canvas = audience; audience.blackout(); currentCue = ""
+    output = window; outputScreen = scene.screen; canvas = audience; audience.blackout(); currentCue = ""
     detail = "Audience display connected; physical validation required"; emit()
     // Buffering and incoming countdowns do not constitute an actual start.
     // Reconnect only a latched main VOICE_START from this immutable snapshot.
     restoreActualVisual()
   }
-  private func closeOutput() { canvas?.blackout(); output?.isHidden = true; output = nil; canvas = nil }
+  private func closeOutput() { canvas?.blackout(); output?.isHidden = true; output = nil; outputScreen = nil; canvas = nil }
   private func resetVisualState(_ nowMs: Double = ProcessInfo.processInfo.systemUptime * 1_000) { barrier.blackout(nowMs); canvas?.blackout(); testing = false; currentCue = ""; actualStart = nil; actualSourceSeconds = nil; latestRunState = [:] }
   private func matchesSnapshot(_ event: [String: Any]) -> Bool {
     ["showId", "setId", "revisionId"].allSatisfy { key in
@@ -171,7 +176,9 @@ public final class ShowVisualModule: Module {
     guard let track = asset.tracks(withMediaType: .video).first else { throw VisualError.invalidMedia }
     let extent = track.naturalSize.applying(track.preferredTransform)
     let duration = CMTimeGetSeconds(asset.duration) * 1000
-    guard duration.isFinite, duration > 0, abs(extent.width) <= 4096, abs(extent.height) <= 4096 else { throw VisualError.invalidMedia }
+    // Same bounds as Android: the library requires positive integer width, height and duration.
+    guard duration.isFinite, duration >= 1, abs(extent.width) >= 1, abs(extent.height) >= 1,
+          abs(extent.width) <= 4096, abs(extent.height) <= 4096 else { throw VisualError.invalidMedia }
     return ["kind": "video", "mimeType": "video/mp4", "width": Int(abs(extent.width)), "height": Int(abs(extent.height)), "durationMs": Int(duration)]
   }
 }

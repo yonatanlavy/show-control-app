@@ -20,6 +20,8 @@ const EMPTY_CACHE: CachedPromotionEntitlement = Object.freeze({
 let snapshot = EMPTY_CACHE
 let hydratePromise: Promise<void> | null = null
 let revision = 0
+/** Known storefront results, so an older uncertain one never replaces a newer known one. */
+let knownResults = 0
 let writeTail: Promise<void> = Promise.resolve()
 const listeners = new Set<() => void>()
 
@@ -78,13 +80,15 @@ export type EntitlementSaveResult = 'saved' | 'not-saved' | 'preserved'
 export async function cachePromotionEntitlement(next: Omit<CachedPromotionEntitlement, 'hydrated' | 'updatedAtEpochMs'>): Promise<EntitlementSaveResult> {
   if (!['owned', 'not_owned', 'unknown', 'pending'].includes(next.status) || next.owned !== (next.status === 'owned')) throw new Error('Inconsistent store ownership result')
   if (next.status === 'unknown' || next.status === 'pending') {
+    const knownBefore = knownResults
     await hydratePromotionEntitlementCache()
-    if (!snapshot.owned) emit({ ...snapshot, status: next.status })
+    if (!snapshot.owned && knownResults === knownBefore) emit({ ...snapshot, status: next.status })
     // Uncertainty is not revocation. In particular, a failed local read must
     // not overwrite an earlier durable purchase which may still be recoverable.
     return 'preserved'
   }
   const value: CachedPromotionEntitlement = { ...next, hydrated: true, updatedAtEpochMs: Date.now() }
+  knownResults += 1
   emit(value)
   let result: EntitlementSaveResult = 'saved'
   // SQLite KV writes are individually atomic; serialize them so an older slow
@@ -113,6 +117,7 @@ export function resetPromotionEntitlementCacheForTests() {
   snapshot = EMPTY_CACHE
   hydratePromise = null
   revision = 0
+  knownResults = 0
   writeTail = Promise.resolve()
   listeners.clear()
 }

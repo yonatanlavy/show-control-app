@@ -1,5 +1,5 @@
 import { StyleSheet, View } from 'react-native'
-import { color, radius, size, space } from '../design'
+import { radius, size, space, useThemeColors } from '../design'
 import type { PromoSurface } from '../promotions/contracts'
 import { useI18n } from '../i18n'
 import { AppText, Badge, uiStyles } from './primitives'
@@ -11,15 +11,15 @@ export const PROMOTION_SLOT_HEIGHT = size.go + space.lg
  * content, or click target. Only non-live route modules may import it.
  */
 export function PromotionSlot({ surface }: { readonly surface: PromoSurface }) {
-  const { t } = useI18n()
+  const { t } = useI18n(); const colors = useThemeColors()
   const accessibilityLabel = [t('promo.label'), t('promo.title'), t('promo.body'), t('promo.liveRule')].join('. ')
 
-  return <View testID={`first-party-promotion:${surface}`} style={styles.frame}>
+  return <View testID={`first-party-promotion:${surface}`} style={[styles.frame, { backgroundColor: colors.canvas }]}>
     <View
       accessible
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="summary"
-      style={styles.slot}
+      style={[styles.slot, { backgroundColor: colors.surface }]}
     >
       <View style={uiStyles.row}>
         <Badge label={t('promo.label')} />
@@ -38,7 +38,6 @@ const styles = StyleSheet.create({
     height: PROMOTION_SLOT_HEIGHT,
     paddingHorizontal: space.md,
     paddingVertical: space.xs,
-    backgroundColor: color.canvas,
   },
   slot: {
     flex: 1,
@@ -47,6 +46,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.md,
     paddingVertical: space.sm,
     borderRadius: radius.md,
-    backgroundColor: color.surface,
   },
 })

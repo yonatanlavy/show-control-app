@@ -186,6 +186,10 @@ internal object VoiceRuntime {
     val old = model; model = 0; if (old != 0L) { WhisperNative.cancel(old); worker.execute { WhisperNative.destroy(old) } }
     main.post {service?.stopForeground(Service.STOP_FOREGROUND_REMOVE); service?.stopSelf(); service = null}; emit()
   }
+  /** A disarm already stopped capture and stopped this service: keep its reason visible. */
+  fun serviceDestroyed(owner: ShowVoiceService) {
+    if (armed.get()) stop("Microphone service stopped") else main.post { if (service === owner) service = null }
+  }
   private fun rms(samples: ShortArray, count: Int = samples.size): Double { var sum = 0.0; for (index in 0 until count) {val value = samples[index] / 32768.0; sum += value * value}; return sqrt(sum / count.coerceAtLeast(1)) }
 }
 
@@ -203,5 +207,5 @@ class ShowVoiceService : Service() {
   }
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int { VoiceRuntime.begin(this); return START_NOT_STICKY }
   override fun onBind(intent: Intent?): IBinder? = null
-  override fun onDestroy() { runCatching {unregisterReceiver(receiver)}; VoiceRuntime.stop("Microphone service stopped"); super.onDestroy() }
+  override fun onDestroy() { runCatching {unregisterReceiver(receiver)}; VoiceRuntime.serviceDestroyed(this); super.onDestroy() }
 }

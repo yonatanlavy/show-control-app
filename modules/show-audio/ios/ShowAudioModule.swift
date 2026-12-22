@@ -230,6 +230,8 @@ public final class ShowAudioModule: Module {
   private var preparingSnapshot = false
   private var semanticObserver: NSObjectProtocol?
   private var seenSemanticEvents = Set<String>()
+  // Insertion order, so overflow evicts only the oldest ID (as on Android).
+  private var seenSemanticOrder: [String] = []
 
   public func definition() -> ModuleDefinition {
     Name("ShowAudio")
@@ -494,6 +496,7 @@ public final class ShowAudioModule: Module {
     transitioning = false
     runGeneration += 1
     seenSemanticEvents.removeAll()
+    seenSemanticOrder.removeAll()
     nextCueIndex = selectedIndex
     panicFadeMs = requestedPanicFadeMs
     resetCommandAdmission()
@@ -658,7 +661,8 @@ public final class ShowAudioModule: Module {
     try validateSemanticContext(command)
     if let eventId = command["eventId"] as? String {
       guard seenSemanticEvents.insert(eventId).inserted else { return }
-      if seenSemanticEvents.count > 1024 { seenSemanticEvents = [eventId] }
+      seenSemanticOrder.append(eventId)
+      if seenSemanticOrder.count > 1024 { seenSemanticEvents.remove(seenSemanticOrder.removeFirst()) }
     }
     let delay = number(command, "delayMs").doubleValue
     guard delay.isFinite, delay >= 0, delay <= 86_400_000 else { throw error(23, "Invalid command delay") }
@@ -1901,10 +1905,8 @@ public final class ShowAudioModule: Module {
     }
     for voice in selected {
       let sampleRate = voice.file.processingFormat.sampleRate
-      let target = min(
-        voice.trimEndFrame - 1,
-        AVAudioFramePosition(requestedMs * sampleRate / 1_000)
-      )
+      // Clamp in floating point first: a huge position would trap converting to Int64.
+      let target = AVAudioFramePosition(min(requestedMs * sampleRate / 1_000, Double(voice.trimEndFrame - 1)))
       voice.playbackGeneration += 1
       voice.player.stop()
       cancelGainEnvelope(voice, settingGainTo: 1)
@@ -2705,7 +2707,9 @@ public final class ShowAudioModule: Module {
     var frame: Int64 = 0
     while file.framePosition < file.length {
       try file.read(into: buffer, frameCount: 8192)
-      guard buffer.frameLength > 0, let channels = buffer.floatChannelData else { throw error(13, "PCM float decoding unavailable") }
+      guard let channels = buffer.floatChannelData else { throw error(13, "PCM float decoding unavailable") }
+      // Compressed files can report an estimated length; an empty read is the real end.
+      if buffer.frameLength == 0 { break }
       for index in 0..<Int(buffer.frameLength) {
         var peak = 0.0
         for channel in 0..<Int(buffer.format.channelCount) { peak = max(peak, abs(Double(channels[channel][index]))) }
@@ -2713,6 +2717,7 @@ public final class ShowAudioModule: Module {
         peaks[bucket] = max(peaks[bucket], min(1, peak)); frame += 1
       }
     }
+    guard frame > 0 else { throw error(13, "Cannot decode waveform") }
     return peaks
   }
 

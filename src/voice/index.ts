@@ -11,11 +11,14 @@ const MODEL_URL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c
 let modelDownloadInProgress = false;
 // A stream that stops delivering bytes would otherwise keep setup busy forever.
 const MODEL_STALL_TIMEOUT_MS = 60_000;
-function readBeforeStall<T>(read: Promise<T>): Promise<T> {
-  let deadline: ReturnType<typeof setTimeout> | undefined;
+// Cancel must not wait for the stall deadline while a read is outstanding.
+function readBeforeStall<T>(read: Promise<T>, signal?: AbortSignal): Promise<T> {
+  let deadline: ReturnType<typeof setTimeout> | undefined; let abort: (() => void) | undefined;
   return Promise.race([read, new Promise<never>((_resolve, reject) => {
     deadline = setTimeout(() => reject(new Error('Offline speech model download failed')), MODEL_STALL_TIMEOUT_MS);
-  })]).finally(() => clearTimeout(deadline));
+    abort = () => reject(new Error('Speech model download cancelled'));
+    signal?.addEventListener('abort', abort); if (signal?.aborted) abort();
+  })]).finally(() => { clearTimeout(deadline); if (abort) signal?.removeEventListener('abort', abort); });
 }
 function modelFile(): File { return new File(Paths.document, 'speech-models', 'ggml-base.bin'); }
 function setupStatus(status: VoiceStatus): VoiceStatus {
@@ -48,13 +51,16 @@ export function resolveVoiceDirector() {
       const staged = new File(directory, 'base.download');
       if (staged.exists) staged.delete(); staged.create();
       const handle = staged.open(); let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+      // A server that accepts the connection but never answers is a stall too.
+      const transfer = new AbortController(); const forward = () => transfer.abort();
+      signal?.addEventListener('abort', forward); if (signal?.aborted) forward();
       try {
-        const response = await expoFetch(MODEL_URL, { ...(signal ? {signal} : {}) });
+        const response = await readBeforeStall(expoFetch(MODEL_URL, { signal: transfer.signal }), signal);
         if (!response.ok || !response.body) throw new Error('Offline speech model download failed');
         reader = response.body.getReader(); let received = 0;
         while (true) {
           if (signal?.aborted || isCriticalSessionActive()) throw new Error('Speech model download cancelled');
-          const chunk = await readBeforeStall(reader.read()); if (chunk.done) break;
+          const chunk = await readBeforeStall(reader.read(), signal); if (chunk.done) break;
           received += chunk.value.length; if (received > MODEL_BYTES) throw new Error('Offline model size mismatch');
           handle.writeBytes(chunk.value);
           try { onProgress?.(Math.floor(received * 100 / MODEL_BYTES)); } catch { /* A display observer must not abort or delete the download. */ }
@@ -63,8 +69,8 @@ export function resolveVoiceDirector() {
         if (received !== MODEL_BYTES || await ShowAudio.sha256File(staged.uri) !== MODEL_SHA) throw new Error('Offline model checksum mismatch');
         if (signal?.aborted || isCriticalSessionActive()) throw new Error('Speech model download cancelled');
         const destination = modelFile(); if (destination.exists) destination.delete(); await staged.move(destination);
-      } catch (error) { await reader?.cancel().catch(() => undefined); try {handle.close()} catch { /* Already closed. */ } if (staged.exists) staged.delete(); throw error; }
-      finally { try { reader?.releaseLock(); } catch { /* Keep the original download error. */ } }
+      } catch (error) { transfer.abort(); await reader?.cancel().catch(() => undefined); try {handle.close()} catch { /* Already closed. */ } if (staged.exists) staged.delete(); throw error; }
+      finally { signal?.removeEventListener('abort', forward); try { reader?.releaseLock(); } catch { /* Keep the original download error. */ } }
       } finally { modelDownloadInProgress = false; }
     },
     suggestVariants(phrase: string): readonly string[] {
@@ -76,7 +82,11 @@ export function resolveVoiceDirector() {
         ['מוזיקה', 'מוסיקה'], ['יאללה', 'יאלה'], ['בסדר', 'ב סדר'], ['اوكي', 'أوكي'],
         ['d accord', 'daccord'], ['va bene', 'vabene'], ['поехали', 'по ехали'], ['オーケー', 'ok'],
       ];
-      const variants = alternatives.flatMap(([left, right]) => canonical.includes(left) ? [canonical.replace(left, right)] : canonical.includes(right) ? [canonical.replace(right, left)] : []);
+      // Spaced scripts match whole words ("ok" is not inside "look"); CJK text has no spaces.
+      const padded = ` ${canonical} `; const cjk = (term: string) => /[\u3040-\u30ff\u3400-\u9fff]/.test(term);
+      const has = (term: string) => cjk(term) ? canonical.includes(term) : padded.includes(` ${term} `);
+      const swap = (from: string, to: string) => cjk(from) ? canonical.replace(from, to) : padded.replace(` ${from} `, ` ${to} `).trim();
+      const variants = alternatives.flatMap(([left, right]) => has(left) ? [swap(left, right)] : has(right) ? [swap(right, left)] : []);
       return [...new Set([canonical, folded, ...variants])].filter((text) => text && text !== phrase).slice(0, 8);
     },
   };

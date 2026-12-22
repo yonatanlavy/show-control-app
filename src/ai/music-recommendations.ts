@@ -17,13 +17,21 @@ export type MusicRecommendation = z.infer<typeof musicRecommendationSchema>;
 export function validateMusicRecommendations(raw: unknown, songs: readonly LibrarySong[]): MusicRecommendation {
   const result = musicRecommendationSchema.safeParse(raw); if (!result.success) throw new Error('MUSIC_AI_INVALID');
   const plan = result.data; const known = new Map(songs.map((song) => [song.id, song])); const seen = new Set<string>();
+  // Each choice is a button keyed by its text: blank or repeated choices are not separate answers.
+  plan.choices = [...new Set(plan.choices.map((choice) => choice.trim()).filter(Boolean))];
   if (plan.clarification && (!plan.choices.length || plan.suggestions.length) || !plan.clarification && plan.choices.length) throw new Error('MUSIC_AI_INVALID');
   for (const item of plan.suggestions) {
     if (item.source === 'library') {
       if (!item.libraryId || !known.has(item.libraryId) || item.searchQuery !== null || seen.has(item.libraryId)) throw new Error('MUSIC_AI_INVALID');
       // A provider cannot rename a real library song to disguise an unrelated recommendation.
       item.title = known.get(item.libraryId)!.name; seen.add(item.libraryId);
-    } else if (item.libraryId !== null || !item.searchQuery || /:\/\/|[\u0000-\u001f]/.test(item.searchQuery)) throw new Error('MUSIC_AI_INVALID');
+    } else {
+      // Offer only a query that Find source accepts as a search, never a link or option.
+      const query = item.searchQuery?.trim();
+      if (item.libraryId !== null || !query || query.length < 2 || query.startsWith('-') || /:\/\/|[\u0000-\u001f]/.test(query) ||
+          /^(?:https?|file|content|ftp|javascript|data|blob|ws|wss):/i.test(query)) throw new Error('MUSIC_AI_INVALID');
+      item.searchQuery = query;
+    }
   }
   return plan;
 }

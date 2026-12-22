@@ -9,7 +9,8 @@ const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const description = z.object({ version: z.string().min(1).max(100), songs: z.number().int().min(1).max(1000), playlists: z.number().int().min(1).max(1000), bytes: z.number().int().min(22).max(4_000_000_000), sha256: hash, hashes: z.array(hash).min(1).max(1000) }).strict().refine((value) => value.hashes.length === value.songs && new Set(value.hashes).size === value.songs);
 export type IncludedMusicInfo = z.infer<typeof description>;
 export function includedMusicInstalled(snapshot: Pick<LibrarySnapshot, 'shows'>, info: IncludedMusicInfo): boolean {
-  const hashes = new Set(snapshot.shows.flatMap((show) => Object.values(show.media).map((media) => media.checksumSha256)));
+  // Stored checksums may use either hex case (backups validate /i); the package lists lower case.
+  const hashes = new Set(snapshot.shows.flatMap((show) => Object.values(show.media).map((media) => media.checksumSha256.toLowerCase())));
   return info.hashes.every((value) => hashes.has(value));
 }
 export const IncludedLibrary = {

@@ -50,11 +50,16 @@ export function activePromotions(
   if (manifest.schemaVersion !== 1 || !Number.isSafeInteger(manifest.revision) || manifest.revision < 0 ||
       !Array.isArray(manifest.placements) || !validEpoch(nowEpochMs)) return [];
   const seen = new Set<string>();
+  // V1 shows at most one placement on each surface: the first active one in manifest order.
+  const filled = new Set<PromoSurface>();
   return manifest.placements.filter((item) => {
     if (!isValidPromotionPlacement(item, allowedHosts) || seen.has(item.id)) return false;
     seen.add(item.id);
-    return (item.startsAtEpochMs === undefined || item.startsAtEpochMs <= nowEpochMs) &&
+    const active = (item.startsAtEpochMs === undefined || item.startsAtEpochMs <= nowEpochMs) &&
       (item.endsAtEpochMs === undefined || item.endsAtEpochMs > nowEpochMs);
+    if (!active || filled.has(item.surface)) return false;
+    filled.add(item.surface);
+    return true;
   });
 }
 

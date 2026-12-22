@@ -26,7 +26,7 @@ library.emptyTitle|הבמה שלכם מתחילה כאן|Tu escenario empieza aq
 library.emptyBody|צרו מופע והוסיפו את המוזיקה שלכם. הכול נשאר במכשיר הזה.|Crea un espectáculo y añade tu música. Todo queda en este dispositivo.|Créez un spectacle, puis ajoutez votre musique. Tout reste sur cet appareil.|Erstelle eine Show und füge Musik hinzu. Alles bleibt auf diesem Gerät.|Crea uno spettacolo e aggiungi la tua musica. Tutto resta su questo dispositivo.|Crie um espetáculo e adicione sua música. Tudo fica neste dispositivo.|Создайте шоу и добавьте музыку. Всё останется на этом устройстве.|ショーを作成し、音楽を追加しましょう。すべてこの端末に保存されます。|أنشئ عرضًا ثم أضف موسيقاك. يبقى كل شيء على هذا الجهاز.
 common.close|סגירה|Cerrar|Fermer|Schließen|Chiudi|Fechar|Закрыть|閉じる|إغلاق
 common.dismiss|סגירת ההודעה|Descartar|Masquer|Ausblenden|Ignora|Dispensar|Скрыть|非表示|إخفاء
-common.range|טווח: {min}–{max}|Rango: {min}–{max}|Plage : {min}–{max}|Bereich: {min}–{max}|Intervallo: {min}–{max}|Faixa: {min}–{max}|Диапазон: {min}–{max}|範囲：{min}–{max}|النطاق: {min}–{max}
+common.range|טווח: ⁦{min}–{max}⁩|Rango: {min}–{max}|Plage : {min}–{max}|Bereich: {min}–{max}|Intervallo: {min}–{max}|Faixa: {min}–{max}|Диапазон: {min}–{max}|範囲：{min}–{max}|النطاق: ⁦{min}–{max}⁩
 common.invalidValue|הזינו ערך בטווח המותר.|Introduce un valor dentro del rango permitido.|Saisissez une valeur dans la plage autorisée.|Gib einen Wert im zulässigen Bereich ein.|Inserisci un valore nell'intervallo consentito.|Insira um valor dentro da faixa permitida.|Введите значение в допустимом диапазоне.|指定範囲内の値を入力してください。|أدخل قيمة ضمن النطاق المسموح.
 common.optional|רשות|Opcional|Facultatif|Optional|Facoltativo|Opcional|Необязательно|任意|اختياري
 editor.open|עריכת השיר|Editar canción|Modifier le morceau|Song bearbeiten|Modifica brano|Editar música|Редактировать трек|曲を編集|تعديل الأغنية
@@ -65,7 +65,7 @@ common.errorHelp|בדקו הגדרות ונסו שוב. פרטים באבחון.
 controllers.health|מצומדים: {paired}. מוכנים: {ready}. מתחברים: {connecting}.|Emparejados: {paired}. Listos: {ready}. Conectando: {connecting}.|Associés : {paired}. Prêts : {ready}. Connexion : {connecting}.|Gekoppelt: {paired}. Bereit: {ready}. Verbinden: {connecting}.|Associati: {paired}. Pronti: {ready}. In connessione: {connecting}.|Pareados: {paired}. Prontos: {ready}. Conectando: {connecting}.|Подключено: {paired}. Готово: {ready}. Соединение: {connecting}.|ペアリング：{paired}。準備完了：{ready}。接続中：{connecting}。|مقترنة: {paired}. جاهزة: {ready}. جارٍ الاتصال: {connecting}.
 run.pause|השהיה|Pausar|Pause|Pause|Pausa|Pausar|Пауза|一時停止|إيقاف مؤقت
 run.resume|המשך|Reanudar|Reprendre|Fortsetzen|Riprendi|Retomar|Продолжить|再開|استئناف
-run.countdown|מתחיל בעוד {seconds} שניות|Empieza en {seconds} segundos|Début dans {seconds} secondes|Start in {seconds} Sekunden|Inizio tra {seconds} secondi|Começa em {seconds} segundos|Начало через {seconds} секунд|{seconds}秒後に開始|يبدأ خلال {seconds} ثانية
+run.countdown|מתחיל בעוד {seconds} שנ׳|Empieza en {seconds} s|Début dans {seconds} s|Start in {seconds} s|Inizio tra {seconds} s|Começa em {seconds} s|Начало через {seconds} с|{seconds}秒後に開始|يبدأ خلال {seconds} ث
 state.idle|לא פעיל|Inactivo|Inactif|Inaktiv|Inattivo|Inativo|Неактивно|待機|خامل
 state.unavailable|לא זמין|No disponible|Indisponible|Nicht verfügbar|Non disponibile|Indisponível|Недоступно|利用不可|غير متاح
 state.preparing|בהכנה|Preparando|Préparation|Vorbereitung|Preparazione|Preparando|Подготовка|準備中|جارٍ التحضير

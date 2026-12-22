@@ -3,6 +3,7 @@ package app.showcontrol.controller
 import android.app.Activity
 import android.content.Context
 import android.hardware.input.InputManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.InputDevice
@@ -76,9 +77,9 @@ internal class HardwareKeyCapture {
             }
             return true
           }
-          if (!listening || device?.isExternal != true || isMediaKey(event.keyCode) || event.action !in setOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) return original.dispatchKeyEvent(event)
+          if (!listening || !isExternalDevice(device) || isMediaKey(event.keyCode) || event.action !in setOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) return original.dispatchKeyEvent(event)
           val key = KeyEvent.keyCodeToString(event.keyCode)
-          val deviceId = device.descriptor
+          val deviceId = device?.descriptor ?: return original.dispatchKeyEvent(event)
           textEditing = editorFocused(activity.currentFocus)
           val consumed = forwardGenericInput(deviceId, key, if (event.action == KeyEvent.ACTION_DOWN) "down" else "up", event.repeatCount > 0)
           return consumed || original.dispatchKeyEvent(event)
@@ -126,9 +127,14 @@ internal class HardwareKeyCapture {
 
   fun health(): Map<String, Any> = mapOf(
     "genericKeyboardListening" to (lifetime.isAttached() && window != null),
-    "genericKeyboardConnected" to InputDevice.getDeviceIds().any { id -> InputDevice.getDevice(id)?.let { it.isExternal && (it.supportsSource(InputDevice.SOURCE_KEYBOARD) || it.supportsSource(InputDevice.SOURCE_DPAD)) } == true },
+    "genericKeyboardConnected" to InputDevice.getDeviceIds().any { id -> InputDevice.getDevice(id)?.let { isExternalDevice(it) && (it.supportsSource(InputDevice.SOURCE_KEYBOARD) || it.supportsSource(InputDevice.SOURCE_DPAD)) } == true },
     "genericKeyboardForegroundOnly" to true,
   )
+
+  // InputDevice.isExternal is API 29+; minSdk is 24. Older releases cannot
+  // tell built-in keys from a paired HID device, so they stay with the OS.
+  private fun isExternalDevice(device: InputDevice?): Boolean =
+    device != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && device.isExternal
 
   private fun isMediaKey(key: Int): Boolean = key in setOf(
     KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE,

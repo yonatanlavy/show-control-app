@@ -37,13 +37,17 @@ function remapRule(rule: VoiceRule, ids: ReadonlyMap<string, string>, id: IdFact
   return { ...copyDocument(rule), id: id(), ...(rule.cueId ? { cueId: ids.get(rule.cueId) ?? rule.cueId } : {}),
     action: rule.action.type === 'PLAY' ? { ...rule.action, cueId: ids.get(rule.action.cueId) ?? rule.action.cueId } : rule.action };
 }
-export function duplicateShowDocument(show: Show, name: string, id: IdFactory, now: () => string): Show {
+/** The same show under new show, revision and playlist identities, keeping its saved names. */
+export function reidentifiedShowDocument(show: Show, id: IdFactory, now: () => string): Show {
   // Cue identities are scoped to a show. Retaining them preserves portable controller
   // targets; deep copies still give each show independent definitions and tuning.
-  return { ...revised(show, id, now), id: id(), name: checkedName(name),
+  return { ...revised(show, id, now), id: id(),
     cues: copyDocument(show.cues),
     sets: show.sets.map((set) => ({ ...copyDocument(set), id: id() })),
     voiceRules: copyDocument(show.voiceRules ?? []) };
+}
+export function duplicateShowDocument(show: Show, name: string, id: IdFactory, now: () => string): Show {
+  return { ...reidentifiedShowDocument(show, id, now), name: checkedName(name) };
 }
 export function duplicateSetDocument(show: Show, setId: string, name: string, id: IdFactory): Show {
   const set = show.sets.find((value) => value.id === setId);
@@ -63,6 +67,25 @@ export function duplicateSetDocument(show: Show, setId: string, name: string, id
     cueOrder: set.cueOrder.map((cueId) => ids.get(cueId)!), hitCueIds: set.hitCueIds.map((cueId) => ids.get(cueId)!) }],
     voiceRules: [...(show.voiceRules ?? []), ...(show.voiceRules ?? []).filter((rule) => rule.cueId && ids.has(rule.cueId)).map((rule) => remapRule(rule, ids, id))] };
 }
+/** Each set's cues as the compiler sees them: its GO stack, its Hits and their group children. */
+function reachableBySet(show: Show): ReadonlyMap<string, ReadonlySet<string>> {
+  const own = (id: string) => Object.prototype.hasOwnProperty.call(show.cues, id) ? show.cues[id] : undefined;
+  return new Map(show.sets.map((set) => {
+    const ids = new Set<string>();
+    for (const id of [...set.cueOrder, ...set.hitCueIds]) {
+      const cue = own(id); if (!cue) continue;
+      ids.add(id); if (cue.type === 'group') cue.children.forEach((child) => ids.add(child.cueId));
+    }
+    return [set.id, ids] as const;
+  }));
+}
+/** Whether a tag Fade or Stop finds a song in every set that can play it. */
+function tagsResolve(show: Show, reachable: ReadonlyMap<string, ReadonlySet<string>>, cue: Cue): boolean {
+  if ((cue.type !== 'fade' && cue.type !== 'stop') || cue.selector.kind !== 'tags') return true;
+  const tags = cue.selector.tags;
+  return [...reachable.values()].every((ids) => !ids.has(cue.id) ||
+    [...ids].some((id) => Object.prototype.hasOwnProperty.call(show.cues, id) && show.cues[id]!.tags.some((tag) => tags.includes(tag))));
+}
 /**
  * Remove a cue and any group, Fade or Stop that this removal leaves with nothing to act on, so
  * deleting the only song a Stop targets never leaves the show unsavable. Fades and Stops that
@@ -70,10 +93,29 @@ export function duplicateSetDocument(show: Show, setId: string, name: string, id
  */
 export function removeCueCascade(show: Show, cueId: string): Show {
   let changed = removeCueDocument(show, cueId);
+  const before = (cue: Cue) => Object.prototype.hasOwnProperty.call(show.cues, cue.id) ? show.cues[cue.id] : undefined;
   const targetless = (cue: Cue) => cue.type === 'group' ? cue.children.length === 0 :
     (cue.type === 'fade' || cue.type === 'stop') && cue.selector.kind === 'cueIds' && cue.selector.cueIds.length === 0;
-  const hadTargets = (cue: Cue) => { const before = Object.prototype.hasOwnProperty.call(show.cues, cue.id) ? show.cues[cue.id] : undefined; return before !== undefined && !targetless(before); };
-  for (;;) { const empty = Object.values(changed.cues).find((cue) => targetless(cue) && (cue.type === 'group' || hadTargets(cue))); if (!empty) return changed; changed = removeCueDocument(changed, empty.id); }
+  const hadTargets = (cue: Cue) => { const original = before(cue); return original !== undefined && !targetless(original); };
+  const reachableBefore = reachableBySet(show);
+  for (;;) {
+    const reachable = reachableBySet(changed);
+    // A tag selector has nothing to act on once no song in its set carries one of its tags.
+    const lostTags = (cue: Cue) => { const original = before(cue); return original !== undefined && tagsResolve(show, reachableBefore, original) && !tagsResolve(changed, reachable, cue); };
+    // A cue target that stays in the show but leaves every path of a set the Stop plays in, as a
+    // deleted group's child does, is dropped like a deleted target. Targets that were already
+    // unreachable stay for preflight to report.
+    const reaches = (map: ReadonlyMap<string, ReadonlySet<string>>, document: Show, holder: string, target: string) =>
+      Object.prototype.hasOwnProperty.call(document.cues, target) && [...map.values()].every((ids) => !ids.has(holder) || ids.has(target));
+    for (const cue of Object.values(changed.cues)) {
+      if ((cue.type !== 'fade' && cue.type !== 'stop') || cue.selector.kind !== 'cueIds') continue;
+      const kept = cue.selector.cueIds.filter((target) => reaches(reachable, changed, cue.id, target) || !reaches(reachableBefore, show, cue.id, target));
+      if (kept.length !== cue.selector.cueIds.length) changed = { ...changed, cues: { ...changed.cues, [cue.id]: { ...cue, selector: { kind: 'cueIds', cueIds: kept } } } };
+    }
+    const empty = Object.values(changed.cues).find((cue) => (targetless(cue) && (cue.type === 'group' || hadTargets(cue))) || lostTags(cue));
+    if (!empty) return changed;
+    changed = removeCueDocument(changed, empty.id);
+  }
 }
 
 /** The other cues that removing this cue would also delete, in show order, for the confirmation. */

@@ -1,6 +1,11 @@
 import type { AudioEngine, EngineCommand, EngineCommandWithoutId } from './contracts';
 
 const bounceWindowMs = 120;
+
+/** Duplicate suppression needs elapsed time, so prefer the monotonic clock over the wall clock. */
+function monotonicNow(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
+}
 const priority: Record<EngineCommand['type'], number> = {
   PANIC_FADE: 100,
   STOP_ALL: 100,
@@ -33,7 +38,7 @@ export class SerializedCommandRouter {
 
   constructor(
     private readonly engine: AudioEngine,
-    private readonly now = () => Date.now(),
+    private readonly now: () => number = monotonicNow,
     private readonly onDispatchError: (command: EngineCommand, error: unknown) => void = () => undefined,
     private readonly onCommandsCancelled: (commands: readonly EngineCommand[]) => void = () => undefined,
   ) {}
@@ -93,8 +98,9 @@ export class SerializedCommandRouter {
       }
       return full.id;
     }
+    // Ordinary work keeps the operator's press order. Only safety (handled above)
+    // may overtake it; a Pause must never run before the GO pressed ahead of it.
     this.queue.push(full);
-    this.queue.sort((a, b) => priority[b.type] - priority[a.type] || a.id - b.id);
     void this.drain();
     return full.id;
   }

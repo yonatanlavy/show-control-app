@@ -1,4 +1,5 @@
 import { compileRunSnapshot, PREPARATION_ONLY_ISSUES, type ControllerProfile, type Cue, type MediaAsset, type Show } from '../domain';
+import { validateControllerProfileDefinitions, validateShowDocument } from '../domain/validate-show';
 export const SHOW_BUNDLE_SCHEMA_VERSION = 1 as const;
 export interface ShowBundleFileV1 { readonly path: string; readonly sha256: string; readonly bytes: number; readonly mediaAssetId: string }
 export interface PortableMediaAssetV1 extends Omit<MediaAsset, 'localUri'> { readonly bundlePath: string }
@@ -58,22 +59,11 @@ function validCue(value: unknown, key: string): value is Cue {
       return false;
   }
 }
-function validControllerCommand(value: unknown): boolean {
-  if (!object(value) || !nonEmptyString(value.type)) return false;
-  return ['GO', 'PANIC_FADE', 'PAUSE_RESUME', 'REPLAY', 'PREVIOUS', 'SKIP', 'STOP_ALL'].includes(value.type) ||
-    (value.type === 'TRIGGER_HIT' && nonEmptyString(value.cueId));
-}
+/** The same profile contract the library saves: every command, strict bindings and no colliding inputs. */
 function parseControllerProfiles(value: unknown): ControllerProfile[] | null {
   if (!Array.isArray(value)) return null;
-  const profiles: ControllerProfile[] = [];
-  const ids = new Set<string>();
-  for (const candidate of value) {
-    if (!object(candidate) || !nonEmptyString(candidate.id) || ids.has(candidate.id) || !nonEmptyString(candidate.name) || !Array.isArray(candidate.bindings) ||
-        !candidate.bindings.every((binding) => object(binding) && nonEmptyString(binding.inputKey) && validControllerCommand(binding.command))) return null;
-    ids.add(candidate.id);
-    profiles.push(candidate as unknown as ControllerProfile);
-  }
-  return profiles;
+  try { validateControllerProfileDefinitions(value as ControllerProfile[]); } catch { return null; }
+  return value as ControllerProfile[];
 }
 function parsePortableShow(value: unknown): { portable: PortableShowV1; materialized: Show } | null {
   if (!object(value) || !nonEmptyString(value.id) || !nonEmptyString(value.revisionId) || !nonEmptyString(value.name) ||
@@ -113,6 +103,9 @@ export function validateShowBundle(raw: unknown, entries: readonly ArchiveEntry[
   if (parsedShow && profiles) {
     if (parsedShow.materialized.controllerProfileId && !profiles.some((profile) => profile.id === parsedShow.materialized.controllerProfileId))
       issues.push({ code: 'INVALID_SHOW', message: 'The referenced controller profile is not included.' });
+    // Import must accept only what the library can then save: every cue, played or not.
+    try { validateShowDocument(parsedShow.materialized); }
+    catch { issues.push({ code: 'INVALID_SHOW', message: 'Portable show is not a valid local show document.' }); }
     for (const set of parsedShow.materialized.sets) {
       const compiled = compileRunSnapshot(parsedShow.materialized, set.id, profiles);
       const blocking = compiled.ok ? [] : compiled.issues.filter((issue) => !PREPARATION_ONLY_ISSUES.has(issue.code));
@@ -156,10 +149,12 @@ export function validateShowBundle(raw: unknown, entries: readonly ArchiveEntry[
     if (entry.bytes > limits.maxFileBytes || ratio > limits.maxCompressionRatio) issues.push({ code: 'ARCHIVE_BOMB', path: entry.path, message: 'Archive entry exceeds safety limits.' });
   }
   if (entries.length > limits.maxFiles || total > limits.maxTotalBytes) issues.push({ code: 'ARCHIVE_BOMB', message: 'Archive exceeds aggregate safety limits.' });
-  if (!archive.has('manifest.json')) issues.push({ code: 'MISSING_FILE', path: 'manifest.json', message: 'Archive manifest is absent.' });
+  if (archive.get('manifest.json')?.path !== 'manifest.json') issues.push({ code: 'MISSING_FILE', path: 'manifest.json', message: 'Archive manifest is absent.' });
   for (const [key, file] of listed) {
     const entry = archive.get(key);
-    if (!entry) { issues.push({ code: 'MISSING_FILE', path: file.path, message: 'Manifest file is absent.' }); continue; }
+    // Lookups ignore case only to catch collisions; a payload stored under another case
+    // would be extracted to a name the manifest never refers to on a case-sensitive volume.
+    if (!entry || entry.path !== file.path) { issues.push({ code: 'MISSING_FILE', path: file.path, message: 'Manifest file is absent.' }); continue; }
     if (entry.bytes !== file.bytes) issues.push({ code: 'SIZE_MISMATCH', path: file.path, message: 'File size does not match manifest.' });
     if (entry.sha256.toLowerCase() !== file.sha256.toLowerCase() || !/^[a-f0-9]{64}$/i.test(file.sha256)) issues.push({ code: 'CHECKSUM_MISMATCH', path: file.path, message: 'Checksum does not match manifest.' });
   }

@@ -70,6 +70,7 @@ static NSString *const SCFlicErrorDomain = @"app.showcontrol.controller.flic2";
 - (NSDictionary<NSString *, id> *)health {
   NSInteger paired = 0;
   NSInteger ready = 0;
+  NSInteger connecting = 0;
   NSString *bluetooth = self.sdkAvailable ? @"unknown" : @"sdk_unavailable";
 #if SC_HAS_FLIC2
   FLICManager *manager = [FLICManager sharedManager];
@@ -84,7 +85,12 @@ static NSString *const SCFlicErrorDomain = @"app.showcontrol.controller.flic2";
     }
     if (self.restored) {
       paired = manager.buttons.count;
-      for (FLICButton *button in manager.buttons) if (button.isReady) ready += 1;
+      // As on Android: only buttons in a connection attempt are "connecting";
+      // a powered-off or out-of-range button is merely paired.
+      for (FLICButton *button in manager.buttons) {
+        if (button.isReady) ready += 1;
+        else if (button.state == FLICButtonStateConnecting || button.state == FLICButtonStateConnected) connecting += 1;
+      }
     }
   }
 #endif
@@ -99,7 +105,7 @@ static NSString *const SCFlicErrorDomain = @"app.showcontrol.controller.flic2";
     @"bluetoothState": bluetooth,
     @"pairedCount": @(paired),
     @"readyCount": @(ready),
-    @"connectingCount": @(MAX(0, paired - ready)),
+    @"connectingCount": @(connecting),
     @"staleEventsSuppressed": @(self.staleEventsSuppressed),
     @"backgroundRequested": @(self.backgroundRequested),
     @"initialPairingMayRequireInternet": @YES,

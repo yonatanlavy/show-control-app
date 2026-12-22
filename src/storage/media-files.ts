@@ -68,7 +68,9 @@ export async function pickMedia(type: string | string[]): Promise<PickedMedia | 
   if (result.canceled) return null;
   const asset = result.assets[0];
   if (!asset) throw new Error('The picker did not return a file.');
-  return { sourceUri: asset.uri, displayName: asset.name, ...(asset.size === undefined ? {} : { declaredBytes: asset.size }), ...(asset.mimeType === undefined ? {} : { mimeType: asset.mimeType }) };
+  // Providers report an unknown size as null or 0. That declares nothing; the staged copy is still measured.
+  const size: unknown = asset.size; const mimeType: unknown = asset.mimeType;
+  return { sourceUri: asset.uri, displayName: asset.name, ...(typeof size === 'number' && Number.isSafeInteger(size) && size > 0 ? { declaredBytes: size } : {}), ...(typeof mimeType === 'string' && mimeType ? { mimeType } : {}) };
 }
 export class ExpoMediaFiles implements MediaImportPort {
   constructor(private readonly commitGuard?: () => void) {}

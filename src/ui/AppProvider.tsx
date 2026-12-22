@@ -27,7 +27,8 @@ interface AppValue {
   controllerInputs: readonly NativeControllerInput[]; controllerScan: ControllerScanEvent | null
   voiceStatus: VoiceStatus | null; disarmVoice: () => Promise<void>
   setTouchGuard: (value: boolean) => void; setBlackout: (value: boolean) => void; toggleCheck: (key: string) => void
-  runTask: (work: () => Promise<unknown>, feedback?: FeedbackOptions) => Promise<boolean>; clearError: () => void; retryLastTask: () => Promise<boolean>
+  /** keepCurrentNotice leaves an existing warning (for example a route change) in place instead of clearing it. */
+  runTask: (work: () => Promise<unknown>, feedback?: FeedbackOptions, keepCurrentNotice?: boolean) => Promise<boolean>; clearError: () => void; retryLastTask: () => Promise<boolean>
   /** A place is passed only when the performer chose to arm a killed show where it stopped. */
   armShow: (place?: ResumePoint) => Promise<boolean>; beginRehearsal: () => Promise<boolean>; go: () => number | null; panic: () => number | null; stopAll: () => number | null
   /** Makes the interrupted run ready at its place again. Silent; GO is still a separate press. */
@@ -228,8 +229,10 @@ export function AppProvider({ children }: PropsWithChildren) {
     if (isCriticalSessionActive()) throw new Error('REMOTE_SETUP_ARMED')
     await previewController.stop(); await refreshControllers()
     if (isCriticalSessionActive()) throw new Error('REMOTE_SETUP_ARMED')
+    // Clear before switching: a press can arrive while native confirms the mode, and it belongs to this session.
+    setLastInput(null); setControllerInputs([])
     const health = await ShowController.setDiagnosticMode(mode)
-    if (mountedRef.current) { setControllerHealth(health); setLastInput(null); setControllerInputs([]) }
+    if (mountedRef.current) setControllerHealth(health)
     else await ShowController.setDiagnosticMode('off')
     return health
   }, [previewController, refreshControllers])
@@ -341,7 +344,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       // Acknowledge its previous durable error before the deliberate retry.
       library.clearError()
       return runTask(retry)
-    }, clearError: () => { setError(null); library.clearError() }, setTouchGuard,
+    }, clearError: () => { failedTaskRef.current = null; setError(null); library.clearError() }, setTouchGuard,
     setBlackout: (next) => { setBlackoutState(next); if (next) setTouchGuard(true) },
     toggleCheck: (key) => {
       const previous = checkStateRef.current

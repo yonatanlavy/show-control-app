@@ -30,11 +30,12 @@ jobs:
 
       - name: Enable locked package manager
         run: |
+          npm install --global corepack@latest
           corepack enable
           corepack prepare pnpm@11.16.0 --activate
 
       - name: Install locked dependencies
-        run: pnpm install --frozen-lockfile --ignore-workspace
+        run: pnpm install --frozen-lockfile
 
       - name: Verify JavaScript and contracts
         run: pnpm run verify

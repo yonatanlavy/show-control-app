@@ -244,4 +244,65 @@ describe('complete backup workflow and conservative cleanup', () => {
     const base = fileURLToPath(libraryDirectory().uri); const directory = join(base, 'staging', randomUUID()); mkdirSync(directory); writeFileSync(join(directory, 'archive.zip'), 'new'); const old = new Date(Date.now() - 2 * 86400000); utimesSync(directory, old, old);
     expect(cleanupAbandonedStaging()).toBe(0); utimesSync(join(directory, 'archive.zip'), old, old); writeFileSync(join(directory, 'unknown'), 'keep'); utimesSync(join(directory, 'unknown'), old, old); utimesSync(directory, old, old); expect(cleanupAbandonedStaging()).toBe(0); expect(existsSync(directory)).toBe(true);
   });
+  it('restores a song whose end trim is past the duration this device measures', async () => {
+    const fixture = database(); const show = snapshot.shows[0]!; const cueId = show.sets[0]!.cueOrder[0]!;
+    snapshot = { ...snapshot, shows: [{ ...show, cues: { [cueId]: { ...show.cues[cueId]!, trimInMs: 1000, trimOutMs: 30000 } as typeof show.cues[string] } }] };
+    jest.spyOn(ShowAudio, 'probeMedia').mockResolvedValueOnce({ durationMs: 29_987, codec: 'pcm', channels: 1, sampleRate: 44100 });
+    try {
+      await migrateLibrary(fixture.db, async () => undefined);
+      const uri = await exportLibraryBackup(snapshot, { share: false });
+      await expect(importLibraryBackup(fixture.db, { sourceUri: uri, displayName: 'measured.zip' })).resolves.toBe(1);
+      const restored = (await new SqliteShowRepository(fixture.db).all())[0]!;
+      expect(Object.values(restored.media)[0]!.durationMs).toBe(29_987);
+      expect(Object.values(restored.cues)[0]).toMatchObject({ trimInMs: 1000, trimOutMs: 29_987 });
+    } finally { fixture.close(); }
+  });
+  it.each([['damaged JSON', Buffer.from('{"format":')], ['invalid UTF-8', Buffer.from([0x7b, 0xff, 0xfe, 0x7d])]])('reports a manifest with %s as an invalid backup', async (_kind, text) => {
+    const fixture = database(); const chunks: Uint8Array[] = [];
+    try {
+      await migrateLibrary(fixture.db, async () => undefined);
+      await writeStoredZip([{ path: 'manifest.json', bytes: text.length, read: async (offset, length) => text.subarray(offset, offset + length) }], { write: async (bytes) => { chunks.push(bytes); } });
+      const destination = join(root, 'damaged-manifest.zip'); writeFileSync(destination, Buffer.concat(chunks));
+      await expect(importLibraryBackup(fixture.db, { sourceUri: pathToFileURL(destination).href, displayName: 'damaged.zip' })).rejects.toThrow('Backup manifest is invalid or from an unsupported schema.');
+    } finally { fixture.close(); }
+  });
+  it('restores a show and playlist whose saved names are longer than new names may be', async () => {
+    const fixture = database(); const show = snapshot.shows[0]!; const name = 'Long saved name '.repeat(15).trim();
+    expect(name.length).toBeGreaterThan(200);
+    snapshot = { ...snapshot, shows: [{ ...show, name, sets: [{ ...show.sets[0]!, name }] }] };
+    try {
+      await migrateLibrary(fixture.db, async () => undefined);
+      const uri = await exportLibraryBackup(snapshot, { share: false });
+      await expect(importLibraryBackup(fixture.db, { sourceUri: uri, displayName: 'long.zip' })).resolves.toBe(1);
+      const restored = (await new SqliteShowRepository(fixture.db).all())[0]!;
+      expect(restored.name).toBe(name); expect(restored.sets[0]!.name).toBe(name); expect(restored.id).not.toBe(show.id);
+    } finally { fixture.close(); }
+  });
+  it('restores a song whose decoder on this device labels the codec with surrounding spaces', async () => {
+    const fixture = database();
+    jest.spyOn(ShowAudio, 'probeMedia').mockResolvedValueOnce({ durationMs: 30000, codec: ' pcm\n', channels: 1, sampleRate: 44100 });
+    try {
+      await migrateLibrary(fixture.db, async () => undefined);
+      const uri = await exportLibraryBackup(snapshot, { share: false });
+      await expect(importLibraryBackup(fixture.db, { sourceUri: uri, displayName: 'codec.zip' })).resolves.toBe(1);
+      const restored = (await new SqliteShowRepository(fixture.db).all())[0]!;
+      expect(Object.values(restored.media)[0]!.codec).toBe('pcm');
+      expect(compileRunSnapshot(restored, restored.sets[0]!.id).ok).toBe(true);
+    } finally { fixture.close(); }
+  });
+  it('keeps an unfinished controller mapping with its restored show', async () => {
+    const fixture = database(); const show = snapshot.shows[0]!;
+    // Not linked yet: the show finds its unfinished mapping by its own identity.
+    const draft: ControllerProfile = { id: `profile-${show.id}`, name: 'Learning buttons', bindings: [{ inputKey: 'KEYCODE_ENTER', command: { type: 'GO' } }] };
+    snapshot = { ...snapshot, controllerProfiles: [draft] };
+    try {
+      await migrateLibrary(fixture.db, async () => undefined);
+      const uri = await exportLibraryBackup(snapshot, { share: false });
+      await expect(importLibraryBackup(fixture.db, { sourceUri: uri, displayName: 'draft.zip' })).resolves.toBe(1);
+      const restored = (await new SqliteShowRepository(fixture.db).all())[0]!; const profiles = await listProfiles(fixture.db);
+      expect(restored.controllerProfileId).toBeUndefined();
+      expect(profiles.map((profile) => profile.id)).toEqual([`profile-${restored.id}`]);
+      expect(profiles[0]!.bindings.map((binding) => binding.command)).toEqual([{ type: 'GO' }]);
+    } finally { fixture.close(); }
+  });
 });

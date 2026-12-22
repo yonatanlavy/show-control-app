@@ -96,7 +96,9 @@ type RawModule = {
   ): NativeSubscription;
 };
 
-const raw = requireOptionalNativeModule<RawModule>('ShowController');
+let raw: RawModule | null = null;
+try { raw = requireOptionalNativeModule<RawModule>('ShowController'); }
+catch { /* Optional controller loading cannot prevent local shows from opening. */ }
 
 export interface ControllerAvailability {
   readonly nativeModuleAvailable: boolean;
@@ -142,8 +144,11 @@ export default {
       };
     }
   },
-  configure: (options: { staleQueueMaxAgeMs?: number; background?: boolean } = {}) =>
-    required().configure(options.staleQueueMaxAgeMs ?? 15_000, options.background ?? true),
+  configure: (options: { staleQueueMaxAgeMs?: number; background?: boolean } = {}) => {
+    // iOS converts this with Int(), which traps on NaN or Infinity.
+    const stale = options.staleQueueMaxAgeMs
+    return required().configure(stale !== undefined && Number.isFinite(stale) ? stale : 15_000, options.background ?? true)
+  },
   configureProfile: (profile: ControllerProfile) => required().configureProfile(JSON.stringify(profile)),
   start: () => required().start(),
   stop: () => required().stop(),

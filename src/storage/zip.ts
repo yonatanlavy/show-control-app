@@ -98,7 +98,7 @@ export async function inspectStoredZip(source: ZipReader, signal?: AbortSignal):
     if (previousEnd > centralOffset) throw new Error('Archive payload overlaps its directory.');
     entries.push({ path, bytes, crc32: u32(entry, 16), dataOffset }); names.add(path.toLowerCase()); cursor += 46 + nameLength;
   }
-  if (cursor !== centralOffset + centralBytes || previousEnd !== centralOffset || !names.has('manifest.json')) throw new Error('Archive has missing or undeclared data.');
+  if (cursor !== centralOffset + centralBytes || previousEnd !== centralOffset || !entries.some((entry) => entry.path === 'manifest.json')) throw new Error('Archive has missing or undeclared data.');
   return entries;
 }
 export async function extractStoredEntry(source: ZipReader, entry: StoredZipEntry, sink: ZipWriter, options: ZipOperationOptions = {}): Promise<void> {

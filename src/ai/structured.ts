@@ -28,16 +28,19 @@ export async function structuredRecommendation(input: { provider: 'openai' | 'an
   }); } catch (error) { requirePreparation(input.signal); void error; throw new Error('MUSIC_AI_OFFLINE'); }
   requirePreparation(input.signal);
   if (!response.ok) throw new Error(response.status === 401 || response.status === 403 ? 'MUSIC_AI_KEY' : response.status === 429 ? 'MUSIC_AI_QUOTA' : 'MUSIC_AI_FAILED');
-  const raw = await response.text(); requirePreparation(input.signal);
+  // A connection lost while the reply streams is offline, not a raw transport error.
+  let raw: string;
+  try { raw = await response.text(); } catch { requirePreparation(input.signal); throw new Error('MUSIC_AI_OFFLINE'); }
+  requirePreparation(input.signal);
   if (raw.length > 128_000) throw new Error('MUSIC_AI_INVALID');
-  let payload: { output?: { type: string; name: string; arguments: string }[]; content?: { type: string; name: string; input: unknown }[] };
+  let payload: { output?: ({ type?: unknown; name?: unknown; arguments?: unknown } | null)[]; content?: ({ type?: unknown; name?: unknown; input?: unknown } | null)[] };
   try { payload = JSON.parse(raw) as typeof payload; } catch { throw new Error('MUSIC_AI_INVALID'); }
   if (!payload || typeof payload !== 'object' || !Array.isArray(input.provider === 'openai' ? payload.output : payload.content)) throw new Error('MUSIC_AI_INVALID');
   if (input.provider === 'openai') {
-    const calls = payload.output?.filter((item) => item.type === 'function_call' && item.name === name) ?? [];
+    const calls = payload.output?.filter((item) => item?.type === 'function_call' && item.name === name) ?? [];
     if (calls.length !== 1 || typeof calls[0]?.arguments !== 'string') throw new Error('MUSIC_AI_INVALID');
     try { return JSON.parse(calls[0].arguments) as unknown; } catch { throw new Error('MUSIC_AI_INVALID'); }
   }
-  const calls = payload.content?.filter((item) => item.type === 'tool_use' && item.name === name) ?? [];
+  const calls = payload.content?.filter((item) => item?.type === 'tool_use' && item.name === name) ?? [];
   if (calls.length !== 1) throw new Error('MUSIC_AI_INVALID'); return calls[0]?.input;
 }

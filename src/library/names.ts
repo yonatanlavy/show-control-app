@@ -33,7 +33,8 @@ export function copiedLibraryName(name: string, suffix = ' copy', maxLength = LI
  * The bound never splits a character in two.
  */
 export function importedSongName(displayName: string, fallback = 'Audio'): string {
-  const base = displayName.replace(/\.[^.]+$/, '').trim().normalize('NFC');
+  // Only a real extension goes: "Mr. Blue Sky" or "Version 2.0" from a provider without one keeps its name.
+  const base = displayName.replace(/\.(?=[a-z0-9]*[a-z])[a-z0-9]{1,8}$/i, '').trim().normalize('NFC');
   let name = '';
   for (const character of base) {
     if (name.length + character.length > LIBRARY_NAME_MAX_LENGTH) break;

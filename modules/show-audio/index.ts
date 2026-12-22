@@ -98,7 +98,12 @@ export default {
   hashFile: (uri: string) => required().sha256File(uri),
   waveform: (uri: string, bucketCount = 1024) => required().waveform(uri, bucketCount),
   previewCue: (cue: ResolvedCue, positionMs = cue.type === 'audio' ? cue.trimInMs : 0, initialPaused = false) => required().previewCue(JSON.stringify(cue), positionMs, initialPaused),
-  seekPreview: (positionMs: number) => required().seekPreview(positionMs),
+  // Android's Double.toLong() turns NaN into 0 and jumps the audition to its
+  // start; iOS refuses it. Refuse a non-finite position on both platforms.
+  seekPreview: (positionMs: number) => {
+    const native = required();
+    return Number.isFinite(positionMs) ? native.seekPreview(positionMs) : Promise.reject(new Error('Cannot seek preview to a non-finite position.'));
+  },
   pausePreview: () => required().pausePreview(),
   resumePreview: () => required().resumePreview(),
   stopPreview: () => required().stopPreview(),
