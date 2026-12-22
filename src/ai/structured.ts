@@ -28,7 +28,10 @@ export async function structuredRecommendation(input: { provider: 'openai' | 'an
   }); } catch (error) { requirePreparation(input.signal); void error; throw new Error('MUSIC_AI_OFFLINE'); }
   requirePreparation(input.signal);
   if (!response.ok) throw new Error(response.status === 401 || response.status === 403 ? 'MUSIC_AI_KEY' : response.status === 429 ? 'MUSIC_AI_QUOTA' : 'MUSIC_AI_FAILED');
-  const raw = await response.text(); requirePreparation(input.signal);
+  // A connection lost while the reply streams is offline, not a raw transport error.
+  let raw: string;
+  try { raw = await response.text(); } catch { requirePreparation(input.signal); throw new Error('MUSIC_AI_OFFLINE'); }
+  requirePreparation(input.signal);
   if (raw.length > 128_000) throw new Error('MUSIC_AI_INVALID');
   let payload: { output?: ({ type?: unknown; name?: unknown; arguments?: unknown } | null)[]; content?: ({ type?: unknown; name?: unknown; input?: unknown } | null)[] };
   try { payload = JSON.parse(raw) as typeof payload; } catch { throw new Error('MUSIC_AI_INVALID'); }

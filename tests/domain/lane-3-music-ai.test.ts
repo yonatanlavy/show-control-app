@@ -22,3 +22,15 @@ describe('lane 3: recommendation reply edge cases', () => {
     await expect(recommendMusic({ ...request, provider })).rejects.toThrow('MUSIC_AI_INVALID');
   });
 });
+
+describe('lane 3: recommendation body read failures', () => {
+  it('reports a connection lost while reading the reply as offline', async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, text: () => Promise.reject(new TypeError('Network request failed: private detail')) } as ResponseType);
+    await expect(recommendMusic(request)).rejects.toThrow('MUSIC_AI_OFFLINE');
+  });
+  it('keeps a Cancel during the body read as a cancellation', async () => {
+    const cancellation = new AbortController();
+    fetchMock.mockResolvedValue({ ok: true, status: 200, text: () => { cancellation.abort(); return Promise.reject(new DOMException('Aborted', 'AbortError')); } } as ResponseType);
+    await expect(recommendMusic({ ...request, signal: cancellation.signal })).rejects.toMatchObject({ name: 'AbortError' });
+  });
+});
