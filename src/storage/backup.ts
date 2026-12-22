@@ -6,7 +6,7 @@ import { strFromU8, strToU8 } from 'fflate';
 import ShowAudio from '../../modules/show-audio';
 import ShowVisual from '../../modules/show-visual';
 import type { ControllerProfile, MediaAsset, Show, VisualAsset } from '../domain';
-import { duplicateShowDocument } from '../library/operations';
+import { reidentifiedShowDocument } from '../library/operations';
 import type { LibrarySnapshot } from '../library/types';
 import type { PickedMedia } from './contracts';
 import { libraryPayloadUris, makeLibraryManifest, materializeLibraryShow, unboundControllerProfiles, validateLibraryManifest } from './library-bundle';
@@ -138,7 +138,8 @@ export async function importLibraryBackup(db: SQLiteDatabase, picked?: PickedMed
       const inspected: Show = { ...restored, cues, media,
         visualAssets: Object.fromEntries(Object.entries(restored.visualAssets ?? {}).map(([key, asset]) => [key, { ...asset, ...measuredVisual.get(value.visualAssets[key]!.bundlePath) }])),
       };
-      const duplicate = duplicateShowDocument(inspected, inspected.name, randomUUID, () => new Date().toISOString());
+      // Restore keeps the saved name; the shorter bound applies only to names typed for new work.
+      const duplicate = reidentifiedShowDocument(inspected, randomUUID, () => new Date().toISOString());
       return { ...duplicate, ...(restored.controllerProfileId ? { controllerProfileId: ids.get(restored.controllerProfileId)! } : {}) };
     });
     const checked = makeLibraryManifest(shows, profiles, manifest.settings, null, null, randomUUID());

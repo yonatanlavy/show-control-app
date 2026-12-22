@@ -266,4 +266,16 @@ describe('complete backup workflow and conservative cleanup', () => {
       await expect(importLibraryBackup(fixture.db, { sourceUri: pathToFileURL(destination).href, displayName: 'damaged.zip' })).rejects.toThrow('Backup manifest is invalid or from an unsupported schema.');
     } finally { fixture.close(); }
   });
+  it('restores a show and playlist whose saved names are longer than new names may be', async () => {
+    const fixture = database(); const show = snapshot.shows[0]!; const name = 'Long saved name '.repeat(15).trim();
+    expect(name.length).toBeGreaterThan(200);
+    snapshot = { ...snapshot, shows: [{ ...show, name, sets: [{ ...show.sets[0]!, name }] }] };
+    try {
+      await migrateLibrary(fixture.db, async () => undefined);
+      const uri = await exportLibraryBackup(snapshot, { share: false });
+      await expect(importLibraryBackup(fixture.db, { sourceUri: uri, displayName: 'long.zip' })).resolves.toBe(1);
+      const restored = (await new SqliteShowRepository(fixture.db).all())[0]!;
+      expect(restored.name).toBe(name); expect(restored.sets[0]!.name).toBe(name); expect(restored.id).not.toBe(show.id);
+    } finally { fixture.close(); }
+  });
 });

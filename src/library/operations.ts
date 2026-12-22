@@ -37,13 +37,17 @@ function remapRule(rule: VoiceRule, ids: ReadonlyMap<string, string>, id: IdFact
   return { ...copyDocument(rule), id: id(), ...(rule.cueId ? { cueId: ids.get(rule.cueId) ?? rule.cueId } : {}),
     action: rule.action.type === 'PLAY' ? { ...rule.action, cueId: ids.get(rule.action.cueId) ?? rule.action.cueId } : rule.action };
 }
-export function duplicateShowDocument(show: Show, name: string, id: IdFactory, now: () => string): Show {
+/** The same show under new show, revision and playlist identities, keeping its saved names. */
+export function reidentifiedShowDocument(show: Show, id: IdFactory, now: () => string): Show {
   // Cue identities are scoped to a show. Retaining them preserves portable controller
   // targets; deep copies still give each show independent definitions and tuning.
-  return { ...revised(show, id, now), id: id(), name: checkedName(name),
+  return { ...revised(show, id, now), id: id(),
     cues: copyDocument(show.cues),
     sets: show.sets.map((set) => ({ ...copyDocument(set), id: id() })),
     voiceRules: copyDocument(show.voiceRules ?? []) };
+}
+export function duplicateShowDocument(show: Show, name: string, id: IdFactory, now: () => string): Show {
+  return { ...reidentifiedShowDocument(show, id, now), name: checkedName(name) };
 }
 export function duplicateSetDocument(show: Show, setId: string, name: string, id: IdFactory): Show {
   const set = show.sets.find((value) => value.id === setId);
