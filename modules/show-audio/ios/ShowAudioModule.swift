@@ -230,6 +230,8 @@ public final class ShowAudioModule: Module {
   private var preparingSnapshot = false
   private var semanticObserver: NSObjectProtocol?
   private var seenSemanticEvents = Set<String>()
+  // Insertion order, so overflow evicts only the oldest ID (as on Android).
+  private var seenSemanticOrder: [String] = []
 
   public func definition() -> ModuleDefinition {
     Name("ShowAudio")
@@ -494,6 +496,7 @@ public final class ShowAudioModule: Module {
     transitioning = false
     runGeneration += 1
     seenSemanticEvents.removeAll()
+    seenSemanticOrder.removeAll()
     nextCueIndex = selectedIndex
     panicFadeMs = requestedPanicFadeMs
     resetCommandAdmission()
@@ -658,7 +661,8 @@ public final class ShowAudioModule: Module {
     try validateSemanticContext(command)
     if let eventId = command["eventId"] as? String {
       guard seenSemanticEvents.insert(eventId).inserted else { return }
-      if seenSemanticEvents.count > 1024 { seenSemanticEvents = [eventId] }
+      seenSemanticOrder.append(eventId)
+      if seenSemanticOrder.count > 1024 { seenSemanticEvents.remove(seenSemanticOrder.removeFirst()) }
     }
     let delay = number(command, "delayMs").doubleValue
     guard delay.isFinite, delay >= 0, delay <= 86_400_000 else { throw error(23, "Invalid command delay") }
