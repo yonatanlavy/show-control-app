@@ -224,3 +224,42 @@ describe('panic while a run is being prepared', () => {
     expect(session.getState()).toMatchObject({ phase: 'idle', snapshot: null })
   })
 })
+
+describe('a refused Hit while a legacy GO is still pending', () => {
+  async function pendingGo() {
+    const engine = new FakeAudioEngine()
+    const releases: ((error?: Error) => void)[] = []
+    engine.dispatch = (command) => { engine.dispatched.push(command); return new Promise<void>((resolve, reject) => { releases.push((error) => error ? reject(error) : resolve()) }) }
+    const session = new ShowSession({ engine })
+    await session.prepareShow(sampleShow, 'set-main', sampleControllerProfiles)
+    expect(session.triggerHit('reveal')).toBe(1)
+    expect(session.go()).toBe(2)
+    return { engine, session, releases }
+  }
+
+  it.each([
+    { type: 'CAPACITY_REFUSAL' as const, cueId: 'reveal', activeVoices: 8, limit: 8 as const },
+    { type: 'TRANSITION_REFUSED' as const, code: 'CAPACITY_REFUSAL', message: 'full', cueId: 'reveal' },
+  ])('keeps the GO pending after a $type naming the Hit', async (event) => {
+    const { engine, session } = await pendingGo()
+    engine.emit(event)
+    expect(session.getState().pendingCommandIds).toEqual([2])
+    expect(session.go()).toBeNull()
+    engine.emit({ type: 'ACK', commandId: 2, receivedAtMonotonicMs: 2 })
+    expect(session.getState()).toMatchObject({ currentCueId: 'opening', nextCueId: 'crossfade', pendingCommandIds: [] })
+  })
+
+  it('keeps the GO pending when the Hit dispatch is refused recoverably', async () => {
+    const { session, releases } = await pendingGo()
+    releases[0]?.(Object.assign(new Error('full'), { code: 'RECOVERABLE_REFUSAL' }))
+    await Promise.resolve(); await Promise.resolve()
+    expect(session.getState().pendingCommandIds).toEqual([2])
+    expect(session.go()).toBeNull()
+  })
+
+  it('releases the GO when the refusal names its own cue', async () => {
+    const { engine, session } = await pendingGo()
+    engine.emit({ type: 'CAPACITY_REFUSAL', cueId: 'opening', activeVoices: 8, limit: 8 })
+    expect(session.getState().pendingCommandIds).toEqual([])
+  })
+})

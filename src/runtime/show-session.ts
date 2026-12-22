@@ -669,8 +669,11 @@ export class ShowSession {
   private handleDispatchError(command: EngineCommand, error: unknown): void {
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'RECOVERABLE_REFUSAL') {
       if (this.playbackRecoveryRequired) return;
-      this.clearPendingMainGo();
-      this.patch({ detail: `TRANSITION_REFUSED: ${errorDetail(error)}`, pendingCommandIds: Object.freeze([]) });
+      // Only the refused command stops waiting. A refused Hit says nothing about
+      // a GO still pending, and forgetting that GO would let a second press
+      // trigger the same song again.
+      this.pendingMainGo.delete(command.id);
+      this.patch({ detail: `TRANSITION_REFUSED: ${errorDetail(error)}`, pendingCommandIds: Object.freeze([...this.pendingMainGo.keys()]) });
       return;
     }
     this.patch({
@@ -824,13 +827,13 @@ export class ShowSession {
         return;
       case 'CAPACITY_REFUSAL':
         if (this.playbackRecoveryRequired) return;
-        this.clearPendingMainGo();
-        this.patch({ detail: `The eight-voice limit refused ${event.cueId}. Existing playback was not disturbed.`, lastEvent: event, pendingCommandIds: Object.freeze([]) });
+        this.clearPendingMainGo(event.cueId);
+        this.patch({ detail: `The eight-voice limit refused ${event.cueId}. Existing playback was not disturbed.`, lastEvent: event, pendingCommandIds: Object.freeze([...this.pendingMainGo.keys()]) });
         return;
       case 'TRANSITION_REFUSED':
         if (this.playbackRecoveryRequired) return;
-        this.clearPendingMainGo();
-        this.patch({ detail: `TRANSITION_REFUSED: ${event.code}: ${event.message}`, lastEvent: event, pendingCommandIds: Object.freeze([]) });
+        this.clearPendingMainGo(event.cueId);
+        this.patch({ detail: `TRANSITION_REFUSED: ${event.code}: ${event.message}`, lastEvent: event, pendingCommandIds: Object.freeze([...this.pendingMainGo.keys()]) });
         return;
       case 'FAULT':
         this.patch({ ...this.blockPlaybackForRecovery(), nativeGeneration: eventGeneration, phase: 'fault', detail: `${event.code}: ${event.message}`, lastEvent: event });
@@ -921,8 +924,15 @@ export class ShowSession {
     this.notify();
   }
 
-  private clearPendingMainGo(): void {
-    this.pendingMainGo.clear();
+  /** Forget pending GOs the refusal names (the cue, or a child of its group); all of them when it names none. */
+  private clearPendingMainGo(refusedCueId?: Id): void {
+    const snapshot = this.state.snapshot;
+    if (!refusedCueId || !snapshot) { this.pendingMainGo.clear(); return; }
+    for (const [commandId, cueIndex] of this.pendingMainGo) {
+      const cueId = snapshot.cueOrder[cueIndex];
+      const cue = cueId === undefined ? undefined : snapshot.cues[cueId];
+      if (cueId === refusedCueId || cue?.type === 'group' && cue.children.some((child) => child.cueId === refusedCueId)) this.pendingMainGo.delete(commandId);
+    }
   }
 
   private notify(): void {
