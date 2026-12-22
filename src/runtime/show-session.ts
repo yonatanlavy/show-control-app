@@ -202,7 +202,8 @@ function validateRestoredState(value: PreparedNativeSession, snapshot: RunSnapsh
       !Number.isInteger(state.activeVoiceCount) || state.activeVoiceCount < 0 || state.activeVoiceCount > 8 ||
       state.hasPendingActions !== undefined && typeof state.hasPendingActions !== 'boolean' ||
       state.mainSequenceVoiceCount !== undefined && (!Number.isInteger(state.mainSequenceVoiceCount) || state.mainSequenceVoiceCount < 0 || state.mainSequenceVoiceCount > state.activeVoiceCount) ||
-      !Number.isFinite(state.countdownRemainingMs) || state.countdownRemainingMs < 0 || state.countdownRemainingMs > 86_400_000 ||
+      // Pre-waits and group offsets the compiler accepts can count down for longer than a day.
+      !Number.isFinite(state.countdownRemainingMs) || state.countdownRemainingMs < 0 || state.countdownRemainingMs > Number.MAX_SAFE_INTEGER ||
       !Number.isInteger(state.currentCueIndex) || state.currentCueIndex < -1 || state.currentCueIndex > snapshot.cueOrder.length ||
       !Number.isInteger(state.nextCueIndex) || state.nextCueIndex < 0 || state.nextCueIndex > snapshot.cueOrder.length + 1 ||
       state.playbackRate !== undefined && (!Number.isFinite(state.playbackRate) || state.playbackRate < 0.7 || state.playbackRate > 2) ||
