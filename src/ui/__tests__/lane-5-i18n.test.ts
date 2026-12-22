@@ -21,3 +21,10 @@ describe('lane 5 right-to-left counters', () => {
     expect(messages[locale]['remote.testCount']).toMatch(isolatedRatio)
   })
 })
+
+describe('lane 5 right-to-left backup progress', () => {
+  it.each(['he', 'ar'] as const)('%s keeps file and byte progress in reading order', (locale) => {
+    expect(messages[locale]['backup.fileProgress']).toMatch(isolatedRatio)
+    expect(messages[locale]['backup.byteProgress']).toMatch(isolatedRatio)
+  })
+})
