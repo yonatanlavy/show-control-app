@@ -44,3 +44,18 @@ it('keeps Replay available while an OMS show is paused, where native replays the
   const screen = render(view())
   expect(screen.getByRole('button', { name: messages.en['recovery.replay'] })).toBeEnabled()
 })
+
+it('disables Previous and Skip on a legacy show, whose engine has no pointer commands for them', () => {
+  const screen = render(view())
+  for (const key of ['recovery.previous', 'recovery.skip'] as const) {
+    const button = screen.getByRole('button', { name: messages.en[key] })
+    expect(button).toBeDisabled(); fireEvent.press(button)
+  }
+  expect(mockApp.previous).not.toHaveBeenCalled(); expect(mockApp.skip).not.toHaveBeenCalled()
+})
+
+it('keeps Previous and Skip available on an OMS show', () => {
+  mockApp.session = { ...mockApp.session, snapshot: oms }
+  const screen = render(view())
+  for (const key of ['recovery.previous', 'recovery.skip'] as const) expect(screen.getByRole('button', { name: messages.en[key] })).toBeEnabled()
+})
