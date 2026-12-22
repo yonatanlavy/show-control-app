@@ -257,4 +257,13 @@ describe('complete backup workflow and conservative cleanup', () => {
       expect(Object.values(restored.cues)[0]).toMatchObject({ trimInMs: 1000, trimOutMs: 29_987 });
     } finally { fixture.close(); }
   });
+  it.each([['damaged JSON', Buffer.from('{"format":')], ['invalid UTF-8', Buffer.from([0x7b, 0xff, 0xfe, 0x7d])]])('reports a manifest with %s as an invalid backup', async (_kind, text) => {
+    const fixture = database(); const chunks: Uint8Array[] = [];
+    try {
+      await migrateLibrary(fixture.db, async () => undefined);
+      await writeStoredZip([{ path: 'manifest.json', bytes: text.length, read: async (offset, length) => text.subarray(offset, offset + length) }], { write: async (bytes) => { chunks.push(bytes); } });
+      const destination = join(root, 'damaged-manifest.zip'); writeFileSync(destination, Buffer.concat(chunks));
+      await expect(importLibraryBackup(fixture.db, { sourceUri: pathToFileURL(destination).href, displayName: 'damaged.zip' })).rejects.toThrow('Backup manifest is invalid or from an unsupported schema.');
+    } finally { fixture.close(); }
+  });
 });

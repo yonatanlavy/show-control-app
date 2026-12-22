@@ -99,7 +99,9 @@ export async function importLibraryBackup(db: SQLiteDatabase, picked?: PickedMed
     const manifestEntry = entries.find((entry) => entry.path === 'manifest.json')!;
     const chunks: Uint8Array[] = []; await extractStoredEntry(reader, manifestEntry, { write: async (bytes) => { chunks.push(bytes); } }, options.signal ? { signal: options.signal } : {});
     const manifestBytes = new Uint8Array(manifestEntry.bytes); let offset = 0; for (const chunk of chunks) { manifestBytes.set(chunk, offset); offset += chunk.length; }
-    const manifest = validateLibraryManifest(JSON.parse(strFromU8(manifestBytes)) as unknown, entries);
+    let raw: unknown;
+    try { raw = JSON.parse(strFromU8(manifestBytes)) as unknown; } catch { throw new Error('Backup manifest is invalid or from an unsupported schema.'); }
+    const manifest = validateLibraryManifest(raw, entries);
     const files = new ExpoMediaFiles(() => { checkBackupCancelled(options.signal); commitGuard?.(); }); const committed = new Map<string, string>();
     const measuredAudio = new Map<string, Partial<MediaAsset>>();
     const measuredVisual = new Map<string, Partial<VisualAsset>>();
