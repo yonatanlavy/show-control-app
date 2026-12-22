@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native'
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import { I18nProvider, messages } from '../../i18n'
 import { FeedbackContext } from '../feedback'
-import { AppShell, Field, ValueSlider } from '../primitives'
+import { AppShell, Field, SwitchRow, ValueSlider } from '../primitives'
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn(), dismissTo: jest.fn() }) }))
 const wrap = (node: React.ReactNode) => <SafeAreaInsetsContext.Provider value={{ top: 0, bottom: 0, left: 0, right: 0 }}><I18nProvider>{node}</I18nProvider></SafeAreaInsetsContext.Provider>
@@ -32,4 +32,11 @@ it('tells screen readers whether the error notice diagnostics are shown', () => 
   expect(toggle().props.accessibilityState).toEqual(expect.objectContaining({ expanded: false }))
   fireEvent.press(toggle())
   expect(toggle().props.accessibilityState).toEqual(expect.objectContaining({ expanded: true }))
+})
+
+it('dims a disabled switch row title so the unavailable state is visible, not only the native switch', () => {
+  const screen = render(wrap(<SwitchRow title="Loop" body="Repeats" value={false} disabled onValueChange={jest.fn()} />))
+  expect(StyleSheet.flatten(screen.getByTestId('switch-row-copy').props.style).opacity).toBeLessThan(1)
+  screen.rerender(wrap(<SwitchRow title="Loop" body="Repeats" value={false} onValueChange={jest.fn()} />))
+  expect(StyleSheet.flatten(screen.getByTestId('switch-row-copy').props.style).opacity).toBeUndefined()
 })
