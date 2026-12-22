@@ -42,10 +42,10 @@ async function request(url: string, provider: AiProvider, body: unknown, signal?
 }
 
 /** A provider body that is not a JSON object is an invalid result, never a raw parser error. */
-async function providerJson(response: Response, signal?: AbortSignal): Promise<object> {
+async function providerJson(response: Response, signal?: AbortSignal, invalid = 'The assistant returned an invalid operation'): Promise<object> {
   let payload: unknown;
-  try { payload = await response.json(); } catch { assertActive(signal); throw new Error('The assistant returned an invalid operation'); }
-  if (!payload || typeof payload !== 'object') throw new Error('The assistant returned an invalid operation');
+  try { payload = await response.json(); } catch { assertActive(signal); throw new Error(invalid); }
+  if (!payload || typeof payload !== 'object') throw new Error(invalid);
   return payload;
 }
 
@@ -122,9 +122,9 @@ function generationFile(extension: string): File {
 export async function generateArtwork(input: { prompt: string; signal?: AbortSignal }): Promise<{uri: string; mimeType: string}> {
   if (!input.prompt.trim() || input.prompt.length > 4000) throw new Error('Invalid artwork description');
   const response = await request('https://api.openai.com/v1/images/generations', 'openai', { model: 'gpt-image-2.5-flare', prompt: input.prompt, size: '1024x1024', n: 1, output_format: 'png' }, input.signal);
-  const payload = await response.json() as { data?: { b64_json?: string }[] };
-  const data = payload.data?.[0]?.b64_json;
-  if (!data || data.length > 30_000_000 || !/^[A-Za-z0-9+/=\r\n]+$/.test(data)) throw new Error('Invalid generated artwork');
+  const payload = await providerJson(response, input.signal, 'Invalid generated artwork') as { data?: unknown };
+  const data = Array.isArray(payload.data) ? (payload.data[0] as { b64_json?: unknown } | null)?.b64_json : undefined;
+  if (typeof data !== 'string' || !data || data.length > 30_000_000 || !/^[A-Za-z0-9+/=\r\n]+$/.test(data)) throw new Error('Invalid generated artwork');
   assertActive(input.signal);
   const file = generationFile('png');
   try { file.write(data, { encoding: 'base64' }); assertActive(input.signal); return { uri: file.uri, mimeType: 'image/png' }; }
@@ -142,9 +142,11 @@ export async function generateMusic(input: Omit<MusicRequest, 'lyrics' | 'descri
       model_id: 'music_v2_5', music_length_ms: Math.round(values.lengthSeconds * 1000),
       prompt: `Create sung music with style directions in English. Performer request in ${input.locale}: ${style}`.slice(0, 4100),
     }, input.signal);
-    const plan = z.object({ chunks: z.array(z.object({ text: z.string(), duration_ms: z.number().int().min(3000).max(120000),
+    const parsedPlan = z.object({ chunks: z.array(z.object({ text: z.string(), duration_ms: z.number().int().min(3000).max(120000),
       positive_styles: z.array(z.string()).max(50), negative_styles: z.array(z.string()).max(50).optional(),
-      context_adherence: z.enum(['low', 'medium', 'high']).optional() })).min(1).max(30) }).parse(await planResponse.json());
+      context_adherence: z.enum(['low', 'medium', 'high']).optional() })).min(1).max(30) }).safeParse(await providerJson(planResponse, input.signal, 'Provider returned an invalid composition plan'));
+    if (!parsedPlan.success) throw new Error('Provider returned an invalid composition plan');
+    const plan = parsedPlan.data;
     const count = plan.chunks.length;
     const lines = values.lyrics.split('\n');
     const chunks = plan.chunks.map((chunk, index) => ({

@@ -1,6 +1,6 @@
 import { fetch as expoFetch } from 'expo/fetch';
 import * as SecureStore from 'expo-secure-store';
-import { AiAssistant } from '../../src/ai';
+import { AiAssistant, generateArtwork, generateMusic } from '../../src/ai';
 import { sampleShow } from '../../src/domain';
 import { setCriticalSessionActive } from '../../src/runtime/critical-session-gate';
 
@@ -42,4 +42,25 @@ it('lane 3: keeps a Cancel during the body read as a cancellation', async () => 
   const cancellation = new AbortController();
   mockFetch.mockResolvedValue(raw(async () => { cancellation.abort(); throw new DOMException('Aborted', 'AbortError'); }));
   await expect(AiAssistant.execute({ ...input(), signal: cancellation.signal })).rejects.toMatchObject({ name: 'AbortError' });
+});
+
+describe('lane 3: malformed generation replies', () => {
+  it.each([
+    ['a non-JSON body', () => Promise.reject(new SyntaxError('Unexpected token <'))],
+    ['a null body', async () => null],
+    ['a null data item', async () => ({ data: [null] })],
+  ] as const)('reports %s for artwork as invalid generated artwork', async (_label, json) => {
+    mockFetch.mockResolvedValue(raw(json));
+    await expect(generateArtwork({ prompt: 'A red door' })).rejects.toThrow('Invalid generated artwork');
+  });
+  it.each([
+    ['a non-JSON body', () => Promise.reject(new SyntaxError('Unexpected token <'))],
+    ['a null body', async () => null],
+    ['a schema-invalid plan', async () => ({ chunks: [{ text: 'x', duration_ms: 'long' }] })],
+  ] as const)('reports %s for a sung composition plan as an invalid composition', async (_label, json) => {
+    mockFetch.mockResolvedValue(raw(json));
+    const result = generateMusic({ purpose: 'Walk on', style: 'Jazz', tempo: 120, lengthSeconds: 30, lyrics: 'La la', locale: 'en' });
+    await expect(result).rejects.toThrow('Provider returned an invalid composition');
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
 });
