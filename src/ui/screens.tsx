@@ -89,6 +89,10 @@ function CheckMark({ checked }: { checked: boolean }) {
   const colors = useThemeColors()
   return <View accessible={false} style={[styles.checkMark, checked ? { backgroundColor: colors.success, borderColor: colors.success } : { borderColor: colors.borderStrong }]}>{checked ? <AppIcon name="check" small tint={colors.canvas} /> : null}</View>
 }
+function CheckRow({ label, checked, disabled, onPress }: { label: string; checked: boolean; disabled: boolean; onPress: () => void }) {
+  const { focused, focusHandlers } = useFocusRing()
+  return <Pressable accessibilityRole="checkbox" accessibilityLabel={label} accessibilityState={{ checked, disabled }} disabled={disabled} onPress={onPress} {...focusHandlers} style={({ pressed }) => [styles.checkRow, pressed && styles.press, disabled && { opacity: opacity.disabled }, focused && uiStyles.focusRing]}><CheckMark checked={checked} /><AppText style={uiStyles.grow}>{label}</AppText></Pressable>
+}
 export function PreflightScreen({ promotion }: NonLiveScreenProps = {}) {
   const identities = useShowIdentities()
   const router = useRouter(); const mounted = useMounted(); const { t } = useI18n(); const { show, set, libraryState, checks, toggleCheck, session, armShow, prepareTouchSession, busy } = useApp()
@@ -126,7 +130,7 @@ export function PreflightScreen({ promotion }: NonLiveScreenProps = {}) {
     const armed = needsTouch ? await prepareTouchSession('performance', { showId: show.id, setId: set.id, revisionId: show.revisionId }, place) : await armShow(place)
     if (armed && mounted.current) { router.dismissAll(); router.replace('/run') }
   }
-  const renderCheck = (key: string) => <Pressable key={key} accessibilityRole="checkbox" accessibilityLabel={t(checkKey[key]!)} accessibilityState={{ checked: checks[key], disabled: checksDisabled }} disabled={checksDisabled} onPress={() => toggleCheck(key)} style={({ pressed }) => [styles.checkRow, pressed && styles.press, checksDisabled && { opacity: opacity.disabled }]}><CheckMark checked={Boolean(checks[key])} /><AppText style={uiStyles.grow}>{t(checkKey[key]!)}</AppText></Pressable>
+  const renderCheck = (key: string) => <CheckRow key={key} label={t(checkKey[key]!)} checked={Boolean(checks[key])} disabled={checksDisabled} onPress={() => toggleCheck(key)} />
   return <AppShell current="/preflight" footer={promotion} actionBar={<><AppText tone="caption" muted accessibilityLiveRegion="polite" style={styles.centered}>{armHelp}</AppText>{savedPlace && session.phase !== 'fault' ? <Button label={savedPlaceLabel} disabled={!canPrepare} accessibilityHint={armHelp} onPress={() => { void armFromPlace() }} /> : null}<Button label={t('preflight.arm')} variant="go" disabled={!canArm} state={session.phase === 'preparing' ? 'loading' : 'idle'} accessibilityHint={armHelp} onPress={() => { void armShow().then((armed) => { if (armed && mounted.current) { router.dismissAll(); router.replace('/run') } }) }} /></>}>
     <SectionHeader title={t('preflight.title')} subtitle={t('preflight.demo')} /><Surface><View style={uiStyles.row}>{show ? <CoverTile title={show.name} uri={showArtwork(show)} /> : null}<View style={uiStyles.grow}><AppText tone="label">{show?.name ?? t('common.empty')}</AppText><ShowIdentityContext identity={show ? identities.get(show.id) : undefined} /><AppText tone="caption" muted>{set?.name ?? t('preflight.resolve')}</AppText></View></View><Badge label={session.engineAvailable ? t('preflight.engine') : t('preflight.engineUnavailable')} tone={session.engineAvailable ? 'success' : 'warning'} /></Surface><OperationStatus />
     {session.phase === 'fault' ? <Surface><AppText>{t('common.errorHelp')}</AppText><Button label={t('common.diagnostics')} onPress={() => setDiagnostics(!diagnostics)} />{diagnostics ? <AppText selectable>{session.detail}</AppText> : null}</Surface> : null}
