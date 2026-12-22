@@ -33,6 +33,7 @@ export function applyEditOperations(show: Show, setId: string, operations: reado
   if (!selected) throw new Error('Selected playlist is missing');
   const editable = new Set(selected.cueOrder);
   let updated: Show = JSON.parse(JSON.stringify(show)) as Show;
+  const trimmed = new Set<string>();
   for (const op of operations) {
     const targets = op.cueIds.map((id) => {
       if (!editable.has(id) || !updated.cues[id]) throw new Error('The assistant referenced a song outside the selected playlist');
@@ -91,11 +92,19 @@ export function applyEditOperations(show: Show, setId: string, operations: reado
         } else if (['trimInMs', 'trimOutMs', 'fadeInMs', 'fadeOutMs', 'preWaitMs', 'crossfadeMs'].includes(op.field)) {
           if (!Number.isSafeInteger(value) || value < 0 || value > 3_600_000) throw new Error('Invalid millisecond timing');
           change = { [op.field]: value };
+          if (op.field === 'trimInMs' || op.field === 'trimOutMs') trimmed.add(cue.id);
         } else throw new Error('Invalid numeric field');
       } else throw new Error('Unsupported edit');
       cues[cue.id] = { ...cue, ...change };
     }
     updated = { ...updated, cues };
+  }
+  // Judge the final trim, so a valid range reached in either order is accepted,
+  // but never return a song whose start is past its end or the file's length.
+  for (const id of trimmed) {
+    const cue = updated.cues[id]; if (cue?.type !== 'audio') continue;
+    const media = updated.media[cue.mediaAssetId]; const end = cue.trimOutMs ?? media?.durationMs;
+    if (end === undefined || cue.trimInMs >= end || (media !== undefined && end > media.durationMs)) throw new Error('Invalid millisecond timing');
   }
   return { ...updated, schemaVersion: 2, revisionId: newId(), updatedAt: new Date().toISOString() };
 }
