@@ -64,3 +64,13 @@ describe('lane 3: download recovery with several jobs', () => {
     expect(native.complete).toHaveBeenCalledWith(otherId);
   });
 });
+
+describe('lane 3: source lookup results', () => {
+  it('lists a source link once even when the lookup repeats it', async () => {
+    Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true });
+    native.search.mockResolvedValue([source, { ...source, url: 'HTTPS://INCOMPETECH.COM/music/royalty-free/mp3-royaltyfree/Cipher2.mp3', title: 'Cipher (again)' }, { ...source, url: 'https://example.com/other.mp3' }]);
+    const results = await MusicDownloads.search('cipher');
+    expect(results.map((item) => item.url)).toEqual([source.url, 'https://example.com/other.mp3']);
+    expect(results[0]?.title).toBe('Cipher');
+  });
+});

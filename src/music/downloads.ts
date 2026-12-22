@@ -199,7 +199,10 @@ export const MusicDownloads = {
       active(signal);
       const sources = Platform.OS === 'android' ? await NativeDownloads.search(input, id) : sourceListSchema.parse(await helper('/search', { method: 'POST', data: { id, query: input }, ...(signal ? { signal } : {}) })).sources;
       active(signal);
-      return z.array(sourceSchema).max(5).parse(sources).map((item) => ({ ...item, url: checkedSourceUrl(item.url) }));
+      // Rows are keyed and downloaded by link; a repeated link is one source.
+      const seen = new Set<string>();
+      return z.array(sourceSchema).max(5).parse(sources).map((item) => ({ ...item, url: checkedSourceUrl(item.url) }))
+        .filter((item) => !seen.has(item.url) && !!seen.add(item.url));
     } catch (error) {
       // Native rejection can arrive after the operator's Cancel was accepted.
       active(signal); throw error;
