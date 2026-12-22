@@ -118,11 +118,14 @@ internal object ShowControllerRuntime {
     setDiagnosticMode("off")
     NativeRemoteCoordinator.setMediaHandler(null)
     cancelScan()
-    manager?.buttons?.forEach { button ->
-      buttonListeners.remove(button.bdAddr)?.let(button::removeListener)
-      button.disconnectOrAbortPendingConnection()
+    // Same monitor as attach/emitInput: Flic callbacks mutate these on the main thread.
+    synchronized(this) {
+      manager?.buttons?.forEach { button ->
+        buttonListeners.remove(button.bdAddr)?.let(button::removeListener)
+        button.disconnectOrAbortPendingConnection()
+      }
+      pressed.clear()
     }
-    pressed.clear()
     active = false
     emitHealth()
   }
@@ -305,7 +308,7 @@ internal object ShowControllerRuntime {
       }
 
       override fun onUnpaired(button: Flic2Button) {
-        buttonListeners.remove(button.bdAddr)?.let(button::removeListener)
+        synchronized(this@ShowControllerRuntime) { buttonListeners.remove(button.bdAddr)?.let(button::removeListener) }
         emitHealth()
       }
 
