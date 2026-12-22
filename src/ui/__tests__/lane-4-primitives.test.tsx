@@ -1,10 +1,12 @@
 import { act, fireEvent, render } from '@testing-library/react-native'
-import { StyleSheet } from 'react-native'
-import { I18nProvider } from '../../i18n'
-import { Field, ValueSlider } from '../primitives'
+import { StyleSheet, View } from 'react-native'
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
+import { I18nProvider, messages } from '../../i18n'
+import { FeedbackContext } from '../feedback'
+import { AppShell, Field, ValueSlider } from '../primitives'
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn(), dismissTo: jest.fn() }) }))
-const wrap = (node: React.ReactNode) => <I18nProvider>{node}</I18nProvider>
+const wrap = (node: React.ReactNode) => <SafeAreaInsetsContext.Provider value={{ top: 0, bottom: 0, left: 0, right: 0 }}><I18nProvider>{node}</I18nProvider></SafeAreaInsetsContext.Provider>
 
 it('announces a read-only field as disabled to screen readers', () => {
   const screen = render(wrap(<Field label="Cue name" value="Opening" onChange={() => undefined} disabled />))
@@ -21,4 +23,13 @@ it('draws a visible keyboard focus ring on the slider track', () => {
   expect(StyleSheet.flatten(track().props.style).outlineWidth).toBeGreaterThan(0)
   act(() => { fireEvent(track(), 'blur') })
   expect(StyleSheet.flatten(track().props.style).outlineWidth).toBeUndefined()
+})
+
+it('tells screen readers whether the error notice diagnostics are shown', () => {
+  const failure = { detail: 'IMPORT_FAILED: disk full', busy: false, retry: jest.fn(), dismiss: jest.fn() }
+  const screen = render(wrap(<FeedbackContext.Provider value={{ feedback: null, dismiss: jest.fn(), undo: jest.fn(), failure }}><AppShell current="/"><View /></AppShell></FeedbackContext.Provider>))
+  const toggle = () => screen.getByRole('button', { name: messages.en['common.diagnostics'] })
+  expect(toggle().props.accessibilityState).toEqual(expect.objectContaining({ expanded: false }))
+  fireEvent.press(toggle())
+  expect(toggle().props.accessibilityState).toEqual(expect.objectContaining({ expanded: true }))
 })

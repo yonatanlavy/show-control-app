@@ -31,3 +31,14 @@ it('draws a visible keyboard focus ring on a preflight check row', () => {
   act(() => { fireEvent(row(), 'blur') })
   expect(StyleSheet.flatten(row().props.style).outlineWidth).toBeUndefined()
 })
+
+it('tells screen readers whether the fault diagnostics are shown', () => {
+  mockApp.session = { ...mockApp.session, phase: 'fault', detail: 'NATIVE_DETAIL' }
+  const screen = render(view())
+  const toggle = () => screen.getByRole('button', { name: messages.en['common.diagnostics'] })
+  expect(toggle().props.accessibilityState).toEqual(expect.objectContaining({ expanded: false }))
+  fireEvent.press(toggle())
+  expect(toggle().props.accessibilityState).toEqual(expect.objectContaining({ expanded: true }))
+  expect(screen.getByText('NATIVE_DETAIL')).toBeTruthy()
+  mockApp.session = { ...mockApp.session, phase: 'idle', detail: '' }
+})
