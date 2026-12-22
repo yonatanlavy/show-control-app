@@ -126,7 +126,6 @@ export async function importLibraryBackup(db: SQLiteDatabase, picked?: PickedMed
       const result = await files.commit(new File(staging, declaration.path).uri, declaration.path); committed.set(declaration.path, result.uri);
     }
     const ids = new Map(manifest.controllerProfiles.map((profile) => [profile.id, randomUUID()]));
-    const profiles: ControllerProfile[] = unboundControllerProfiles(manifest.controllerProfiles).map((profile) => ({ ...profile, id: ids.get(profile.id)! }));
     const shows: Show[] = manifest.shows.map((value) => {
       const restored = materializeLibraryShow(value, (path) => committed.get(path)!);
       const media: Record<string, MediaAsset> = Object.fromEntries(Object.entries(restored.media).map(([key, asset]) => [key, { ...asset, ...measuredAudio.get(value.media[key]!.bundlePath) }]));
@@ -141,8 +140,12 @@ export async function importLibraryBackup(db: SQLiteDatabase, picked?: PickedMed
       };
       // Restore keeps the saved name; the shorter bound applies only to names typed for new work.
       const duplicate = reidentifiedShowDocument(inspected, randomUUID, () => new Date().toISOString());
+      // A show finds an unfinished, still unlinked mapping by its own identity; keep that link.
+      const draft = `profile-${value.id}`;
+      if (!restored.controllerProfileId && ids.has(draft) && !manifest.shows.some((other) => other.controllerProfileId === draft)) ids.set(draft, `profile-${duplicate.id}`);
       return { ...duplicate, ...(restored.controllerProfileId ? { controllerProfileId: ids.get(restored.controllerProfileId)! } : {}) };
     });
+    const profiles: ControllerProfile[] = unboundControllerProfiles(manifest.controllerProfiles).map((profile) => ({ ...profile, id: ids.get(profile.id)! }));
     const checked = makeLibraryManifest(shows, profiles, manifest.settings, null, null, randomUUID());
     validateLibraryManifest(checked, [{ path: 'manifest.json', bytes: 1, crc32: 0, dataOffset: 0 }, ...checked.files.map((file) => ({ path: file.path, bytes: file.bytes, crc32: 0, dataOffset: 0 }))]);
     const selectedIndex = Math.max(0, manifest.shows.findIndex((show) => show.id === manifest.selectedShowId));

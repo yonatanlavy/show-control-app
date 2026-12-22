@@ -290,4 +290,19 @@ describe('complete backup workflow and conservative cleanup', () => {
       expect(compileRunSnapshot(restored, restored.sets[0]!.id).ok).toBe(true);
     } finally { fixture.close(); }
   });
+  it('keeps an unfinished controller mapping with its restored show', async () => {
+    const fixture = database(); const show = snapshot.shows[0]!;
+    // Not linked yet: the show finds its unfinished mapping by its own identity.
+    const draft: ControllerProfile = { id: `profile-${show.id}`, name: 'Learning buttons', bindings: [{ inputKey: 'KEYCODE_ENTER', command: { type: 'GO' } }] };
+    snapshot = { ...snapshot, controllerProfiles: [draft] };
+    try {
+      await migrateLibrary(fixture.db, async () => undefined);
+      const uri = await exportLibraryBackup(snapshot, { share: false });
+      await expect(importLibraryBackup(fixture.db, { sourceUri: uri, displayName: 'draft.zip' })).resolves.toBe(1);
+      const restored = (await new SqliteShowRepository(fixture.db).all())[0]!; const profiles = await listProfiles(fixture.db);
+      expect(restored.controllerProfileId).toBeUndefined();
+      expect(profiles.map((profile) => profile.id)).toEqual([`profile-${restored.id}`]);
+      expect(profiles[0]!.bindings.map((binding) => binding.command)).toEqual([{ type: 'GO' }]);
+    } finally { fixture.close(); }
+  });
 });
