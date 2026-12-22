@@ -66,7 +66,9 @@ export function AssistantScreen() {
     setProgress({ stage: 'complete', completed: ids.length, total: ids.length })
   }
   const perform = async (work: (signal: AbortSignal) => Promise<void>) => {
-    const operation = new AbortController(); cancellationRef.current?.abort(); cancellationRef.current = operation; setWorking(true); setResult(null); setProgress(null)
+    // Every control that starts a request is disabled while one runs; a tap that lands before that rerender must not send a second paid request.
+    if (cancellationRef.current) return
+    const operation = new AbortController(); cancellationRef.current = operation; setWorking(true); setResult(null); setProgress(null)
     // A failed or cancelled operation must not leave a stale "Sending request"/"Generating" live status.
     await runTask(async () => { try { await work(operation.signal) } catch (error) { if (cancellationRef.current === operation) setProgress(null); throw error } finally { if (cancellationRef.current === operation) { setWorking(false); cancellationRef.current = null } } })
   }

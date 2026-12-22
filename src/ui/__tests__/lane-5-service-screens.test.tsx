@@ -2,15 +2,18 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
 import { sampleShow } from '../../domain'
 import { I18nProvider, messages } from '../../i18n'
 import { DEFAULT_LIBRARY_SETTINGS } from '../../library/types'
-import { MusicScreen, ProviderKeysScreen } from '../service-screens'
+import { AssistantScreen, MusicScreen, ProviderKeysScreen } from '../service-screens'
 
 const mockGetKey = jest.fn<Promise<string | null>, [string]>()
 const mockSetKey = jest.fn().mockResolvedValue(undefined)
 const mockGenerate = jest.fn()
+const mockExecute = jest.fn()
 const mockApp: { library: Record<string, jest.Mock> } & Record<string, unknown> = { show: sampleShow, set: sampleShow.sets[0], library: {}, libraryState: { status: 'ready', saving: false, settings: DEFAULT_LIBRARY_SETTINGS }, busy: false, error: null, clearError: jest.fn(), retryLastTask: jest.fn(), runTask: async (work: () => Promise<unknown>) => { await work(); return true } }
 jest.mock('../AppProvider', () => ({ useApp: () => mockApp }))
+jest.mock('../library-screens', () => ({ EmptySelection: () => null, HistoryPanel: () => null, OperationStatus: () => null }))
+jest.mock('../audience-display', () => ({ AudienceDisplayPanel: () => null }))
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }), useLocalSearchParams: () => ({}) }))
-jest.mock('../../ai', () => ({ ...jest.requireActual('../../ai'), ProviderKeys: { get: (provider: string) => mockGetKey(provider), set: (...args: unknown[]) => mockSetKey(...args) }, generateMusic: (...args: unknown[]) => mockGenerate(...args) }))
+jest.mock('../../ai', () => ({ ...jest.requireActual('../../ai'), ProviderKeys: { get: (provider: string) => mockGetKey(provider), set: (...args: unknown[]) => mockSetKey(...args) }, generateMusic: (...args: unknown[]) => mockGenerate(...args), AiAssistant: { execute: (...args: unknown[]) => mockExecute(...args) } }))
 const wrap = (content: React.ReactNode) => <I18nProvider>{content}</I18nProvider>
 
 describe('lane 5 provider keys', () => {
@@ -45,5 +48,19 @@ describe('lane 5 music generation', () => {
     await Promise.resolve()
     expect(mockApp.library.recordPrompt).toHaveBeenCalledTimes(1)
     expect(mockGenerate).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('lane 5 assistant requests', () => {
+  it('sends one assistant request when Submit is tapped twice', async () => {
+    mockExecute.mockReturnValue(new Promise(() => undefined))
+    mockApp.library = { listPrompts: jest.fn().mockResolvedValue([]), recordPrompt: jest.fn(), getSnapshot: jest.fn(), updateSettings: jest.fn() }
+    const screen = render(wrap(<AssistantScreen />))
+    fireEvent.changeText(screen.getByLabelText(messages.en['ai.prompt']), 'Make the opener louder')
+    const submit = screen.getByRole('button', { name: messages.en['ai.submit'] })
+    act(() => { fireEvent.press(submit); fireEvent.press(submit) })
+    await waitFor(() => expect(mockExecute).toHaveBeenCalled())
+    await Promise.resolve()
+    expect(mockExecute).toHaveBeenCalledTimes(1)
   })
 })
