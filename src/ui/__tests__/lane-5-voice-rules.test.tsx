@@ -3,6 +3,7 @@ import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import { sampleShow, type Show, type ShowSet } from '../../domain'
 import { I18nProvider, messages } from '../../i18n'
 import { DEFAULT_LIBRARY_SETTINGS } from '../../library/types'
+import { themeColors } from '../../design'
 import { VoiceScreen } from '../service-screens'
 
 const mockDirector = {
@@ -56,5 +57,16 @@ describe('lane 5 voice phrase limits', () => {
     expect(save(screen)).toBeDisabled()
     fireEvent.changeText(screen.getByLabelText(messages.en['voice.phrases']), ` ${'a'.repeat(256)} `)
     expect(save(screen)).toBeEnabled()
+  })
+})
+
+describe('lane 5 voice delay field', () => {
+  it('marks an out-of-range delay invalid instead of only disabling Save', async () => {
+    const screen = render(wrap()); await ready(screen)
+    const field = () => screen.getByLabelText(messages.en['voice.delay'])
+    expect(field()).not.toHaveStyle({ borderColor: themeColors.darkBlue.danger })
+    fireEvent.changeText(field(), '4000')
+    expect(field()).toHaveStyle({ borderColor: themeColors.darkBlue.danger })
+    expect(save(screen)).toBeDisabled()
   })
 })
