@@ -41,3 +41,20 @@ describe('lane 5 voice rules', () => {
     expect(mockSaveShow.mock.calls[0]![0].voiceRules?.at(-1)?.action).toEqual({ type: 'PLAY', cueId: sampleShow.sets[0]!.cueOrder[0] })
   })
 })
+
+describe('lane 5 voice phrase limits', () => {
+  it('refuses more than 20 phrases, which the show cannot store', async () => {
+    const screen = render(wrap()); await ready(screen)
+    fireEvent.changeText(screen.getByLabelText(messages.en['voice.phrases']), Array.from({ length: 21 }, (_, index) => `cue ${index}`).join('\n'))
+    expect(save(screen)).toBeDisabled()
+    fireEvent.changeText(screen.getByLabelText(messages.en['voice.phrases']), Array.from({ length: 20 }, (_, index) => `cue ${index}`).join('\n'))
+    expect(save(screen)).toBeEnabled()
+  })
+  it('refuses a phrase longer than 256 characters', async () => {
+    const screen = render(wrap()); await ready(screen)
+    fireEvent.changeText(screen.getByLabelText(messages.en['voice.phrases']), 'a'.repeat(257))
+    expect(save(screen)).toBeDisabled()
+    fireEvent.changeText(screen.getByLabelText(messages.en['voice.phrases']), ` ${'a'.repeat(256)} `)
+    expect(save(screen)).toBeEnabled()
+  })
+})
