@@ -12,7 +12,7 @@ type ResponseType = Awaited<ReturnType<typeof expoFetch>>;
 const response = (body: unknown, status = 200) => ({ ok: status === 200, status, text: async () => JSON.stringify(body) }) as ResponseType;
 beforeEach(() => { jest.clearAllMocks(); setCriticalSessionActive(false); keys.getItemAsync.mockResolvedValue('private-test-key'); });
 afterEach(() => setCriticalSessionActive(false));
-describe('lane 3: recommendation reply edge cases', () => {
+describe('recommendation reply edge cases', () => {
   it.each([
     ['openai', { output: [null] }],
     ['anthropic', { content: [null] }],
@@ -22,7 +22,7 @@ describe('lane 3: recommendation reply edge cases', () => {
   });
 });
 
-describe('lane 3: recommendation body read failures', () => {
+describe('recommendation body read failures', () => {
   it('reports a connection lost while reading the reply as offline', async () => {
     fetchMock.mockResolvedValue({ ok: true, status: 200, text: () => Promise.reject(new TypeError('Network request failed: private detail')) } as ResponseType);
     await expect(recommendMusic(request)).rejects.toThrow('MUSIC_AI_OFFLINE');

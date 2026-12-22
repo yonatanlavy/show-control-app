@@ -16,7 +16,7 @@ beforeEach(() => { jest.clearAllMocks(); setCriticalSessionActive(false); jest.m
 
 const raw = (json: () => Promise<unknown>) => ({ ok: true, status: 200, json }) as unknown as ExpoResponse;
 
-describe('lane 3: malformed provider envelopes', () => {
+describe('malformed provider envelopes', () => {
   it.each([
     ['a non-JSON body', (): Promise<unknown> => Promise.reject(new SyntaxError('JSON Parse error: Unexpected character: <'))],
     ['a null body', async (): Promise<unknown> => null],
@@ -37,13 +37,13 @@ describe('lane 3: malformed provider envelopes', () => {
   });
 });
 
-it('lane 3: keeps a Cancel during the body read as a cancellation', async () => {
+it('keeps a Cancel during the body read as a cancellation', async () => {
   const cancellation = new AbortController();
   mockFetch.mockResolvedValue(raw(async () => { cancellation.abort(); throw new DOMException('Aborted', 'AbortError'); }));
   await expect(AiAssistant.execute({ ...input(), signal: cancellation.signal })).rejects.toMatchObject({ name: 'AbortError' });
 });
 
-describe('lane 3: malformed generation replies', () => {
+describe('malformed generation replies', () => {
   it.each([
     ['a non-JSON body', (): Promise<unknown> => Promise.reject(new SyntaxError('Unexpected token <'))],
     ['a null body', async (): Promise<unknown> => null],
@@ -64,7 +64,7 @@ describe('lane 3: malformed generation replies', () => {
   });
 });
 
-describe('lane 3: transport failures', () => {
+describe('transport failures', () => {
   it.each(['openai', 'anthropic'] as const)('does not surface a raw %s transport error that can quote request headers', async (provider) => {
     mockFetch.mockRejectedValue(new Error('Unexpected char 0x200b at 3 in x-api-key value: private-test-key'));
     const result = AiAssistant.execute({ ...input(), provider });
@@ -78,7 +78,7 @@ describe('lane 3: transport failures', () => {
   });
 });
 
-describe('lane 3: provider key validation', () => {
+describe('provider key validation', () => {
   it.each(['sk-abc\u200bdef', 'sk-abc def', 'sk-abc\tdef', 'sk-“abc”'])('refuses a pasted key with characters no API key has: %p', async (key) => {
     await expect(ProviderKeys.set('openai', key)).rejects.toThrow('Invalid provider key');
     expect(SecureStore.setItemAsync).not.toHaveBeenCalled();

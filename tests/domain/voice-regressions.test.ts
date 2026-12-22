@@ -49,7 +49,7 @@ beforeEach(() => {
   digest.mockResolvedValue(MODEL_SHA);
 });
 
-describe('lane 3: speech model download cancellation and stalls', () => {
+describe('speech model download cancellation and stalls', () => {
   it('cancels promptly while a read has stalled', async () => {
     jest.useFakeTimers();
     const stalled = streamOf([chunk(1_000), () => new Promise(() => undefined)]);
@@ -65,7 +65,7 @@ describe('lane 3: speech model download cancellation and stalls', () => {
   });
 });
 
-describe('lane 3: speech model response that never starts', () => {
+describe('speech model response that never starts', () => {
   it('fails a request whose response headers never arrive and allows a retry', async () => {
     jest.useFakeTimers();
     let requestSignal: AbortSignal | undefined;
@@ -81,7 +81,7 @@ describe('lane 3: speech model response that never starts', () => {
   });
 });
 
-describe('lane 3: phrase variant suggestions', () => {
+describe('phrase variant suggestions', () => {
   const suggest = (phrase: string) => resolveVoiceDirector().suggestVariants(phrase);
   it.each(['look', 'network', 'fourteen', 'took a bow'])('does not rewrite part of a longer word: %s', (phrase) => {
     expect(suggest(phrase).filter((value) => /4|2|okay|ok\b/.test(value) && value !== phrase)).toEqual([]);

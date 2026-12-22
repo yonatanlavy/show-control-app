@@ -2,9 +2,9 @@ import { applyEditOperations, type EditOperation } from '../../src/ai/operations
 import { sampleShow } from '../../src/domain';
 const base: EditOperation = { kind: 'setNumber', cueIds: ['opening'], field: 'trimInMs', numberValue: 0, boolValue: null, textValue: null, destinationIndex: null, phrase: null, action: null, scopeCueId: null, targetCueId: null, delayMs: null };
 const trim = (field: 'trimInMs' | 'trimOutMs', numberValue: number): EditOperation => ({ ...base, field, numberValue });
-let sequence = 0; const nextId = () => `lane3-${++sequence}`;
+let sequence = 0; const nextId = () => `ai-op-${++sequence}`;
 
-describe('lane 3: assistant trim edits', () => {
+describe('assistant trim edits', () => {
   it.each([
     ['a start after the end', [trim('trimInMs', 80_000)]],
     ['a start equal to the end', [trim('trimInMs', 78_000)]],

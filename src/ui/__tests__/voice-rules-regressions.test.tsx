@@ -26,7 +26,7 @@ const ready = async (screen: ReturnType<typeof render>) => { await waitFor(() =>
 
 afterEach(() => { jest.clearAllMocks(); mockApp.show = sampleShow; mockApp.set = sampleShow.sets[0]! })
 
-describe('lane 5 voice rules', () => {
+describe('voice rules', () => {
   it('cannot save a Play rule when the playlist has no song to play', async () => {
     mockApp.set = { ...sampleShow.sets[0]!, cueOrder: [] }
     const screen = render(wrap()); await ready(screen)
@@ -43,7 +43,7 @@ describe('lane 5 voice rules', () => {
   })
 })
 
-describe('lane 5 voice phrase limits', () => {
+describe('voice phrase limits', () => {
   it('refuses more than 20 phrases, which the show cannot store', async () => {
     const screen = render(wrap()); await ready(screen)
     fireEvent.changeText(screen.getByLabelText(messages.en['voice.phrases']), Array.from({ length: 21 }, (_, index) => `cue ${index}`).join('\n'))
@@ -60,7 +60,7 @@ describe('lane 5 voice phrase limits', () => {
   })
 })
 
-describe('lane 5 voice delay field', () => {
+describe('voice delay field', () => {
   it('marks an out-of-range delay invalid instead of only disabling Save', async () => {
     const screen = render(wrap()); await ready(screen)
     const field = () => screen.getByLabelText(messages.en['voice.delay'])
@@ -71,7 +71,7 @@ describe('lane 5 voice delay field', () => {
   })
 })
 
-describe('lane 5 voice model download', () => {
+describe('voice model download', () => {
   it('starts one model download, which Cancel can still stop, when Download is tapped twice', async () => {
     mockDirector.getStatus.mockResolvedValueOnce({ available: true, armed: false, modelReady: false, calibrated: false, detail: '' })
     const signals: AbortSignal[] = []

@@ -23,7 +23,7 @@ const originalOS = Platform.OS;
 beforeEach(() => { jest.clearAllMocks(); setCriticalSessionActive(false); });
 afterEach(() => { Object.defineProperty(Platform, 'OS', { value: originalOS, configurable: true }); setCriticalSessionActive(false); });
 
-describe('lane 3: helper job status codes', () => {
+describe('helper job status codes', () => {
   const connection = { url: 'http://show-control.local', token: 'synthetic_pairing_code_12345678901234567890' };
   function response(value: unknown) {
     let sent = false;
@@ -49,7 +49,7 @@ describe('lane 3: helper job status codes', () => {
   });
 });
 
-describe('lane 3: download recovery with several jobs', () => {
+describe('download recovery with several jobs', () => {
   it('keeps recovering later jobs after one recovered job fails, then reports the failure', async () => {
     Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true });
     const otherId = 'b1b2c3d4-0000-4000-8000-000000000001';
@@ -65,7 +65,7 @@ describe('lane 3: download recovery with several jobs', () => {
   });
 });
 
-describe('lane 3: source lookup results', () => {
+describe('source lookup results', () => {
   it('lists a source link once even when the lookup repeats it', async () => {
     Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true });
     native.search.mockResolvedValue([source, { ...source, url: 'HTTPS://INCOMPETECH.COM/music/royalty-free/mp3-royaltyfree/Cipher2.mp3', title: 'Cipher (again)' }, { ...source, url: 'https://example.com/other.mp3' }]);

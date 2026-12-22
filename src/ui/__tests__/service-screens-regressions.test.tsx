@@ -16,7 +16,7 @@ jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }), useLoc
 jest.mock('../../ai', () => ({ ...jest.requireActual('../../ai'), ProviderKeys: { get: (provider: string) => mockGetKey(provider), set: (...args: unknown[]) => mockSetKey(...args) }, generateMusic: (...args: unknown[]) => mockGenerate(...args), AiAssistant: { execute: (...args: unknown[]) => mockExecute(...args) } }))
 const wrap = (content: React.ReactNode) => <I18nProvider>{content}</I18nProvider>
 
-describe('lane 5 provider keys', () => {
+describe('provider keys', () => {
   beforeEach(() => { jest.clearAllMocks(); mockGetKey.mockResolvedValue(null) })
   it('saves a key pasted with a trailing newline, as the trimmed key', async () => {
     const screen = render(wrap(<ProviderKeysScreen />))
@@ -35,7 +35,7 @@ describe('lane 5 provider keys', () => {
   })
 })
 
-describe('lane 5 music generation', () => {
+describe('music generation', () => {
   it('starts one paid generation when Generate is tapped twice', async () => {
     mockGenerate.mockReturnValue(new Promise(() => undefined))
     mockApp.library = { recordPrompt: jest.fn().mockResolvedValue(undefined), importAudio: jest.fn() }
@@ -51,7 +51,7 @@ describe('lane 5 music generation', () => {
   })
 })
 
-describe('lane 5 assistant requests', () => {
+describe('assistant requests', () => {
   it('sends one assistant request when Submit is tapped twice', async () => {
     mockExecute.mockReturnValue(new Promise(() => undefined))
     mockApp.library = { listPrompts: jest.fn().mockResolvedValue([]), recordPrompt: jest.fn(), getSnapshot: jest.fn(), updateSettings: jest.fn() }
@@ -65,7 +65,7 @@ describe('lane 5 assistant requests', () => {
   })
 })
 
-describe('lane 5 assistant history restore', () => {
+describe('assistant history restore', () => {
   it('restores the earlier version once when Restore is tapped twice', async () => {
     const entry = { id: 'prompt-1', showId: sampleShow.id, prompt: 'Louder opener', response: 'Done', kind: 'edit', beforeRevisionId: 'revision-1', createdAt: '2026-12-01T10:00:00.000Z' }
     const restoreRevision = jest.fn(() => new Promise(() => undefined))

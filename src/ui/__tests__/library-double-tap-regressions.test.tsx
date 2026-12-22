@@ -23,7 +23,7 @@ const pending = () => new Promise<never>(() => undefined)
 
 beforeEach(() => { jest.clearAllMocks(); mockLibrary.trash.mockResolvedValue([]) })
 
-describe('lane 5 library double taps', () => {
+describe('library double taps', () => {
   const manage = async () => {
     const screen = render(wrap(<LibraryScreen />))
     fireEvent.press(screen.getByRole('button', { name: `${messages.en['common.manage']} · ${sampleShow.name}` }))
@@ -47,7 +47,7 @@ describe('lane 5 library double taps', () => {
   })
 })
 
-describe('lane 5 builder double taps', () => {
+describe('builder double taps', () => {
   it('creates one playlist when New playlist is tapped twice', async () => {
     mockLibrary.createSet.mockReturnValue(pending())
     const screen = render(wrap(<BuilderScreen />))

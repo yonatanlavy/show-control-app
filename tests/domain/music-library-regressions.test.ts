@@ -3,10 +3,10 @@ import { newShow } from '../../src/library/operations';
 import { copySongToSection, librarySongs } from '../../src/music/library';
 import { validateMusicRecommendations } from '../../src/ai/music-recommendations';
 
-let next = 0; const id = () => 'lane3-copy-' + ++next;
+let next = 0; const id = () => 'copy-' + ++next;
 const audio = sampleShow.cues.bed as AudioCue;
 
-describe('lane 3: copying a library song', () => {
+describe('copying a library song', () => {
   it('reuses destination media whose checksum differs only in hex case', () => {
     const asset = { ...sampleShow.media[audio.mediaAssetId]!, checksumSha256: 'ab'.repeat(32) };
     const source = { ...sampleShow, media: { ...sampleShow.media, [audio.mediaAssetId]: asset } };
@@ -17,7 +17,7 @@ describe('lane 3: copying a library song', () => {
   });
 });
 
-describe('lane 3: clarification choices', () => {
+describe('clarification choices', () => {
   const songs = librarySongs([sampleShow]);
   it('offers each distinct non-blank choice once', () => {
     const plan = validateMusicRecommendations({ summary: 'Choose.', clarification: 'Warm or tense?', choices: ['Warm', ' Warm ', '   ', 'Tense'], suggestions: [] }, songs);
@@ -28,7 +28,7 @@ describe('lane 3: clarification choices', () => {
   });
 });
 
-describe('lane 3: outside source suggestions', () => {
+describe('outside source suggestions', () => {
   const songs = librarySongs([sampleShow]);
   const outside = { source: 'search', libraryId: null, title: 'New title', artist: '', searchQuery: 'New title artist', category: 'ambient', reason: 'Fits.', start: 'Start.', stop: 'Stop.' };
   const plan = (searchQuery: string) => ({ summary: 'Try this.', clarification: null, choices: [], suggestions: [{ ...outside, searchQuery }] });
