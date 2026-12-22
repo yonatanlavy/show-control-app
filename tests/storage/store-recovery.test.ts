@@ -15,10 +15,10 @@ jest.mock('expo-crypto', () => ({ randomUUID: () => jest.requireActual<typeof im
 jest.mock('expo-file-system', () => ({ Directory: class { uri = 'file:///documents/library/recovery'; } }));
 jest.mock('expo-sqlite', () => ({ openDatabaseAsync: jest.fn(), backupDatabaseAsync: jest.fn() }));
 jest.mock('../../modules/show-audio', () => ({ __esModule: true, default: {} }));
-const mockVisualProbe = jest.fn(); const mockVisualHash = jest.fn(); const mockStage = jest.fn(); const mockCommit = jest.fn(); const mockRemove = jest.fn();
+const mockVisualProbe = jest.fn(); const mockVisualHash = jest.fn(); const mockStage = jest.fn(); const mockCommit = jest.fn(); const mockRemove = jest.fn(); const mockAudioProbe = jest.fn();
 jest.mock('../../modules/show-visual', () => ({ __esModule: true, default: { probeVisual: (uri: string) => mockVisualProbe(uri) } }));
 jest.mock('../../src/storage/backup', () => ({ exportLibraryBackup: jest.fn(), importLibraryBackup: jest.fn() }));
-jest.mock('../../src/storage/media-files', () => ({ ensureLibraryDirectories: jest.fn(), libraryDirectory: () => ({ uri: 'file:///documents/library' }), requireFreeSpace: jest.fn(), ExpoMediaFiles: class { stage(uri: string) { return mockStage(uri) } sha256(uri: string) { return mockVisualHash(uri) } commit(...args: unknown[]) { return mockCommit(...args) } remove(uri: string) { return mockRemove(uri) } }, pickMedia: jest.fn() }));
+jest.mock('../../src/storage/media-files', () => ({ ensureLibraryDirectories: jest.fn(), libraryDirectory: () => ({ uri: 'file:///documents/library' }), requireFreeSpace: jest.fn(), ExpoMediaFiles: class { stage(uri: string) { return mockStage(uri) } probe(uri: string) { return mockAudioProbe(uri) } sha256(uri: string) { return mockVisualHash(uri) } commit(...args: unknown[]) { return mockCommit(...args) } remove(uri: string) { return mockRemove(uri) } }, pickMedia: jest.fn() }));
 
 const opened = jest.mocked(SQLite.openDatabaseAsync);
 const directories = jest.mocked(ensureLibraryDirectories);
@@ -125,6 +125,21 @@ describe('library naming boundaries', () => {
     expect(removed.sets[0]!.cueOrder).toContain('stop-both');
     const reopened = createLibraryStore(); await reopened.initialize();
     expect(reopened.getSnapshot().shows[0]!.cues['stop-hit']).toBeUndefined();
+  });
+  it('never repoints existing songs when an imported file reuses media saved under the same key by another show', async () => {
+    const other = 'c'.repeat(64);
+    const setup = connection();
+    // Another show (for example one restored from a backup) saved different audio under this show's key.
+    await setup.db.runAsync('INSERT OR REPLACE INTO media_assets (id, checksum_sha256, local_uri, bytes, metadata_json) VALUES (?, ?, ?, ?, ?)', 'media-open', other, 'file:///documents/library/media/other.wav', 9,
+      JSON.stringify({ id: 'media-open', checksumSha256: other, localUri: `file:///documents/library/media/${other}.wav`, bytes: 9, durationMs: 5000, codec: 'wav', channels: 2, sampleRate: 48000 }));
+    setup.close();
+    mockStage.mockResolvedValue({ uri: 'file:///documents/library/staging/song.stage', bytes: 9 }); mockVisualHash.mockResolvedValue(other);
+    mockAudioProbe.mockResolvedValue({ durationMs: 5000, codec: 'wav', channels: 2, sampleRate: 48000 });
+    const library = createLibraryStore(); await library.initialize();
+    const show = await library.importAudio(sampleShow.id, sampleShow.sets[0]!.id, { sourceUri: 'file:///picked/song.wav', displayName: 'song.wav' });
+    const opening = show!.cues.opening!; const added = show!.cues[show!.sets[0]!.cueOrder.at(-1)!]!;
+    expect(opening.type === 'audio' && show!.media[opening.mediaAssetId]!.checksumSha256).toBe('0'.repeat(64));
+    expect(added.type === 'audio' && show!.media[added.mediaAssetId]!.checksumSha256).toBe(other);
   });
 });
 

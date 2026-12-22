@@ -222,8 +222,13 @@ class PersistentLibraryStore implements LibraryStore {
       cancelled(signal); const db = this.database(); const existing = new SqliteMediaRepository(db, requireIdleLibrary);
       // Metadata and cue references commit together in persist; no intermediate visible media row.
       const importer = new MediaImportTransaction(new ExpoMediaFiles(() => cancelled(signal)), existing, () => cancelled(signal));
-      const asset = await importer.prepare(selected, signal); cancelled(signal);
-      const current = this.show(showId); const fresh = newAudioCue(asset.id, importedSongName(selected.displayName), randomUUID);
+      const prepared = await importer.prepare(selected, signal); cancelled(signal);
+      const current = this.show(showId);
+      // Shared media can carry a key that this show already uses for different audio (a restored
+      // backup keeps its own keys). Reusing it would silently repoint this show's songs.
+      const taken = Object.prototype.hasOwnProperty.call(current.media, prepared.id) && current.media[prepared.id]!.checksumSha256 !== prepared.checksumSha256;
+      const asset = taken ? { ...prepared, id: `media-${prepared.checksumSha256}` } : prepared;
+      const fresh = newAudioCue(asset.id, importedSongName(selected.displayName), randomUUID);
       const cue = { ...fresh, ...(options?.applyPreset && options.category ? categoryPreset(options.category) : {}),
         tags: [...categoryTags(fresh.tags, options?.category ? [options.category] : []), ...(options?.downloadId ? [`download:${options.downloadId}`] : [])],
         ...(options?.notes ? { notes: options.notes.slice(0, 8192) } : {}) };
