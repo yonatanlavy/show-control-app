@@ -16,7 +16,7 @@ import { BackupPanel } from './BackupPanel'
 import { IncludedMusicPanel } from './IncludedMusicPanel'
 import { BackgroundReliabilityPanel } from './BackgroundReliabilityPanel'
 import { HistoryPanel } from './HistoryPanel'
-import { ActionPair, AppShell, AppText, Button, CoverTile, Disclosure, Field, IconButton, IconTile, SectionCard, SectionHeader, StatusBanner, Surface, TaskRow, uiStyles } from './primitives'
+import { ActionPair, AppShell, AppText, Button, CoverTile, Disclosure, Field, IconButton, LeadIcon, SectionCard, SectionHeader, StatusBanner, Surface, TaskRow, uiStyles } from './primitives'
 import { CollectionRow, TextEntryForm, WorkflowDialog } from './workflow-components'
 import { CollectionViewport, type CollectionSection } from './CollectionViewport'
 import { CollectionSearch, collectionSearchMatches as searchMatches } from './CollectionSearch'
@@ -126,8 +126,8 @@ export function LibraryScreen({ promotion }: { promotion?: ReactNode } = {}) {
   const footer = <View style={[uiStyles.gap, { paddingTop: space.lg }]}>
     {ready ? <BackgroundReliabilityPanel compact /> : null}
     <IncludedMusicPanel />
-    <Disclosure title={t('settings.backup')} leading={<IconTile icon="folder" tone="neutral" />}><BackupPanel hosted /></Disclosure>
-    {deletedShows.length ? <Disclosure title={t('library.deletedShows')} leading={<IconTile icon="trash" tone="neutral" />}><Surface>{deletedShows.map((deleted, index) => <CollectionRow key={deleted.id} title={deleted.name} subtitle={t('library.restoreShow')} label={t('library.restoreShow') + ' · ' + (deletedIdentities.get(deleted.id)?.actionName ?? deleted.name)} disabled={unavailable} last={index === deletedShows.length - 1} onPress={() => { void mutate(() => library.restoreDeletedShow(deleted.id)) }}><ShowIdentityContext identity={deletedIdentities.get(deleted.id)} /></CollectionRow>)}</Surface></Disclosure> : null}
+    <Disclosure title={t('settings.backup')} leading={<LeadIcon icon="folder" />}><BackupPanel hosted /></Disclosure>
+    {deletedShows.length ? <Disclosure title={t('library.deletedShows')} leading={<LeadIcon icon="trash" />}><Surface>{deletedShows.map((deleted, index) => <CollectionRow key={deleted.id} title={deleted.name} subtitle={t('library.restoreShow')} label={t('library.restoreShow') + ' · ' + (deletedIdentities.get(deleted.id)?.actionName ?? deleted.name)} disabled={unavailable} last={index === deletedShows.length - 1} onPress={() => { void mutate(() => library.restoreDeletedShow(deleted.id)) }}><ShowIdentityContext identity={deletedIdentities.get(deleted.id)} /></CollectionRow>)}</Surface></Disclosure> : null}
   </View>
   return <AppShell current="/" scroll={false} footer={promotion}>
     <CollectionViewport<Show> sections={others.length ? [{ key: 'shows', data: others, heading: <SectionLabel title={t('refine.collection')} trailing={<AppText muted>{String(others.length)}</AppText>} /> }] : []}
@@ -202,8 +202,8 @@ function BuilderContent({ promotion }: { promotion?: ReactNode }) {
     </> : null}
   </View>
   const footer = <View style={[uiStyles.gap, { paddingTop: space.lg }]}>
-    {set ? <Disclosure title={t('refine.overview')} leading={<IconTile icon="info" tone="neutral" />}><PlaylistSummary show={show} set={set} /></Disclosure> : null}
-    <Disclosure title={t('library.history')} leading={<IconTile icon="history" tone="neutral" />}><HistoryPanel hosted /></Disclosure>
+    {set ? <Disclosure title={t('refine.overview')} leading={<LeadIcon icon="info" />}><PlaylistSummary show={show} set={set} /></Disclosure> : null}
+    <Disclosure title={t('library.history')} leading={<LeadIcon icon="history" />}><HistoryPanel hosted /></Disclosure>
   </View>
   return <AppShell key={'playlist-' + set?.id} current="/builder" scroll={false} footer={promotion} hideActionBarWithKeyboard actionBar={set ? <ActionPair><Button label={t('polish.import')} accessibilityLabel={t('builder.import')} fit icon="plus" disabled={busy} onPress={() => importing.start()} /><Button label={t('polish.find')} accessibilityLabel={t('finder.title')} fit icon="search" disabled={busy} onPress={() => router.push({ pathname: '/find-music' as never, params: { showId: show.id, setId: set.id } })} /></ActionPair> : undefined}>
     <CollectionViewport sections={sections} header={header} footer={footer} resetKey={search} scopeKey={show.id + ':' + (set?.id ?? '')} getResetOffset={() => searchOffset.current} keyExtractor={(item) => item.id}

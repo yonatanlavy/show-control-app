@@ -10,7 +10,7 @@ import { useApp } from './AppProvider'
 import { AppIcon, type IconName } from './icons'
 import { operationErrorKey, OperationStatus } from './library-screens'
 import { useMounted } from './navigation'
-import { AppShell, AppText, Badge, Button, ChoiceChip, Disclosure, IconButton, IconTile, Progress, SectionHeader, Segments, StatusBanner, Surface, uiStyles, WorkflowStep } from './primitives'
+import { AppShell, AppText, Badge, Button, ChoiceChip, Disclosure, IconButton, LeadIcon, Progress, SectionHeader, Segments, StatusBanner, Surface, uiStyles, WorkflowStep } from './primitives'
 import { CollectionRow, WorkflowDialog } from './workflow-components'
 import { controllerInputLabel, controllerRemovalLabel } from './controller-input-label'
 import { ShowIdentityContext, useShowIdentities } from './ShowIdentityContext'
@@ -30,7 +30,7 @@ function RemoteFace() {
 }
 function ActionRow({ action, children }: { action: typeof remoteActions[number]; children?: ReactNode }) {
   const { t } = useI18n(); const colors = useThemeColors()
-  return <View style={styles.actionRow}><IconTile icon={icons[action]} tone={action === 'GO' ? 'accent' : 'neutral'} /><View style={uiStyles.grow}><AppText tone="label" style={action === 'GO' ? { color: colors.accent } : undefined}>{t(actionKey(action))}</AppText><AppText muted tone="caption">{t(help[action])}</AppText>{children}</View></View>
+  return <View style={styles.actionRow}><LeadIcon icon={icons[action]} /><View style={uiStyles.grow}><AppText tone="label" style={action === 'GO' ? { color: colors.accent } : undefined}>{t(actionKey(action))}</AppText><AppText muted tone="caption">{t(help[action])}</AppText>{children}</View></View>
 }
 
 export function ControllersScreen({ promotion }: { promotion?: ReactNode } = {}) {
@@ -136,7 +136,7 @@ export function ControllersScreen({ promotion }: { promotion?: ReactNode } = {})
   return <AppShell current="/more" navigationRoute="/controllers" footer={promotion} actionBar={<Button label={t('remote.test')} variant="primary" disabled={disabled} onPress={() => start('test')} />}><SectionHeader title={t('controllers.title')} /><OperationStatus />
     {liveSession ? <StatusBanner title={t('remote.armed')} tone="warning" /> : null}
     {!available ? <StatusBanner title={t('controllers.touchFallback')} body={t('remote.localOnly')} tone="warning" /> : null}
-    <Surface><View style={uiStyles.row}><IconTile icon="remote" /><View style={uiStyles.grow}><AppText tone="label">{t('remote.headline')}</AppText><AppText tone="caption" muted>{t('use.remote.summary')}</AppText></View></View>{show ? <><Badge label={show.name} tone="accent" /><ShowIdentityContext identity={identities.get(show.id)} /></> : null}<AppText tone="caption" muted>{t('use.remote.testShortcut')}</AppText></Surface>
+    <Surface><View style={uiStyles.row}><LeadIcon icon="remote" /><View style={uiStyles.grow}><AppText tone="label">{t('remote.headline')}</AppText><AppText tone="caption" muted>{t('use.remote.summary')}</AppText></View></View>{show ? <><Badge label={show.name} tone="accent" /><ShowIdentityContext identity={identities.get(show.id)} /></> : null}<AppText tone="caption" muted>{t('use.remote.testShortcut')}</AppText></Surface>
     <Segments options={(['connection', 'buttons', 'check'] as const).map((value) => ({ value, label: t(`use.remote.${value}`) }))} selected={section} onChange={setSection} />
     {scanning ? <StatusBanner title={t('remote.pairing')} loading><Button label={t('common.cancel')} onPress={cancelControllerPairing} /></StatusBanner> : null}
     {section === 'connection' ? <Surface><WorkflowStep number={1} title={t('remote.connect')} /><View style={uiStyles.wrap}>{(['media', 'pedal', 'presenter', 'flic', 'custom'] as const).map((value) => <ChoiceChip key={value} label={t(`remote.${value}`)} selected={kind === value} disabled={busy || liveSession || scanning} onPress={() => setKind(value)} />)}</View><AppText tone="label">{remoteExamples[kind].join(' · ')}</AppText><AppText muted>{connectionGuide}</AppText>{Platform.OS === 'ios' ? <AppText tone="caption" muted>{t('remote.iosSettings')}</AppText> : null}
@@ -151,8 +151,8 @@ export function ControllersScreen({ promotion }: { promotion?: ReactNode } = {})
       <AppText tone="caption" muted>{t('remote.panicHelp')}</AppText>{!show ? <AppText>{t('library.emptyBody')}</AppText> : profileIssues.length ? <StatusBanner title={t('remote.touchTitle')} body={t('error.controllerRepair')} tone="warning" /> : profile && validateProfile(profile).length ? <StatusBanner title={t('controllers.incomplete')} tone="warning" /> : null}
       {profile?.bindings.length ? <Disclosure title={t('common.diagnostics')}>{profile.bindings.map((binding, index) => <AppText key={index} tone="caption" selectable>{`\u2066${binding.adapterId ?? '*'} · ${binding.deviceId ?? '*'} · ${binding.inputKey}\u2069 ${isRTL ? '←' : '→'} ${t(actionKey(binding.command.type))}`}</AppText>)}</Disclosure> : null}
     </Surface> : <Surface><WorkflowStep number={3} title={t('remote.test')} /><AppText muted>{t('remote.testHelp')}</AppText><AppText tone="caption" muted>{t('remote.testEvidence')}</AppText><Disclosure title={t('remote.controls')}><View style={styles.actionList}>{remoteActions.map((action) => <ActionRow key={action} action={action} />)}</View></Disclosure></Surface>}
-    <Disclosure title={t('use.remote.details')} leading={<IconTile icon="info" tone="neutral" />}><Surface><View style={[styles.hero, compact && styles.heroStack]}><View style={uiStyles.grow}><AppText tone="title">{t('remote.headline')}</AppText><AppText muted>{t('remote.intro')}</AppText></View><RemoteFace /></View><View style={[styles.scope, { backgroundColor: colors.canvas, borderColor: colors.accent }]}><AppText tone="caption" muted>{t('remote.scope')}</AppText></View></Surface></Disclosure>
-    <Disclosure title={t('remote.troubleshoot')} leading={<IconTile icon="help" tone="neutral" />}><Surface><AppText>{t('remote.noSignal')}</AppText></Surface></Disclosure>
+    <Disclosure title={t('use.remote.details')} leading={<LeadIcon icon="info" />}><Surface><View style={[styles.hero, compact && styles.heroStack]}><View style={uiStyles.grow}><AppText tone="title">{t('remote.headline')}</AppText><AppText muted>{t('remote.intro')}</AppText></View><RemoteFace /></View><View style={[styles.scope, { backgroundColor: colors.canvas, borderColor: colors.accent }]}><AppText tone="caption" muted>{t('remote.scope')}</AppText></View></Surface></Disclosure>
+    <Disclosure title={t('remote.troubleshoot')} leading={<LeadIcon icon="help" />}><Surface><AppText>{t('remote.noSignal')}</AppText></Surface></Disclosure>
     {dialog ? <WorkflowDialog title={t('remote.remove', { action: actionName(dialog.binding.command) })} onDismiss={dismiss} dismissDisabled={busy || removing}>
       <AppText>{t('remote.removeHelp')}</AppText><AppText tone="label">{inputLabel(dialog.binding).button}</AppText><AppText tone="caption" muted>{inputLabel(dialog.binding).source}</AppText>
       {sharedCount > 1 ? <AppText>{t('remote.sharedRemoval', { count: sharedCount })}</AppText> : null}

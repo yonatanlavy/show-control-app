@@ -1,7 +1,8 @@
 {
   "$description": "Source-owned 24-unit icon art. stroke/fill are SVG path data (absolute or relative M L H V C A Z). Regenerate PNGs with: pnpm run generate:icons",
   "grid": 24,
-  "strokeWidth": 1.9,
+  "strokeWidth": 1.75,
+  "brand": { "accentSurface": "#17335E", "canvas": "#0B0E14", "accent": "#76A8FF", "text": "#F4F5F7" },
   "icons": {
     "more": { "fill": ["M3.2 12a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0 -3.6 0z", "M10.2 12a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0 -3.6 0z", "M17.2 12a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0 -3.6 0z"] },
     "chevron": { "stroke": ["M9.5 6L15.5 12L9.5 18"] },

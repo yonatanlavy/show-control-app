@@ -30,7 +30,7 @@ import { CollectionSearch, collectionSearchMatches } from './CollectionSearch'
 import { useMounted } from './navigation'
 import { operationErrorKey, OperationStatus } from './library-screens'
 import { ShowIdentityContext, useShowIdentities } from './ShowIdentityContext'
-import { AppShell, AppText, Badge, Button, ChoiceChip, CoverTile, Disclosure, IconButton, IconTile, Progress, SectionCard, SectionHeader, Segments, StatusBanner, Surface, TaskRow, uiStyles, useFocusRing, useWordBreakFallback, ValueSlider, WorkflowStep } from './primitives'
+import { AppShell, AppText, Badge, Button, ChoiceChip, CoverTile, Disclosure, IconButton, LeadIcon, Progress, SectionCard, SectionHeader, Segments, StatusBanner, Surface, TaskRow, uiStyles, useFocusRing, useWordBreakFallback, ValueSlider, WorkflowStep } from './primitives'
 export { LibraryScreen, BuilderScreen } from './library-screens'
 export { ControllersScreen } from './controller-screen'
 
@@ -352,13 +352,13 @@ function PanicFadeSetting({ show }: { show: NonNullable<ReturnType<typeof useApp
   }, [busy, draft, library, mounted, runTask, settled, show.id])
   const valueMs = draft ?? show.panicFadeMs
   const seconds = (milliseconds: number) => decimal.format(milliseconds / 1000)
-  return <Disclosure title={t('command.PANIC_FADE')} leading={<IconTile icon="stop" tone="warm" />} summary={`${t('run.fade', { seconds: seconds(valueMs) })} · ${show.name}`}><Surface><ValueSlider label={t('editor.fadeOut')} value={valueMs / 1000} min={0} max={30} step={0.1} disabled={libraryState.status !== 'ready'} formatValue={(value) => `${seconds(value * 1000)} s`} onChange={(value) => setDraft(Math.round(value * 1000))} /></Surface></Disclosure>
+  return <Disclosure title={t('command.PANIC_FADE')} leading={<LeadIcon icon="stop" />} summary={`${t('run.fade', { seconds: seconds(valueMs) })} · ${show.name}`}><Surface><ValueSlider label={t('editor.fadeOut')} value={valueMs / 1000} min={0} max={30} step={0.1} disabled={libraryState.status !== 'ready'} formatValue={(value) => `${seconds(value * 1000)} s`} onChange={(value) => setDraft(Math.round(value * 1000))} /></Surface></Disclosure>
 }
 export function SettingsScreen({ promotion, commerceControls }: SettingsScreenProps = {}) {
   const { t } = useI18n(); const router = useRouter(); const { libraryState, show, busy } = useApp()
   const [section, setSection] = useState<'appearance' | 'backup' | 'more'>('appearance')
   return <AppShell current="/more" navigationRoute="/settings" footer={promotion}><SectionHeader title={t('settings.title')} subtitle={t('settings.subtitle')} /><OperationStatus /><Segments options={[{ value: 'appearance', label: t('settings.appearance') }, { value: 'backup', label: t('settings.backup') }, { value: 'more', label: t('use.settings.tools') }]} selected={section} onChange={setSection} disabled={busy} />
-    {section === 'appearance' ? <><SectionCard icon="contrast" title={t('settings.appearance')}><ThemePicker /></SectionCard><Disclosure title={t('settings.language')} summary={languageNames[libraryState.settings.locale]} leading={<IconTile icon="globe" />}><Surface><LanguagePicker /></Surface></Disclosure></> : null}
+    {section === 'appearance' ? <><SectionCard icon="contrast" title={t('settings.appearance')}><ThemePicker /></SectionCard><Disclosure title={t('settings.language')} summary={languageNames[libraryState.settings.locale]} leading={<LeadIcon icon="globe" />}><Surface><LanguagePicker /></Surface></Disclosure></> : null}
     <View style={section === 'backup' ? undefined : { display: 'none' }} accessibilityElementsHidden={section !== 'backup'} importantForAccessibility={section === 'backup' ? 'auto' : 'no-hide-descendants'}><BackupPanel /></View>
     {section === 'more' ? <><SectionCard icon="moon" title={t('use.audio.title')}><QuietModeControl /></SectionCard><BackgroundReliabilityPanel /></> : null}
     {section === 'more' ? <>{show ? <PanicFadeSetting key={show.id} show={show} /> : null}<SectionCard title={t('setup.optional')}><TaskRow icon="remote" label={t('controllers.title')} onPress={() => router.push('/controllers' as never)} /><TaskRow icon="key" label={t('ai.keys')} onPress={() => router.push('/provider-keys' as never)} /><TaskRow icon="display" label={t('visual.title')} onPress={() => router.push('/audience-display' as never)} /><TaskRow icon="help" label={t('help.title')} onPress={() => router.push('/help' as never)} /></SectionCard>{commerceControls}</> : null}
@@ -373,16 +373,16 @@ export function MoreScreen() {
   const router = useRouter(); const { t } = useI18n()
   return <AppShell current="/more"><SectionHeader title={t('refine.backstage')} subtitle={t('workflow.moreHelp')} />
     <SectionLabel title={t('more.showTools')} /><ToolGrid items={[
-      { id: 'rehearsal', title: t('nav.rehearsal'), icon: 'rehearse', tone: 'green', onPress: () => router.push('/rehearsal') },
-      { id: 'controllers', title: t('more.controllers'), icon: 'remote', tone: 'purple', onPress: () => router.push('/controllers') },
+      { id: 'rehearsal', title: t('nav.rehearsal'), icon: 'rehearse', onPress: () => router.push('/rehearsal') },
+      { id: 'controllers', title: t('more.controllers'), icon: 'remote', onPress: () => router.push('/controllers') },
       { id: 'visuals', title: t('visual.title'), icon: 'display', onPress: () => router.push('/audience-display' as never) },
-      { id: 'voice', title: t('voice.title'), icon: 'mic', tone: 'green', onPress: () => router.push('/voice' as never) },
+      { id: 'voice', title: t('voice.title'), icon: 'mic', onPress: () => router.push('/voice' as never) },
     ]} />
     <SectionLabel title={t('more.music')} /><ToolGrid items={[
-      { id: 'find', title: t('finder.title'), icon: 'music', tone: 'warm', onPress: () => router.push('/find-music' as never) },
+      { id: 'find', title: t('finder.title'), icon: 'music', onPress: () => router.push('/find-music' as never) },
       { id: 'downloads', title: t('download.history'), icon: 'download', onPress: () => router.push('/downloads' as never) },
-      { id: 'assistant', title: t('ai.title'), icon: 'sparkle', tone: 'purple', onPress: () => router.push('/assistant' as never) },
-      { id: 'music', title: t('music.title'), icon: 'waveform', tone: 'warm', onPress: () => router.push('/music' as never) },
+      { id: 'assistant', title: t('ai.title'), icon: 'sparkle', onPress: () => router.push('/assistant' as never) },
+      { id: 'music', title: t('music.title'), icon: 'waveform', onPress: () => router.push('/music' as never) },
     ]} />
     <Surface><TaskRow icon="sliders" label={t('more.settings')} onPress={() => router.push('/settings' as never)} /><TaskRow icon="help" label={t('help.title')} onPress={() => router.push('/help' as never)} /></Surface>
   </AppShell>

@@ -7,7 +7,7 @@ import { isCriticalSessionActive } from '../runtime'
 import { useApp } from './AppProvider'
 import { OperationStatus } from './library-screens'
 import { useMounted } from './navigation'
-import { AppShell, AppText, Badge, Button, CoverTile, Disclosure, IconTile, SectionCard, SectionHeader, StatusBanner, Surface, SwitchRow, uiStyles } from './primitives'
+import { AppShell, AppText, Badge, Button, CoverTile, Disclosure, LeadIcon, SectionCard, SectionHeader, StatusBanner, Surface, SwitchRow, uiStyles } from './primitives'
 
 /** Original static, direction-neutral physical layout; it contains no private show data. */
 function AudienceDiagram() {
@@ -97,8 +97,8 @@ export function AudienceDisplayPanel() {
       <View style={uiStyles.wrap}><Button label={t(fallback ? 'audience.replace' : 'visual.fallback')} disabled={disabled || !show} onPress={replace} /><Button label={t('audience.remove')} variant="ghost" disabled={disabled || !fallback} onPress={remove} /></View>
       <AppText tone="caption" muted>{t('audience.precedence')}</AppText>
     </SectionCard>
-    <Disclosure title={t('refine.connectionGuide')} leading={<IconTile icon="display" tone="neutral" />}><Surface><AppText>{t('audience.cable')}</AppText><AppText tone="caption" muted>{t('audience.hardware')}</AppText><AudienceDiagram /><AppText>{t('audience.privacy')}</AppText><AppText tone="caption" muted>{t('audience.videoHelp')}</AppText></Surface></Disclosure>
-    <Disclosure title={t('common.diagnostics')} leading={<IconTile icon="info" tone="neutral" />}><Surface><AppText selectable tone="caption">{status ? status.detail : t(failed ? 'state.unavailable' : 'common.loading')}</AppText><Badge label={t(status?.displayDetected ? 'audience.detected' : 'audience.notDetected')} /></Surface></Disclosure>
+    <Disclosure title={t('refine.connectionGuide')} leading={<LeadIcon icon="display" />}><Surface><AppText>{t('audience.cable')}</AppText><AppText tone="caption" muted>{t('audience.hardware')}</AppText><AudienceDiagram /><AppText>{t('audience.privacy')}</AppText><AppText tone="caption" muted>{t('audience.videoHelp')}</AppText></Surface></Disclosure>
+    <Disclosure title={t('common.diagnostics')} leading={<LeadIcon icon="info" />}><Surface><AppText selectable tone="caption">{status ? status.detail : t(failed ? 'state.unavailable' : 'common.loading')}</AppText><Badge label={t(status?.displayDetected ? 'audience.detected' : 'audience.notDetected')} /></Surface></Disclosure>
   </AppShell>
 }
 

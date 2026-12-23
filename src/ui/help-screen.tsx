@@ -4,10 +4,10 @@ import { View } from 'react-native'
 import { space } from '../design'
 import { useI18n, type MessageKey } from '../i18n'
 import type { IconName } from './icons'
-import { AppShell, AppText, Button, Disclosure, Field, IconTile, SectionHeader, Surface, TaskRow } from './primitives'
+import { AppShell, AppText, Button, Disclosure, Field, LeadIcon, SectionHeader, Surface, TaskRow } from './primitives'
 
 function GuideCard({ title, icon, children, initiallyOpen = false }: PropsWithChildren<{ title: string; icon: IconName; initiallyOpen?: boolean }>) {
-  return <Disclosure title={title} initiallyOpen={initiallyOpen} leading={<IconTile icon={icon} />}><Surface>{children}</Surface></Disclosure>
+  return <Disclosure title={title} initiallyOpen={initiallyOpen} leading={<LeadIcon icon={icon} />}><Surface>{children}</Surface></Disclosure>
 }
 
 export function HelpScreen() {
@@ -29,6 +29,6 @@ export function HelpScreen() {
   const matches = guides.filter((guide) => [t(guide.title), ...guide.body.map((key) => t(key))].join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
   return <AppShell current="/more" navigationRoute="/help"><SectionHeader title={t('help.title')} subtitle={t('guide.intro')} /><Field hideLabel icon="search" placeholder={t('use.help.search')} label={t('use.help.search')} value={query} onChange={setQuery} maxLength={256} />{query ? <Button label={t('use.clearSearch')} variant="ghost" onPress={() => setQuery('')} /> : null}
     {!matches.length ? <AppText muted>{t('use.help.noMatches')}</AppText> : <View style={{ gap: space.xs }}>{matches.map((guide, index) => <GuideCard key={guide.title + Boolean(query.trim())} title={t(guide.title)} icon={guide.icon} initiallyOpen={Boolean(query.trim()) || index === 0}>{guide.body.map((key) => <AppText key={key}>{t(key)}</AppText>)}{guide.actions?.map((action) => <TaskRow key={action.route} label={t(action.label)} onPress={() => router.push(action.route as never)} />)}</GuideCard>)}
-    <Disclosure title={t('setup.optional')} leading={<IconTile icon="sparkle" tone="neutral" />}><Surface><AppText>{t('voice.permission')}</AppText><AppText>{t('ai.keyHelp')}</AppText><AppText>{t('ai.cancelHelp')}</AppText></Surface></Disclosure></View>}
+    <Disclosure title={t('setup.optional')} leading={<LeadIcon icon="sparkle" />}><Surface><AppText>{t('voice.permission')}</AppText><AppText>{t('ai.keyHelp')}</AppText><AppText>{t('ai.cancelHelp')}</AppText></Surface></Disclosure></View>}
   </AppShell>
 }

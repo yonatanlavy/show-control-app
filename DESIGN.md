@@ -61,6 +61,7 @@ Three themes, all dark, share one structure. There is no light mode, because the
 | `successSurface` | `#0F2B21` | same | same | Fill behind a finished step |
 | `overlay` | `#000000B8` | same | same | The room behind an open sheet |
 | `blackout` | `#000000` | same | same | Stage blackout: true black, so an OLED screen gives off no light |
+| `coverEdge` | `#FFFFFF1A` | same | same | The fine edge that lifts a dark cover off the dark room |
 | `tagOrange` | `#F79A56` | same | same | The orange song tag |
 <!-- /tokens:color -->
 

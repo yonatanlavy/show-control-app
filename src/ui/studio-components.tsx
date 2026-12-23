@@ -1,10 +1,11 @@
 import { type ReactNode, useState } from 'react'
-import { Image, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
+import { Animated, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { font, opacity, radius, size, space, useThemeColors } from '../design'
 import { type Show } from '../domain'
 import { useI18n } from '../i18n'
 import { AppIcon, type IconName } from './icons'
-import { AppText, Badge, CoverTile, IconTile, uiStyles } from './primitives'
+import { usePressScale } from './motion'
+import { AppText, Button, CoverTile, LeadIcon, uiStyles, useFocusRing } from './primitives'
 
 /** Artwork is presentational: it never starts a preview or mutates song data. */
 export function showArtwork(show: Show): string | undefined {
@@ -19,9 +20,9 @@ export function showArtwork(show: Show): string | undefined {
 }
 
 /** The three-level mark shared with the app icon. */
-export function BrandMark({ large = false }: { large?: boolean }) {
-  const colors = useThemeColors(); const unit = large ? size.coverLarge : size.iconTile
-  return <View accessible={false} importantForAccessibility="no-hide-descendants" style={[styles.brand, { width: unit, height: unit, gap: unit / 12, borderRadius: large ? radius.xl : radius.md, backgroundColor: colors.accentSurface }]}>{[0.34, 0.62, 0.46].map((level, index) => <View key={level} style={{ width: unit / 9, height: unit * level, backgroundColor: index === 1 ? colors.text : colors.accent, borderRadius: radius.round }} />)}</View>
+export function BrandMark() {
+  const colors = useThemeColors(); const unit = size.iconTile
+  return <View accessible={false} importantForAccessibility="no-hide-descendants" style={[styles.brand, { width: unit, height: unit, gap: unit / 12, borderRadius: radius.sm, backgroundColor: colors.accentSurface }]}>{[0.34, 0.62, 0.46].map((level, index) => <View key={level} style={{ width: unit / 9, height: unit * level, backgroundColor: index === 1 ? colors.text : colors.accent, borderRadius: radius.round }} />)}</View>
 }
 
 export function StudioMasthead() {
@@ -35,61 +36,67 @@ export function SectionLabel({ title, trailing }: { title: string; trailing?: Re
 
 /** Shared preparation introduction. Reading content grows; live controls never use it. */
 export function WorkflowHero({ title, body, icon, eyebrow, children }: { title: string; body?: string; icon: IconName; eyebrow?: string; children?: ReactNode }) {
-  const colors = useThemeColors()
-  return <View style={[styles.workflowHero, { backgroundColor: colors.surface }]}><View style={[uiStyles.row, styles.topAligned]}><IconTile icon={icon} /><View style={[uiStyles.grow, styles.toolCopy]}>{eyebrow ? <AppText tone="eyebrow" style={{ color: colors.accent }}>{eyebrow}</AppText> : null}<AppText tone="label" accessibilityRole="header">{title}</AppText>{body ? <AppText tone="caption" muted>{body}</AppText> : null}</View></View>{children}</View>
+  return <View style={styles.workflowHero}><View style={[uiStyles.row, styles.topAligned]}><LeadIcon icon={icon} /><View style={[uiStyles.grow, styles.toolCopy]}>{eyebrow ? <AppText tone="eyebrow" muted>{eyebrow}</AppText> : null}<AppText tone="label" accessibilityRole="header">{title}</AppText>{body ? <AppText tone="caption" muted>{body}</AppText> : null}</View></View>{children}</View>
 }
 
 /** One named task with a full-size target, a readable explanation and focus state. */
-export function ActionCard({ title, detail, icon, onPress, disabled = false, tone = 'accent' }: { title: string; detail?: string; icon: IconName; onPress: () => void; disabled?: boolean; tone?: 'accent' | 'neutral' }) {
+export function ActionCard({ title, detail, icon, onPress, disabled = false }: { title: string; detail?: string; icon: IconName; onPress: () => void; disabled?: boolean }) {
   const colors = useThemeColors(); const { isRTL } = useI18n(); const [focused, setFocused] = useState(false)
-  return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityHint={detail} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} style={({ pressed }) => [styles.actionCard, { backgroundColor: pressed ? colors.surfacePressed : colors.surfaceRaised, opacity: disabled ? opacity.disabled : 1 }, focused && uiStyles.focusRing]}><IconTile icon={icon} tone={tone} /><View style={[uiStyles.grow, styles.toolCopy]}><AppText tone="label">{title}</AppText>{detail ? <AppText tone="caption" muted>{detail}</AppText> : null}</View><AppIcon name="chevron" small rtl={isRTL} tint={colors.textSubtle} /></Pressable>
+  return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityHint={detail} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} style={({ pressed }) => [styles.actionCard, { backgroundColor: pressed ? colors.surfacePressed : colors.surfaceRaised, opacity: disabled ? opacity.disabled : 1 }, focused && uiStyles.focusRing]}><LeadIcon icon={icon} /><View style={[uiStyles.grow, styles.toolCopy]}><AppText tone="label">{title}</AppText>{detail ? <AppText tone="caption" muted>{detail}</AppText> : null}</View><AppIcon name="chevron" small rtl={isRTL} tint={colors.textSubtle} /></Pressable>
 }
 
+/** The first thing a new performer sees: what the app is for, in one line, and the one key that starts it. */
 export function StudioWelcome({ title, body, action }: { title: string; body: string; action?: ReactNode }) {
-  // Two covers peek out behind the mark. Letters on them would only read as cut-off words.
-  return <View style={styles.welcome}><View accessible={false} importantForAccessibility="no-hide-descendants" style={styles.welcomeArt}><View style={styles.welcomeBack}><CoverTile title="left" large plain /></View><View style={styles.welcomeSide}><CoverTile title="right" large plain /></View><BrandMark large /></View><View style={styles.welcomeCopy}><AppText tone="display" accessibilityRole="header" style={styles.welcomeText}>{title}</AppText><AppText muted style={styles.welcomeText}>{body}</AppText></View>{action}</View>
+  return <View style={styles.welcome}><View accessible={false} importantForAccessibility="no-hide-descendants" style={styles.welcomeArt}><View style={styles.welcomeBack}><CoverTile title="stage left" large /></View><View style={styles.welcomeSide}><CoverTile title="stage right" large /></View><View style={styles.welcomeFront}><CoverTile title="centre stage" large /></View></View><View style={styles.welcomeCopy}><AppText tone="display" accessibilityRole="header" style={styles.welcomeText}>{title}</AppText><AppText muted style={styles.welcomeText}>{body}</AppText></View>{action}</View>
 }
 
-/** The current show. Its own artwork, softened, sets the mood behind the same readable card. */
-export function ShowHero({ title, eyebrow, subtitle, artworkUri, badge, action, accessory, children }: { title: string; eyebrow: string; subtitle?: readonly string[]; artworkUri?: string | undefined; badge?: string; action?: ReactNode; accessory?: ReactNode; children?: ReactNode }) {
-  const colors = useThemeColors(); const viewport = useWindowDimensions(); const [failedUri, setFailedUri] = useState<string | undefined>()
-  const stacked = viewport.fontScale > font.scale.stageMax
-  const backdrop = artworkUri && artworkUri !== failedUri ? artworkUri : undefined
-  return <View style={[styles.hero, { backgroundColor: colors.surfaceRaised }]}>{backdrop ? <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={StyleSheet.absoluteFill}><Image source={{ uri: backdrop }} blurRadius={size.icon} resizeMode="cover" fadeDuration={0} onError={() => setFailedUri(backdrop)} style={styles.backdrop} /><View style={[StyleSheet.absoluteFill, { backgroundColor: colors.surface, opacity: opacity.veil }]} /></View> : null}<View style={[styles.heroBody, stacked && styles.stacked]}><CoverTile title={title} uri={artworkUri} large /><View style={[styles.heroCopy, stacked && styles.heroCopyStacked]}><AppText tone="eyebrow" style={{ color: colors.accent }}>{eyebrow}</AppText><AppText tone="title" numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8} accessibilityRole="header">{title}</AppText>{subtitle?.map((line) => <AppText key={line} tone="caption" muted>{line}</AppText>)}{badge ? <Badge label={badge} tone="success" /> : null}</View>{accessory ? <View style={styles.heroAccessory}>{accessory}</View> : null}</View>{children}{action}</View>
+/** Nothing here yet: what will be here, how to start, and no box around it. */
+export function EmptyState({ title, body, children }: { title: string; body?: string; children?: ReactNode }) {
+  return <View style={styles.empty}><View style={styles.emptyCopy}><AppText tone="heading" accessibilityRole="header" style={styles.welcomeText}>{title}</AppText>{body ? <AppText muted style={styles.welcomeText}>{body}</AppText> : null}</View>{children}</View>
 }
 
-export interface ToolItem { readonly id: string; readonly title: string; readonly detail?: string; readonly icon: IconName; readonly onPress: () => void; readonly disabled?: boolean; readonly tone?: 'accent' | 'purple' | 'green' | 'warm' }
-export function ToolGrid({ items }: { items: readonly ToolItem[] }) {
-  const colors = useThemeColors(); const viewport = useWindowDimensions()
-  const [focusedId, setFocusedId] = useState<string | null>(null)
-  const stacked = viewport.width < size.control * 7 || viewport.fontScale > font.scale.stageMax
-  return <View style={styles.toolGrid}>{items.map((item) => {
-    return <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={item.title} accessibilityHint={item.detail} accessibilityState={{ disabled: Boolean(item.disabled) }} disabled={item.disabled} onPress={item.onPress} onFocus={() => setFocusedId(item.id)} onBlur={() => setFocusedId((current) => current === item.id ? null : current)} style={({ pressed }) => [styles.tool, { width: stacked ? '100%' : '48%', backgroundColor: pressed ? colors.surfacePressed : colors.surface, opacity: item.disabled ? opacity.disabled : 1 }, focusedId === item.id && uiStyles.focusRing]}><IconTile icon={item.icon} tone={item.tone ?? 'accent'} /><View style={styles.toolCopy}><AppText tone="label" numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.9}>{item.title}</AppText>{item.detail ? <AppText tone="caption" muted>{item.detail}</AppText> : null}</View></Pressable>
-  })}</View>
-}
-
-export function PrimaryAction({ label, icon, onPress, disabled = false, accessibilityLabel }: { label: string; icon: IconName; onPress: () => void; disabled?: boolean; accessibilityLabel?: string }) {
+/** The current show: its cover across the whole width, its name, and the way in. */
+export function ShowHero({ title, eyebrow, subtitle, artworkUri, action, accessory, children }: { title: string; eyebrow: string; subtitle?: readonly string[]; artworkUri?: string | undefined; action?: ReactNode; accessory?: ReactNode; children?: ReactNode }) {
   const colors = useThemeColors()
-  const [focused, setFocused] = useState(false)
-  return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} style={({ pressed }) => [styles.action, { backgroundColor: colors.accent, opacity: disabled ? opacity.disabled : pressed ? opacity.pressed : 1 }, focused && uiStyles.focusRing]}><AppIcon name={icon} small tint={colors.accentInk} /><AppText tone="label" style={{ color: colors.accentInk, flexShrink: 1, textAlign: 'center' }}>{label}</AppText></Pressable>
+  return <View style={[styles.hero, { backgroundColor: colors.surface }]}><CoverTile title={title} uri={artworkUri} band /><View style={styles.heroBody}>
+    <View style={styles.heroHeading}><View style={styles.heroCopy}><AppText tone="eyebrow" muted>{eyebrow}</AppText><AppText tone="title" numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8} accessibilityRole="header">{title}</AppText>{subtitle?.length ? <AppText tone="caption" muted>{subtitle.join(' · ')}</AppText> : null}</View>{accessory ? <View style={styles.heroAccessory}>{accessory}</View> : null}</View>
+    {children}{action}</View></View>
+}
+
+export interface ToolItem { readonly id: string; readonly title: string; readonly detail?: string; readonly icon: IconName; readonly onPress: () => void; readonly disabled?: boolean }
+export function ToolGrid({ items }: { items: readonly ToolItem[] }) {
+  const viewport = useWindowDimensions(); const stacked = viewport.width < size.control * 7 || viewport.fontScale > font.scale.stageMax
+  return <View style={styles.toolGrid}>{items.map((item) => <ToolTile key={item.id} item={item} stacked={stacked} />)}</View>
+}
+function ToolTile({ item, stacked }: { item: ToolItem; stacked: boolean }) {
+  const colors = useThemeColors(); const { focused, focusHandlers } = useFocusRing(); const { pressStyle, onPressIn, onPressOut } = usePressScale()
+  return <Animated.View style={[stacked ? styles.toolFull : styles.toolHalf, pressStyle]}><Pressable accessibilityRole="button" accessibilityLabel={item.title} accessibilityHint={item.detail} accessibilityState={{ disabled: Boolean(item.disabled) }} disabled={item.disabled} onPress={item.onPress} onPressIn={onPressIn} onPressOut={onPressOut} {...focusHandlers} style={({ pressed }) => [styles.tool, stacked && styles.toolRow, { backgroundColor: pressed ? colors.surfacePressed : colors.surface, opacity: item.disabled ? opacity.disabled : 1 }, focused && uiStyles.focusRing]}><AppIcon name={item.icon} tint={colors.text} /><View style={[styles.toolCopy, stacked && uiStyles.grow]}><AppText tone="label" numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.9}>{item.title}</AppText>{item.detail ? <AppText tone="caption" muted>{item.detail}</AppText> : null}</View></Pressable></Animated.View>
+}
+
+/** The one light key of a preparation screen, with a mark. */
+export function PrimaryAction({ label, icon, onPress, disabled = false, accessibilityLabel }: { label: string; icon: IconName; onPress: () => void; disabled?: boolean; accessibilityLabel?: string }) {
+  return <Button label={label} icon={icon} variant="primary" onPress={onPress} disabled={disabled} accessibilityLabel={accessibilityLabel ?? label} />
 }
 
 const styles = StyleSheet.create({
   topAligned: { alignItems: 'flex-start' },
-  workflowHero: { padding: space.md, borderRadius: radius.xl, gap: space.md },
-  actionCard: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md, borderRadius: radius.lg, minHeight: size.controlLarge },
+  workflowHero: { gap: space.md },
+  actionCard: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.md, borderCurve: 'continuous', minHeight: size.controlLarge },
   masthead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
-  welcome: { paddingVertical: space.lg, gap: space.lg }, welcomeText: { textAlign: 'center' }, welcomeCopy: { gap: space.xs, paddingHorizontal: space.md },
+  welcome: { paddingTop: space.xl, paddingBottom: space.lg, gap: space.xl }, welcomeText: { textAlign: 'center' }, welcomeCopy: { gap: space.sm, paddingHorizontal: space.xs },
   welcomeArt: { height: size.coverPoster, alignItems: 'center', justifyContent: 'center', direction: 'ltr' },
-  welcomeBack: { position: 'absolute', opacity: opacity.muted, transform: [{ translateX: -size.coverLarge * 0.72 }, { rotate: '-10deg' }, { scale: 0.86 }] },
-  welcomeSide: { position: 'absolute', opacity: opacity.muted, transform: [{ translateX: size.coverLarge * 0.72 }, { rotate: '10deg' }, { scale: 0.86 }] },
+  // Three covers under one light: the outer two lean away and sit further back.
+  welcomeFront: { transform: [{ scale: 1.5 }] },
+  welcomeBack: { position: 'absolute', opacity: opacity.muted, transform: [{ translateX: -size.coverLarge * 0.92 }, { rotate: '-8deg' }] },
+  welcomeSide: { position: 'absolute', opacity: opacity.muted, transform: [{ translateX: size.coverLarge * 0.92 }, { rotate: '8deg' }] },
+  empty: { paddingVertical: space.xl, gap: space.lg }, emptyCopy: { gap: space.xs, paddingHorizontal: space.md },
   brand: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', flexShrink: 0, direction: 'ltr' },
-  offline: { flexDirection: 'row', alignItems: 'center', gap: space.xs }, dot: { width: space.xs, height: space.xs, borderRadius: radius.round },
-  hero: { padding: space.md, gap: space.md, borderRadius: radius.xl, overflow: 'hidden' }, backdrop: { width: '100%', height: '100%' },
-  heroBody: { flexDirection: 'row', alignItems: 'center', gap: space.md }, stacked: { flexDirection: 'column', alignItems: 'flex-start' },
-  heroCopy: { flex: 1, minWidth: 0, gap: space.xxs }, heroCopyStacked: { flex: 0, width: '100%' },
-  heroAccessory: { alignSelf: 'flex-start', marginTop: -space.xs, marginEnd: -space.xs },
-  toolGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: space.sm },
-  tool: { borderRadius: radius.xl, padding: space.md, gap: space.sm, minHeight: size.coverLarge }, toolCopy: { gap: space.xxs },
-  action: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs, borderRadius: radius.md, minHeight: size.control, paddingHorizontal: space.md, paddingVertical: space.sm },
+  offline: { flexDirection: 'row', alignItems: 'center', gap: space.xs }, dot: { width: size.dot, height: size.dot, borderRadius: radius.round },
+  hero: { borderRadius: radius.xl, borderCurve: 'continuous', overflow: 'hidden' },
+  heroBody: { padding: space.gutter, gap: space.md },
+  heroHeading: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
+  heroCopy: { flex: 1, minWidth: 0, gap: space.xxs },
+  heroAccessory: { marginTop: -space.xs, marginEnd: -space.xs },
+  toolGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: space.sm }, toolHalf: { width: '48.4%' }, toolFull: { width: '100%' },
+  tool: { flexGrow: 1, borderRadius: radius.lg, borderCurve: 'continuous', padding: space.md, gap: space.lg, minHeight: size.go, justifyContent: 'space-between' }, toolRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: size.controlLarge }, toolCopy: { gap: space.xxs },
 })
