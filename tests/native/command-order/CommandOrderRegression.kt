@@ -73,6 +73,13 @@ fun main() {
     refuseNext = true; send(1, "GO"); expect(settle(), "$refused 1")
     send(2, "GO"); expect(settle(), "GO", "ok 2")
   }
+  // A remote or spoken GO with nothing to do is refused quietly. The show stays usable for the next press.
+  CommandOrderService().run {
+    refuseNext = true; remote("GO"); expect(settle(), "rejected GO")
+    remote("PREVIOUS"); expect(settle(), "PREVIOUS", "accepted PREVIOUS")
+    refuseNext = true; remote("GO", epoch = null); expect(settle(), "rejected GO")
+    send(1, "GO"); expect(settle(), "GO", "ok 1")
+  }
   // With no prepared show there is nothing to protect, and the ordinary refusal stands.
   NativeRemoteCoordinator.setArmed(false)
   CommandOrderService().run { prepared = null; send(1, "GO"); expect(settle(), "FAULT ENGINE_NOT_PREPARED", "ENGINE_NOT_PREPARED 1") }
