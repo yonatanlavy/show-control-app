@@ -88,9 +88,8 @@ function CueDeck({ compact = false, roomy = false, feedback, finished = false, o
 }
 
 export { RehearsalScreen } from './rehearsal-screen'
-const requiredChecks = ['local', 'readable', 'order'] as const
 const recommendedChecks = ['remote', 'output', 'battery', 'notifications', 'venue'] as const
-const checkKey: Record<string, MessageKey> = { local: 'preflight.local', readable: 'preflight.readable', order: 'preflight.order', remote: 'preflight.remote', output: 'preflight.output', battery: 'preflight.battery', notifications: 'preflight.notifications', venue: 'preflight.venue' }
+const checkKey: Record<string, MessageKey> = { remote: 'preflight.remote', output: 'preflight.output', battery: 'preflight.battery', notifications: 'preflight.notifications', venue: 'preflight.venue' }
 function CheckMark({ checked }: { checked: boolean }) {
   const colors = useThemeColors()
   return <View accessible={false} style={[styles.checkMark, checked ? { backgroundColor: colors.success, borderColor: colors.success } : { borderColor: colors.borderStrong }]}>{checked ? <AppIcon name="check" small tint={colors.canvas} /> : null}</View>
@@ -101,14 +100,13 @@ function CheckRow({ label, checked, disabled, onPress }: { label: string; checke
 }
 export function PreflightScreen({ promotion }: NonLiveScreenProps = {}) {
   const identities = useShowIdentities()
-  const router = useRouter(); const mounted = useMounted(); const { t } = useI18n(); const { show, set, libraryState, checks, toggleCheck, session, armShow, prepareTouchSession, busy } = useApp()
+  const router = useRouter(); const mounted = useMounted(); const { t } = useI18n(); const { show, set, libraryState, checks, toggleCheck, rehearsed, setRehearsed, session, armShow, prepareTouchSession, busy } = useApp()
   const [diagnostics, setDiagnostics] = useState(false)
-  const canPrepare = !!show && !!set?.cueOrder.length && requiredChecks.every((key) => checks[key]) && session.engineAvailable && session.phase !== 'preparing' && !busy
+  const canPrepare = !!show && !!set?.cueOrder.length && rehearsed && session.engineAvailable && session.phase !== 'preparing' && !busy
   const needsTouch = needsControllerPreparationFallback(show, set, libraryState.controllerProfiles)
   const canArm = canPrepare && !needsTouch
   const checksDisabled = busy || session.phase === 'preparing'
-  const remaining = requiredChecks.filter((key) => !checks[key]).length
-  // An observed result shown beside the operator's manual confirmations. It never gates Arm by
+  // An observed result shown beside the performer's own answer. It never gates Arm by
   // itself: arming compiles again and refuses on failure, so this only reports what Arm will find.
   const automatic = useMemo(() => {
     if (!show || !set?.cueOrder.length) return null
@@ -117,7 +115,7 @@ export function PreflightScreen({ promotion }: NonLiveScreenProps = {}) {
     const { controllerProfileId: _savedProfile, ...touchShow } = show
     try { return compileRunSnapshot(needsTouch ? touchShow : show, set.id, libraryState.controllerProfiles) } catch { return null }
   }, [libraryState.controllerProfiles, needsTouch, set, show])
-  const armHelp = !set?.cueOrder.length ? t('edge.playlistEmpty') : !session.engineAvailable ? t('preflight.engineUnavailable') : remaining ? t('use.preflight.left', { count: remaining }) : needsTouch ? t('remote.touchTitle') : canArm ? t('use.preflight.ready') : t('common.loading')
+  const armHelp = !set?.cueOrder.length ? t('edge.playlistEmpty') : !session.engineAvailable ? t('preflight.engineUnavailable') : !rehearsed ? t('ready.answerFirst') : needsTouch ? t('remote.touchTitle') : canArm ? t('use.preflight.ready') : t('common.loading')
   // Only after the app itself was closed mid-show. A separate choice: Arm always starts from the beginning.
   const setId = set?.id
   // The offer expires while Preflight may stay open, so look again every minute and just before arming.
@@ -138,16 +136,18 @@ export function PreflightScreen({ promotion }: NonLiveScreenProps = {}) {
   }
   const renderCheck = (key: string) => <CheckRow key={key} label={t(checkKey[key]!)} checked={Boolean(checks[key])} disabled={checksDisabled} onPress={() => toggleCheck(key)} />
   return <AppShell current="/preflight" footer={promotion} actionBar={<><AppText tone="caption" muted accessibilityLiveRegion="polite" style={styles.centered}>{armHelp}</AppText>{savedPlace && session.phase !== 'fault' ? <Button label={savedPlaceLabel} disabled={!canPrepare} accessibilityHint={armHelp} onPress={() => { void armFromPlace() }} /> : null}<Button label={t('preflight.arm')} variant="go" disabled={!canArm} state={session.phase === 'preparing' ? 'loading' : 'idle'} accessibilityHint={armHelp} onPress={() => { void armShow().then((armed) => { if (armed && mounted.current) { router.dismissAll(); router.replace('/run') } }) }} /></>}>
-    <SectionHeader title={t('preflight.title')} subtitle={t('preflight.demo')} /><Surface><View style={uiStyles.row}>{show ? <CoverTile title={show.name} uri={showArtwork(show)} /> : null}<View style={uiStyles.grow}><AppText tone="label">{show?.name ?? t('common.empty')}</AppText><ShowIdentityContext identity={show ? identities.get(show.id) : undefined} /><AppText tone="caption" muted>{set?.name ?? t('preflight.resolve')}</AppText></View></View><Badge label={session.engineAvailable ? t('preflight.engine') : t('preflight.engineUnavailable')} tone={session.engineAvailable ? 'success' : 'warning'} /></Surface><OperationStatus />
+    <SectionHeader title={t('preflight.title')} subtitle={t('preflight.demo')} /><Surface><View style={uiStyles.row}>{show ? <CoverTile title={show.name} uri={showArtwork(show)} /> : null}<View style={uiStyles.grow}><AppText tone="label">{show?.name ?? t('common.empty')}</AppText><ShowIdentityContext identity={show ? identities.get(show.id) : undefined} /><AppText tone="caption" muted>{set?.name ?? t('preflight.resolve')}</AppText></View></View>{session.engineAvailable ? null : <Badge label={t('preflight.engineUnavailable')} tone="warning" />}</Surface><OperationStatus />
     {session.phase === 'fault' ? <Surface><AppText>{t('common.errorHelp')}</AppText><Button label={t('common.diagnostics')} expanded={diagnostics} onPress={() => setDiagnostics(!diagnostics)} />{diagnostics ? <AppText selectable>{session.detail}</AppText> : null}</Surface> : null}
-    {/* The choice sits beside Arm show, so ticking the checks never leaves only the start-over button in view. */}
+    {/* The choice sits beside Arm show, so answering the question never leaves only the start-over button in view. */}
     {savedPlace && session.phase !== 'fault' ? <StatusBanner tone="warning" title={t('checkpoint.title')} body={t('checkpoint.body')} /> : null}
-    <SectionCard icon="shield" title={t('preflight.required')} caption={t('preflight.checksDone', { done: requiredChecks.filter((key) => checks[key]).length, total: requiredChecks.length })}>{automatic ? <StatusBanner tone={automatic.ok ? 'success' : 'warning'} title={automatic.ok ? t('edge.preflight.autoPass') : t('edge.preflight.autoFail', { count: automatic.issues.length })}>{automatic.ok ? null : <Disclosure title={t('common.diagnostics')}><AppText selectable tone="caption">{automatic.issues.map((issue) => issue.message).join('\n')}</AppText></Disclosure>}</StatusBanner> : null}{requiredChecks.map(renderCheck)}</SectionCard>
+    {automatic ? <StatusBanner tone={automatic.ok ? 'success' : 'warning'} title={automatic.ok ? t('edge.preflight.autoPass') : t('edge.preflight.autoFail', { count: automatic.issues.length })}>{automatic.ok ? null : <Disclosure title={t('common.diagnostics')}><AppText selectable tone="caption">{automatic.issues.map((issue) => issue.message).join('\n')}</AppText></Disclosure>}</StatusBanner> : null}
+    <SectionCard icon="shield" title={t('ready.question')} caption={t('ready.questionHelp')}><CheckRow label={t('ready.yes')} checked={rehearsed} disabled={checksDisabled || !set?.cueOrder.length} onPress={() => setRehearsed(!rehearsed)} />{rehearsed ? <AppText tone="caption" muted>{t('ready.remembered')}</AppText> : null}</SectionCard>
     <ControllerPreparationFallback purpose="performance" disabled={!canPrepare} hint={armHelp} onPrepared={() => { if (mounted.current) { router.dismissAll(); router.replace('/run') } }} />
     {/* Silent mode does not mute show music, so the volume reminder is never behind a tap. */}
     <SectionCard icon="music" title={t('use.audio.title')} caption={t('use.audio.media')}><QuietModeControl /><Disclosure title={t('quiet.limits')}><AppText tone="caption" muted>{t('use.audio.dnd')}</AppText>{Platform.OS === 'android' ? <AppText tone="caption" muted>{t('quiet.forceStop')}</AppText> : null}</Disclosure></SectionCard>
     <BackgroundReliabilityPanel />
     <Disclosure title={t('preflight.recommended')} summary={t('preflight.resolve')}><Surface>{recommendedChecks.map(renderCheck)}</Surface></Disclosure>
+    {session.engineAvailable && session.phase !== 'fault' && automatic?.ok !== false ? <Disclosure title={t('common.diagnostics')}><Badge label={t('preflight.engine')} tone="success" /></Disclosure> : null}
   </AppShell>
 }
 
@@ -372,17 +372,15 @@ export { HelpScreen } from './help-screen'
 export function MoreScreen() {
   const router = useRouter(); const { t } = useI18n()
   return <AppShell current="/more"><SectionHeader title={t('refine.backstage')} subtitle={t('workflow.moreHelp')} />
-    <SectionLabel title={t('nav.run')} /><ToolGrid items={[
-      { id: 'preflight', title: t('more.preflight'), icon: 'shield', tone: 'green', onPress: () => router.push('/preflight') },
+    <SectionLabel title={t('more.showTools')} /><ToolGrid items={[
+      { id: 'rehearsal', title: t('nav.rehearsal'), icon: 'rehearse', tone: 'green', onPress: () => router.push('/rehearsal') },
       { id: 'controllers', title: t('more.controllers'), icon: 'remote', tone: 'purple', onPress: () => router.push('/controllers') },
       { id: 'visuals', title: t('visual.title'), icon: 'display', onPress: () => router.push('/audience-display' as never) },
       { id: 'voice', title: t('voice.title'), icon: 'mic', tone: 'green', onPress: () => router.push('/voice' as never) },
     ]} />
-    <SectionLabel title={t('refine.songs')} /><ToolGrid items={[
+    <SectionLabel title={t('more.music')} /><ToolGrid items={[
       { id: 'find', title: t('finder.title'), icon: 'music', tone: 'warm', onPress: () => router.push('/find-music' as never) },
       { id: 'downloads', title: t('download.history'), icon: 'download', onPress: () => router.push('/downloads' as never) },
-    ]} />
-    <SectionLabel title={t('setup.optional')} /><ToolGrid items={[
       { id: 'assistant', title: t('ai.title'), icon: 'sparkle', tone: 'purple', onPress: () => router.push('/assistant' as never) },
       { id: 'music', title: t('music.title'), icon: 'waveform', tone: 'warm', onPress: () => router.push('/music' as never) },
     ]} />

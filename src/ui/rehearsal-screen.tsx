@@ -8,7 +8,7 @@ import { useApp } from './AppProvider'
 import { EmptySelection, OperationStatus } from './library-screens'
 import { ShowIdentityContext, useShowIdentities } from './ShowIdentityContext'
 import { useMounted } from './navigation'
-import { AppShell, AppText, Badge, Button, CoverTile, Disclosure, SectionHeader, Segments, StatusBanner, Surface, uiStyles } from './primitives'
+import { AppShell, AppText, BackLink, Badge, Button, CoverTile, Disclosure, SectionHeader, Segments, StatusBanner, Surface, uiStyles } from './primitives'
 import { PlaylistSummary, SongMetadata, playableDuration } from './song-metadata'
 import { listClock, sourceClock } from './timing'
 import { MetricGrid } from './MetricGrid'
@@ -81,7 +81,7 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
   const resumable = canGetReadyAgain(session)
   const ordinaryUnavailable = exiting || busy || recoveryRequired || session.phase === 'unavailable'
   const perform = (work: () => unknown) => { if (!exitingRef.current && !ordinaryUnavailable) work() }
-  if (!prepared && (!show || !set)) return <EmptySelection current="/rehearsal" title={t('rehearsal.title')} />
+  if (!prepared && (!show || !set)) return <EmptySelection current="/builder" navigationRoute="/rehearsal" title={t('rehearsal.title')} />
   if (!prepared && show && set) {
     const searching = Boolean(query.trim())
     const updateQuery = (value: string) => setWorkspace({ scope, query: value, pane: 'playback' })
@@ -89,10 +89,10 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
       const data = preparationRows.filter((row) => row.kind === kind)
       return data.length ? [{ key: kind, data, heading: <SectionLabel title={t(kind === 'hits' ? 'run.hits' : 'practice.songs')} trailing={<AppText muted>{data.length.toLocaleString(locale)}</AppText>} /> }] : []
     })
-    return <AppShell current="/rehearsal" scroll={false} footer={promotion} actionBar={<><AppText tone="caption" muted style={styles.centered}>{t('practice.silentPrepare')}</AppText><Button label={t('practice.prepare')} icon="rehearse" variant="primary" disabled={busy || liveSession || !set.cueOrder.length || needsControllerPreparationFallback(show, set, libraryState.controllerProfiles)} state={session.phase === 'preparing' ? 'loading' : 'idle'} onPress={() => { Keyboard.dismiss(); void beginRehearsal() }} /></>}>
+    return <AppShell current="/builder" navigationRoute="/rehearsal" scroll={false} footer={promotion} actionBar={<><AppText tone="caption" muted style={styles.centered}>{t('practice.silentPrepare')}</AppText><Button label={t('practice.prepare')} icon="rehearse" variant="primary" disabled={busy || liveSession || !set.cueOrder.length || needsControllerPreparationFallback(show, set, libraryState.controllerProfiles)} state={session.phase === 'preparing' ? 'loading' : 'idle'} onPress={() => { Keyboard.dismiss(); void beginRehearsal() }} /></>}>
       <CollectionViewport<RehearsalRow> sections={sections} resetKey={query} scopeKey={scope} getResetOffset={() => searchOffset.current} keyExtractor={(row) => `${row.kind}:${row.id}`}
         header={<View style={uiStyles.gap}>
-          <SectionHeader title={t('rehearsal.title')} subtitle={t('practice.intro')} /><OperationStatus />
+          <BackLink label={t('workflow.backPlaylist')} disabled={busy || liveSession} onPress={() => router.dismissTo('/builder')} /><SectionHeader title={t('rehearsal.title')} subtitle={t('practice.intro')} /><OperationStatus />
           <Surface><View style={uiStyles.row}><CoverTile title={set.name} uri={showArtwork(show)} /><View style={uiStyles.grow}><AppText tone="heading">{set.name}</AppText><AppText tone="caption" muted>{show.name}</AppText><ShowIdentityContext identity={identities.get(show.id)} /></View></View></Surface>
           <ControllerPreparationFallback purpose="rehearsal" disabled={busy || liveSession || !set.cueOrder.length} />
           <CollectionSearch value={query} onChange={updateQuery} label={t('use.library.findCue')} resultCount={preparationRows.length} totalCount={set.cueOrder.length + set.hitCueIds.length} onLayout={(event) => { searchOffset.current = event.nativeEvent.layout.y }} />

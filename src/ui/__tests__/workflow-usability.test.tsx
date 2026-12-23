@@ -18,13 +18,13 @@ const mockRouter = { push: jest.fn(), replace: jest.fn(), dismissAll: jest.fn(),
 const mockTaskResults: unknown[] = []
 let mockRetry: (() => Promise<unknown>) | null = null
 const mockLibrary = {
-  importAudio: jest.fn(), select: jest.fn(), exportBackup: jest.fn(), shareBackup: jest.fn(), clearError: jest.fn(),
+  importSongs: jest.fn(), select: jest.fn(), exportBackup: jest.fn(), shareBackup: jest.fn(), clearError: jest.fn(),
   getSnapshot: () => ({ shows: [sampleShow] }),
 }
 const mockApp = {
   library: mockLibrary, show: sampleShow, set: sampleShow.sets[0], busy: false, liveSession: false,
   libraryState: { status: 'ready', shows: [sampleShow], controllerProfiles: sampleControllerProfiles, saving: false, selectedShowId: sampleShow.id, selectedSetId: sampleShow.sets[0]!.id, settings: DEFAULT_LIBRARY_SETTINGS },
-  checks: { local: true, readable: true, order: true }, toggleCheck: jest.fn(), armShow: jest.fn(),
+  checks: {}, toggleCheck: jest.fn(), rehearsed: true, setRehearsed: jest.fn(), armShow: jest.fn(),
   error: null, clearError: jest.fn(), retryLastTask: jest.fn(),
   previewLibrarySong: jest.fn(), stopPreview: jest.fn().mockResolvedValue(undefined),
   replay: jest.fn(), previous: jest.fn(), skip: jest.fn(), selectCue: jest.fn(), startCue: jest.fn(),
@@ -54,13 +54,13 @@ const activeJob: DownloadJob = { id: 'loading-job', stage: 'downloading', percen
 
 beforeEach(() => {
   jest.clearAllMocks(); mockTaskResults.length = 0; mockRetry = null
-  mockApp.busy = false; mockApp.liveSession = false; mockApp.checks = { local: true, readable: true, order: true }
+  mockApp.busy = false; mockApp.liveSession = false; mockApp.rehearsed = true
   mockApp.voiceStatus = null
   mockApp.session = { ...mockApp.session, engineAvailable: true, phase: 'ready', selectedCueId: 'opening', pendingCommandIds: [], resumePoint: null }
   mockApp.recoverShow.mockResolvedValue(true)
   mockSavedPlace = null
   mockApp.armShow.mockResolvedValue(false); mockApp.exitShow.mockResolvedValue(true)
-  mockLibrary.select.mockResolvedValue(undefined); mockLibrary.importAudio.mockResolvedValue(null); mockLibrary.shareBackup.mockResolvedValue(undefined)
+  mockLibrary.select.mockResolvedValue(undefined); mockLibrary.importSongs.mockResolvedValue(null); mockLibrary.shareBackup.mockResolvedValue(undefined)
   jest.mocked(MusicDownloads.jobs).mockResolvedValue([]); jest.mocked(MusicDownloads.search).mockResolvedValue([])
   jest.mocked(HelperSettings.read).mockResolvedValue(null); jest.mocked(HelperSettings.save).mockResolvedValue(undefined)
   jest.mocked(HelperSettings.resolve).mockImplementation(async (url, token) => ({ url, token }))
@@ -78,12 +78,12 @@ describe('whole-workflow usability protections without provider requests', () =>
   it.each(['SYSTEM_AUDIO_SUPPRESSED', 'PLAYBACK_FAULT: system_media_muted', 'PLAYBACK_FAULT: dnd_filter_changed'])('explains system audio recovery before a generic playback error: %s', (error) => {
     expect(operationErrorKey(error)).toBe('use.audio.suppressed')
   })
-  it('offers the saved place after the app was killed as a separate choice, behind the same checks', async () => {
+  it('offers the saved place after the app was killed as a separate choice, behind the same answer', async () => {
     const name = new RegExp(`^${messages.en['checkpoint.arm']}`)
     const ordinary = render(wrap(<PreflightScreen />)); expect(ordinary.queryByRole('button', { name })).toBeNull(); ordinary.unmount()
-    mockSavedPlace = { cueId: 'opening', positionMs: 42_300, durationMs: 78_000 }; mockApp.checks = { ...mockApp.checks, order: false }
+    mockSavedPlace = { cueId: 'opening', positionMs: 42_300, durationMs: 78_000 }; mockApp.rehearsed = false
     const screen = render(wrap(<PreflightScreen />)); expect(screen.getByRole('button', { name })).toBeDisabled()
-    mockApp.checks = { ...mockApp.checks, order: true }; screen.rerender(wrap(<PreflightScreen />)); mockApp.armShow.mockResolvedValue(true)
+    mockApp.rehearsed = true; screen.rerender(wrap(<PreflightScreen />)); mockApp.armShow.mockResolvedValue(true)
     await act(async () => { fireEvent.press(screen.getByRole('button', { name: `${messages.en['checkpoint.arm']} · 0:42 · ${sampleShow.cues.opening!.name}` })) })
     expect(mockApp.armShow).toHaveBeenCalledTimes(1); expect(mockApp.armShow).toHaveBeenCalledWith(mockSavedPlace); expect(mockRouter.replace).toHaveBeenCalledWith('/run')
     // An offer that expired while Preflight stayed open arms nothing and disappears.
@@ -187,15 +187,24 @@ describe('whole-workflow usability protections without provider requests', () =>
     expect(screen.getByRole('button', { name: messages.en['preflight.arm'] })).toBeDisabled()
     screen.getAllByRole('checkbox').forEach((check) => expect(check).toBeDisabled())
     fireEvent.press(screen.getByRole('button', { name: messages.en['preflight.arm'] }))
-    expect(mockApp.armShow).not.toHaveBeenCalled(); expect(mockApp.toggleCheck).not.toHaveBeenCalled()
+    expect(mockApp.armShow).not.toHaveBeenCalled(); expect(mockApp.toggleCheck).not.toHaveBeenCalled(); expect(mockApp.setRehearsed).not.toHaveBeenCalled()
   })
 
-  it('keeps a missing required confirmation distinct from unavailable native audio', () => {
-    mockApp.checks.order = false
+  it('asks one plain question and says how long the answer holds', () => {
+    mockApp.rehearsed = false; const screen = render(wrap(<PreflightScreen />))
+    expect(screen.queryByText(messages.en['preflight.engine'])).toBeNull(); expect(screen.queryByText(messages.en['ready.remembered'])).toBeNull()
+    fireEvent.press(screen.getByRole('checkbox', { name: messages.en['ready.yes'] })); expect(mockApp.setRehearsed).toHaveBeenCalledWith(true)
+    mockApp.rehearsed = true; screen.rerender(wrap(<PreflightScreen />))
+    expect(screen.getByRole('checkbox', { name: messages.en['ready.yes'] })).toBeChecked(); expect(screen.getByText(messages.en['ready.remembered'])).toBeTruthy()
+    fireEvent.press(screen.getByRole('button', { name: messages.en['common.diagnostics'] })); expect(screen.getByText(messages.en['preflight.engine'])).toBeTruthy()
+  })
+
+  it('keeps a missing rehearsal answer distinct from unavailable native audio', () => {
+    mockApp.rehearsed = false
     const screen = render(wrap(<PreflightScreen />))
-    expect(screen.getByText(messages.en['use.preflight.left'].replace('{count}', '1'))).toBeTruthy()
+    expect(screen.getByText(messages.en['ready.answerFirst'])).toBeTruthy()
     expect(screen.getByRole('button', { name: messages.en['preflight.arm'] })).toBeDisabled()
-    mockApp.checks.order = true; mockApp.session.engineAvailable = false
+    mockApp.rehearsed = true; mockApp.session.engineAvailable = false
     screen.rerender(wrap(<PreflightScreen />))
     expect(screen.getAllByText(messages.en['preflight.engineUnavailable']).length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: messages.en['preflight.arm'] })).toBeDisabled()
@@ -227,13 +236,13 @@ describe('whole-workflow usability protections without provider requests', () =>
   })
 
   it('imports into the captured playlist once and gives no success notice for picker cancellation', async () => {
-    const picking = deferred<null>(); mockLibrary.importAudio.mockReturnValueOnce(picking.promise)
+    const picking = deferred<null>(); mockLibrary.importSongs.mockReturnValueOnce(picking.promise)
     const screen = render(wrap(<MusicFinderScreen />))
     fireEvent.press(screen.getByRole('button', { name: messages.en['use.import.files'] }))
     const choose = screen.getByRole('button', { name: messages.en['builder.import'] })
     fireEvent.press(choose); fireEvent.press(choose)
-    expect(mockLibrary.importAudio).toHaveBeenCalledTimes(1)
-    expect(mockLibrary.importAudio).toHaveBeenCalledWith(sampleShow.id, sampleShow.sets[0]!.id, undefined, expect.any(AbortSignal), { category: 'ambient', applyPreset: true })
+    expect(mockLibrary.importSongs).toHaveBeenCalledTimes(1)
+    expect(mockLibrary.importSongs).toHaveBeenCalledWith(sampleShow.id, sampleShow.sets[0]!.id, { signal: expect.any(AbortSignal), song: { category: 'ambient', applyPreset: true }, onProgress: expect.any(Function) })
     await act(async () => picking.resolve(null))
     expect(screen.queryByText(messages.en['use.import.added'].replace('{playlist}', sampleShow.sets[0]!.name))).toBeNull()
     expect(mockTaskResults).toEqual([])
@@ -286,17 +295,17 @@ describe('whole-workflow usability protections without provider requests', () =>
   })
 
   it('aborts a retried local import when its screen is left', async () => {
-    mockLibrary.importAudio.mockRejectedValueOnce(new Error('low storage'))
+    mockLibrary.importSongs.mockRejectedValueOnce(new Error('low storage'))
     const screen = render(wrap(<MusicFinderScreen />))
     fireEvent.press(screen.getByRole('button', { name: messages.en['use.import.files'] }))
     fireEvent.press(screen.getByRole('button', { name: messages.en['builder.import'] }))
     await waitFor(() => expect(mockRetry).not.toBeNull())
-    const originalSignal = mockLibrary.importAudio.mock.calls[0]![3] as AbortSignal
+    const originalSignal = (mockLibrary.importSongs.mock.calls[0]![2] as { signal: AbortSignal }).signal
     const retry = mockRetry!; const importing = deferred<null>()
-    mockLibrary.importAudio.mockReturnValueOnce(importing.promise)
+    mockLibrary.importSongs.mockReturnValueOnce(importing.promise)
     let retried!: Promise<boolean>
     act(() => { retried = mockApp.runTask(retry) })
-    const retrySignal = mockLibrary.importAudio.mock.calls[1]![3] as AbortSignal
+    const retrySignal = (mockLibrary.importSongs.mock.calls[1]![2] as { signal: AbortSignal }).signal
     expect(retrySignal).not.toBe(originalSignal); expect(retrySignal.aborted).toBe(false)
     screen.unmount(); expect(retrySignal.aborted).toBe(true)
     await act(async () => { importing.resolve(null); await retried })
@@ -304,14 +313,14 @@ describe('whole-workflow usability protections without provider requests', () =>
   })
 
   it('rejects global Retry after leaving the finder rather than reopening its picker', async () => {
-    mockLibrary.importAudio.mockRejectedValueOnce(new Error('unreadable file'))
+    mockLibrary.importSongs.mockRejectedValueOnce(new Error('unreadable file'))
     const screen = render(wrap(<MusicFinderScreen />))
     fireEvent.press(screen.getByRole('button', { name: messages.en['use.import.files'] }))
     fireEvent.press(screen.getByRole('button', { name: messages.en['builder.import'] }))
     await waitFor(() => expect(mockRetry).not.toBeNull())
     const retry = mockRetry!; screen.unmount()
     await act(async () => { expect(await mockApp.runTask(retry)).toBe(false) })
-    expect(mockLibrary.importAudio).toHaveBeenCalledTimes(1)
+    expect(mockLibrary.importSongs).toHaveBeenCalledTimes(1)
     expect(mockTaskResults).toEqual([])
   })
 

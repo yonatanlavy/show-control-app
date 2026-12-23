@@ -38,7 +38,7 @@ let app: ReturnType<typeof useApp>
 let feedback: ReturnType<typeof useTaskFeedback>
 function Probe() { const value = useApp(); const taskFeedback = useTaskFeedback(); useEffect(() => { app = value; feedback = taskFeedback }, [value, taskFeedback]); return null }
 function mount() { return render(<I18nProvider><AppProvider><Probe /></AppProvider></I18nProvider>) }
-async function confirm() { await act(async () => { app.toggleCheck('local'); app.toggleCheck('readable'); app.toggleCheck('order') }) }
+async function confirm() { await act(async () => { app.setRehearsed(true) }) }
 function deferred() { let resolve!: () => void; const promise = new Promise<void>((done) => { resolve = done }); return { promise, resolve } }
 
 describe('complete arm flow', () => {
@@ -185,8 +185,15 @@ describe('complete arm flow', () => {
     mount(); await confirm(); await act(async () => { expect(await app.armShow()).toBe(true) })
     expect(app.session.phase).toBe('ready'); expect(app.error).toContain('Bluetooth unavailable'); await act(async () => { expect(app.go()).not.toBeNull() })
   })
-  it('rejects confirmations for a newer revision even before its subscription rerenders', async () => {
-    mount(); await confirm(); mockSnapshot = { ...mockSnapshot, shows: [{ ...sampleShow, revisionId: 'newer' }] }
+  it('keeps the rehearsal answer through edits that a rehearsal would not hear, and arms the newer revision', async () => {
+    mount(); await confirm(); const opening = sampleShow.cues.opening!; if (opening.type !== 'audio') throw new Error('Fixture is not audio')
+    mockSnapshot = { ...mockSnapshot, shows: [{ ...sampleShow, revisionId: 'quieter', cues: { ...sampleShow.cues, opening: { ...opening, name: 'New name', gainDb: -6, fadeOutMs: 900 } } }] }
+    await act(async () => { mockListener() }); expect(app.rehearsed).toBe(true)
+    await act(async () => { expect(await app.armShow()).toBe(true) }); expect((mockPrepare.mock.calls[0]![0] as { revisionId: string }).revisionId).toBe('quieter')
+  })
+  it('refuses a reordered show even before its subscription rerenders, and asks again', async () => {
+    const reordered = { ...sampleShow, revisionId: 'newer', sets: sampleShow.sets.map((set) => ({ ...set, cueOrder: [...set.cueOrder].reverse() })) }
+    mount(); await confirm(); mockSnapshot = { ...mockSnapshot, shows: [reordered] }
     await act(async () => { expect(await app.armShow()).toBe(false) }); expect(mockPrepare).not.toHaveBeenCalled()
     await act(async () => { mockListener() }); await confirm(); await act(async () => { expect(await app.armShow()).toBe(true) }); expect((mockPrepare.mock.calls[0]![0] as { revisionId: string }).revisionId).toBe('newer')
   })

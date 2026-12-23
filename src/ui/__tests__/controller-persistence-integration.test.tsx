@@ -254,8 +254,7 @@ it('recovers the actual deleted-mapping workflow through explicit touch preparat
 
 it('retains performance confirmations and defaults back to assigned mode after a touch session', async () => {
   const screen = await mount(); await incompleteProfile(); const expected = preparationIdentity(); const before = durableRows()
-  await act(async () => { expect(await app.prepareTouchSession('performance', expected)).toBe(false); app.toggleCheck('local'); app.toggleCheck('readable') })
-  await act(async () => { expect(await app.prepareTouchSession('performance', expected)).toBe(false); app.toggleCheck('order') })
+  await act(async () => { expect(await app.prepareTouchSession('performance', expected)).toBe(false); app.setRehearsed(true) })
   expect(mockPrepared).toEqual([])
   await act(async () => { expect(await app.prepareTouchSession('performance', expected)).toBe(true) })
   expect(app.session.sessionPurpose).toBe('performance'); expect(app.session.snapshot?.controllerProfile).toBeUndefined(); expect(mockDispatched).toEqual([])

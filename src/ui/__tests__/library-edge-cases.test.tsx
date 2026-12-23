@@ -64,11 +64,11 @@ describe('Builder layout edge cases', () => {
 })
 
 describe('empty selection navigation', () => {
-  it('highlights the route actually shown so the Builder tab still navigates from Rehearsal', () => {
-    const screen = render(wrap(<EmptySelection current="/rehearsal" title={messages.en['rehearsal.title']} />))
+  it('keeps Playlist highlighted on Rehearsal, where the same tab still returns to the playlist', () => {
+    const screen = render(wrap(<EmptySelection current="/builder" navigationRoute="/rehearsal" title={messages.en['rehearsal.title']} />))
     expect(screen.getByRole('header', { name: messages.en['rehearsal.title'] })).toBeTruthy()
-    expect(screen.getByRole('button', { name: messages.en['nav.rehearsal'] }).props.accessibilityState.selected).toBe(true)
-    expect(screen.getByRole('button', { name: messages.en['nav.builder'] }).props.accessibilityState.selected).toBe(false)
+    expect(screen.queryByRole('button', { name: messages.en['nav.rehearsal'] })).toBeNull()
+    expect(screen.getByRole('button', { name: messages.en['nav.builder'] }).props.accessibilityState.selected).toBe(true)
     fireEvent.press(screen.getByRole('button', { name: messages.en['nav.builder'] }))
     expect(mockRouter.dismissTo).toHaveBeenCalledWith('/builder')
   })

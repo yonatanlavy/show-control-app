@@ -39,13 +39,18 @@ export function useSongImport(target: { readonly showId: string; readonly setId:
   return { start, cancel: () => operation.current?.abort(), progress, failures, retry: () => start(failures.map(({ file }) => file)), dismiss: () => setFailures([]) }
 }
 
-/** Progress for several songs, then every file that could not be added, by name. */
+/** Progress for several songs, then every file that could not be added. */
 export function SongImportStatus({ task }: { task: ReturnType<typeof useSongImport> }) {
   const { t } = useI18n(); const { busy } = useApp()
   if (task.progress && task.progress.total > 1) return <StatusBanner title={t('import.progress', { done: task.progress.done, total: task.progress.total })} loading><Button label={t('common.cancel')} onPress={task.cancel} /></StatusBanner>
-  if (!task.failures.length) return null
-  return <StatusBanner title={t('import.failed', { count: task.failures.length })} tone="warning">
-    <View style={uiStyles.gap}>{task.failures.map(({ file, reason }) => <View key={file.sourceUri}><AppText tone="label">{file.displayName}</AppText><AppText tone="caption" muted>{t(operationErrorKey(reason))}</AppText></View>)}</View>
-    <View style={uiStyles.wrap}><Button label={t('common.retry')} disabled={busy} onPress={task.retry} /><Button label={t('common.dismiss')} variant="ghost" onPress={task.dismiss} /></View>
+  return <SongImportFailures failures={task.failures} disabled={busy} onRetry={task.retry} onDismiss={task.dismiss} />
+}
+
+export function SongImportFailures({ failures, disabled, onRetry, onDismiss }: { failures: readonly SongImportFailure[]; disabled: boolean; onRetry: () => void; onDismiss: () => void }) {
+  const { t } = useI18n()
+  if (!failures.length) return null
+  return <StatusBanner title={t('import.failed', { count: failures.length })} tone="warning">
+    <View style={uiStyles.gap}>{failures.map(({ file, reason }) => <View key={file.sourceUri}><AppText tone="label">{file.displayName}</AppText><AppText tone="caption" muted>{t(operationErrorKey(reason))}</AppText></View>)}</View>
+    <View style={uiStyles.wrap}><Button label={t('common.retry')} disabled={disabled} onPress={onRetry} /><Button label={t('common.dismiss')} variant="ghost" onPress={onDismiss} /></View>
   </StatusBanner>
 }

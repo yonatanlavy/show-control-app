@@ -22,18 +22,18 @@ describe('preflight confirmations', () => {
   beforeEach(() => { mockSnapshot = baseSnapshot(); });
   it('accumulates rapid confirmations before a rerender', async () => {
     const screen = render(<I18nProvider><AppProvider><Probe /></AppProvider></I18nProvider>);
-    await act(async () => { toggle('local'); toggle('readable'); toggle('order'); });
-    expect(JSON.parse(screen.getByTestId('checks').props.children)).toMatchObject({ local: true, readable: true, order: true });
-    await act(async () => { toggle('local'); toggle('local'); });
-    expect(JSON.parse(screen.getByTestId('checks').props.children).local).toBe(true);
+    await act(async () => { toggle('output'); toggle('battery'); toggle('venue'); });
+    expect(JSON.parse(screen.getByTestId('checks').props.children)).toMatchObject({ output: true, battery: true, venue: true });
+    await act(async () => { toggle('output'); toggle('output'); });
+    expect(JSON.parse(screen.getByTestId('checks').props.children).output).toBe(true);
   });
   it('invalidates confirmations when the show revision or playlist changes', async () => {
     const screen = render(<I18nProvider><AppProvider><Probe /></AppProvider></I18nProvider>);
-    await act(async () => { toggle('local'); toggle('order'); });
+    await act(async () => { toggle('output'); toggle('venue'); });
     await act(async () => { mockSnapshot = { ...mockSnapshot, shows: [{ ...sampleShow, revisionId: 'changed' }] }; mockListener(); });
-    expect(JSON.parse(screen.getByTestId('checks').props.children)).toMatchObject({ local: false, order: false });
-    await act(async () => { toggle('readable'); toggle('output'); });
-    expect(JSON.parse(screen.getByTestId('checks').props.children)).toMatchObject({ readable: true, output: true, local: false });
+    expect(JSON.parse(screen.getByTestId('checks').props.children)).toMatchObject({ output: false, venue: false });
+    await act(async () => { toggle('battery'); toggle('remote'); });
+    expect(JSON.parse(screen.getByTestId('checks').props.children)).toMatchObject({ battery: true, remote: true, output: false });
     await act(async () => { mockSnapshot = { ...mockSnapshot, selectedSetId: 'another', shows: [{ ...sampleShow, revisionId: 'changed', sets: [...sampleShow.sets, { ...sampleShow.sets[0]!, id: 'another' }] }] }; mockListener(); });
     expect(Object.values(JSON.parse(screen.getByTestId('checks').props.children))).not.toContain(true);
   });
@@ -41,12 +41,12 @@ describe('preflight confirmations', () => {
     const copy = { ...sampleShow, id: 'same-named-copy' };
     mockSnapshot = { ...baseSnapshot(), shows: [sampleShow, copy] };
     const screen = render(<I18nProvider><AppProvider><Probe /></AppProvider></I18nProvider>);
-    await act(async () => { toggle('local'); toggle('readable'); toggle('order'); });
-    expect(JSON.parse(screen.getByTestId('checks').props.children)).toMatchObject({ local: true, readable: true, order: true });
+    await act(async () => { toggle('output'); toggle('battery'); toggle('venue'); });
+    expect(JSON.parse(screen.getByTestId('checks').props.children)).toMatchObject({ output: true, battery: true, venue: true });
     await act(async () => { mockSnapshot = { ...mockSnapshot, selectedShowId: copy.id }; mockListener(); });
     expect(Object.values(JSON.parse(screen.getByTestId('checks').props.children))).not.toContain(true);
-    await act(async () => { toggle('local'); });
-    expect(JSON.parse(screen.getByTestId('checks').props.children)).toMatchObject({ local: true, readable: false, order: false });
+    await act(async () => { toggle('output'); });
+    expect(JSON.parse(screen.getByTestId('checks').props.children)).toMatchObject({ output: true, battery: false, venue: false });
     await act(async () => { mockSnapshot = { ...mockSnapshot, selectedShowId: sampleShow.id }; mockListener(); });
     expect(Object.values(JSON.parse(screen.getByTestId('checks').props.children))).not.toContain(true);
   });
@@ -56,8 +56,8 @@ describe('preflight confirmations', () => {
     const second = { ...sampleShow, id: 'show', revisionId: 'a:rev', sets: [sharedSet] };
     mockSnapshot = { ...baseSnapshot(), shows: [first, second], selectedShowId: first.id, selectedSetId: sharedSet.id };
     const screen = render(<I18nProvider><AppProvider><Probe /></AppProvider></I18nProvider>);
-    await act(async () => { toggle('local'); toggle('readable'); toggle('order'); });
-    expect(JSON.parse(screen.getByTestId('checks').props.children)).toMatchObject({ local: true, readable: true, order: true });
+    await act(async () => { toggle('output'); toggle('battery'); toggle('venue'); });
+    expect(JSON.parse(screen.getByTestId('checks').props.children)).toMatchObject({ output: true, battery: true, venue: true });
     await act(async () => { mockSnapshot = { ...mockSnapshot, selectedShowId: second.id }; mockListener(); });
     expect(Object.values(JSON.parse(screen.getByTestId('checks').props.children))).not.toContain(true);
   });

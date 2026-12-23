@@ -221,10 +221,10 @@ export function SwitchRow({ title, body, value, onValueChange, disabled }: { tit
   return <Pressable accessible={false} focusable={false} disabled={disabled} onPress={() => { onValueChange(!value); haptics.selection() }} style={styles.switchRow}><View testID="switch-row-copy" style={[styles.grow, disabled && styles.disabled]}><AppText tone="label">{title}</AppText>{body ? <AppText tone="caption" muted>{body}</AppText> : null}</View><View style={styles.switchSlot}><Switch accessibilityRole="switch" accessibilityLabel={title} accessibilityHint={body} accessibilityState={{ disabled: Boolean(disabled), checked: value }} value={value} onValueChange={onValueChange} disabled={disabled} trackColor={{ false: colors.border, true: colors.accent }} ios_backgroundColor={colors.border} thumbColor={Platform.OS === 'ios' ? colors.go : value ? colors.accentInk : colors.textMuted} /></View></Pressable>
 }
 
+/** The path to a show: pick it, arrange its songs, run it. Rehearse opens from the playlist, everything else from More. */
 const nav: readonly { key: MessageKey; route: string; icon: IconName }[] = [
   { key: 'nav.library', route: '/', icon: 'library' }, { key: 'nav.builder', route: '/builder', icon: 'list' },
-  { key: 'nav.rehearsal', route: '/rehearsal', icon: 'rehearse' }, { key: 'nav.run', route: '/preflight', icon: 'play' },
-  { key: 'nav.more', route: '/more', icon: 'more' },
+  { key: 'nav.run', route: '/preflight', icon: 'play' }, { key: 'nav.more', route: '/more', icon: 'more' },
 ]
 
 export function NavBar({ current, navigationRoute = current }: { current: string; navigationRoute?: string }) {

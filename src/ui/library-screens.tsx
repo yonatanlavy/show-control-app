@@ -59,9 +59,9 @@ function ControllerRepairNotice({ expectedShow, onReview }: { expectedShow: Show
   return <StatusBanner title={t('common.error')} body={t(reviewFailed ? operationErrorKey(failure) : 'error.controllerRepair')} tone="warning"><Button label={t('remote.reviewButtons')} disabled={busy || liveSession || reviewing} state={reviewing ? 'loading' : 'idle'} onPress={() => { void review() }} /></StatusBanner>
 }
 /** `current` must be the route actually showing it, or NavBar treats the highlighted tab as a no-op. */
-export function EmptySelection({ current = '/builder', title }: { current?: string; title?: string } = {}) {
+export function EmptySelection({ current = '/builder', navigationRoute = current, title }: { current?: string; navigationRoute?: string; title?: string } = {}) {
   const { t } = useI18n(); const router = useRouter(); const { libraryState } = useApp()
-  return <AppShell current={current}><SectionHeader title={title ?? t('library.title')} /><OperationStatus />{libraryState.status === 'ready' ? <SectionCard title={t('library.emptyTitle')} caption={t('library.emptyBody')}><Button label={t('nav.library')} variant="primary" onPress={() => router.replace('/')} /></SectionCard> : null}</AppShell>
+  return <AppShell current={current} navigationRoute={navigationRoute}><SectionHeader title={title ?? t('library.title')} /><OperationStatus />{libraryState.status === 'ready' ? <SectionCard title={t('library.emptyTitle')} caption={t('library.emptyBody')}><Button label={t('nav.library')} variant="primary" onPress={() => router.replace('/')} /></SectionCard> : null}</AppShell>
 }
 type RunTask = ReturnType<typeof useApp>['runTask']
 /** `busy` only disables buttons after a rerender; a second tap before it must not create, copy or delete twice. */
