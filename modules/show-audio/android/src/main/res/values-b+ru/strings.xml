@@ -11,7 +11,7 @@
   <string name="show_audio_notification_active">Шоу идёт · Нажмите для возврата к управлению</string>
   <string name="show_audio_notification_recovery">Аудио остановлено · Откройте Show Control для восстановления</string>
   <string name="show_audio_notification_go">GO</string>
-  <string name="show_audio_notification_previous">Предыдущий</string>
+  <string name="show_audio_notification_previous">Назад</string>
   <string name="show_audio_notification_resume">Продолжить</string>
   <string name="show_audio_notification_stop">Остановить всё</string>
 </resources>

@@ -11,7 +11,7 @@
   <string name="show_audio_notification_active">Show running · Tap to return to controls</string>
   <string name="show_audio_notification_recovery">Audio stopped · Open Show Control to recover</string>
   <string name="show_audio_notification_go">GO</string>
-  <string name="show_audio_notification_previous">Previous</string>
+  <string name="show_audio_notification_previous">Back</string>
   <string name="show_audio_notification_resume">Resume</string>
   <string name="show_audio_notification_stop">Stop all</string>
 </resources>

@@ -1,9 +1,20 @@
-import type { AppLocale, AudioCue, ControllerProfile, Cue, Show, StageTheme, VisualAsset } from '../domain';
+import type { AppLocale, AudioCue, ControllerProfile, Cue, Show, SongTransition, StageTheme, VisualAsset } from '../domain';
 import type { PickedMedia } from '../storage/contracts';
 import type { MusicCategory } from '../music/categories';
 import type { BackupExportOptions, BackupOptions } from '../storage/backup-progress';
 
 export interface SongImportOptions { readonly category?: MusicCategory; readonly downloadId?: string; readonly notes?: string; readonly applyPreset?: boolean }
+
+/** One file that could not be added, kept so the performer can retry it without finding it again. */
+export interface SongImportFailure { readonly file: PickedMedia; readonly reason: string }
+export interface SongImportResult { readonly added: readonly string[]; readonly failures: readonly SongImportFailure[] }
+export interface SongsImportOptions {
+  /** Retry these files instead of opening the picker. */
+  readonly picked?: readonly PickedMedia[];
+  /** `done` counts the file being added now, from 1. */
+  readonly onProgress?: (progress: { readonly done: number; readonly total: number }) => void;
+  readonly signal?: AbortSignal;
+}
 
 export interface LibrarySettings {
   readonly locale: AppLocale;
@@ -83,6 +94,10 @@ export interface LibraryStore {
   removeCue(showId: string, cueId: string): Promise<Show>;
   reorderCues(showId: string, setId: string, cueIds: readonly string[], asHits?: boolean): Promise<Show>;
   importAudio(showId: string, setId: string, picked?: PickedMedia, signal?: AbortSignal, options?: SongImportOptions): Promise<Show | null>;
+  /** Pick several songs at once. They join the playlist in file-name order; one bad file never stops the others. */
+  importSongs(showId: string, setId: string, options?: SongsImportOptions): Promise<SongImportResult | null>;
+  /** What happens between a song and the one after it. Both songs change in one revision. */
+  setTransition(showId: string, setId: string, fromCueId: string, transition: SongTransition): Promise<Show>;
   copyLibrarySong(sourceShowId: string, cueId: string, showId: string, setId: string, category?: MusicCategory): Promise<Show>;
   importVisual(showId: string, picked?: PickedMedia, signal?: AbortSignal, imageOnly?: boolean): Promise<VisualAsset | null>;
   waveform(mediaUri: string, buckets?: number): Promise<readonly number[]>;

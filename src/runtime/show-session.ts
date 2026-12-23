@@ -56,6 +56,10 @@ export interface ShowSessionState {
   readonly progressDurationMs: number | null;
   /** Interrupted: where the run stopped. Ready: where the next GO begins. */
   readonly resumePoint?: ResumePoint | null;
+  /** Where one Back leads: the previous state, a song's own beginning, or the song before. */
+  readonly backTarget?: ResumePoint | null;
+  /** The song that just played to its end, until another one starts or is chosen. */
+  readonly endedCueId?: Id;
   readonly pendingCommandIds: readonly number[];
   readonly lastEvent: EngineEvent | null;
 }
@@ -135,6 +139,8 @@ function initialState(engineAvailable: boolean, detail: string): ShowSessionStat
     progressPositionMs: null,
     progressDurationMs: null,
     resumePoint: null,
+    backTarget: null,
+    endedCueId: '',
     pendingCommandIds: Object.freeze([]),
     lastEvent: null,
   });
@@ -570,6 +576,7 @@ export class ShowSession {
     }
   }
 
+  /** Back: native undoes the last start with its kept place, then the song's beginning, then the song before. It never starts audio. */
   previous(inputFingerprint?: string): number | null { return this.state.snapshot?.schemaVersion === 2 ? this.enqueue({ type: 'PREVIOUS' }, inputFingerprint) : null; }
   skip(inputFingerprint?: string): number | null { return this.state.snapshot?.schemaVersion === 2 ? this.enqueue({ type: 'SKIP' }, inputFingerprint) : null; }
   select(cueId: Id, inputFingerprint?: string): number | null { return this.state.snapshot?.cueOrder.includes(cueId) ? this.enqueue({ type: 'SELECT', cueId }, inputFingerprint) : null; }
@@ -706,7 +713,7 @@ export class ShowSession {
     }
     this.pendingMainGo.clear();
     this.acknowledgements.clear();
-    return { resumePoint, countdownRemainingMs: 0, hasPendingActions: null, mainSequenceVoiceCount: null, progressCueId: '', progressPositionMs: null, progressDurationMs: null, pendingCommandIds: Object.freeze([]) };
+    return { resumePoint, backTarget: null, endedCueId: '', countdownRemainingMs: 0, hasPendingActions: null, mainSequenceVoiceCount: null, progressCueId: '', progressPositionMs: null, progressDurationMs: null, pendingCommandIds: Object.freeze([]) };
   }
 
   private handleCancelledCommands(commands: readonly EngineCommand[]): void {
@@ -759,6 +766,8 @@ export class ShowSession {
           ...work,
           // An owner that reports no place (older bridge) keeps the observed one.
           ...(event.resumePoint || event.phase !== 'interrupted' ? { resumePoint: validResumePoint(event.resumePoint, snapshot) } : {}),
+          backTarget: event.phase === 'interrupted' ? null : validResumePoint(event.backTarget, snapshot),
+          endedCueId: this.endedCue(event, snapshot),
           nativeGeneration: event.generation,
           selectedCueId: event.selectedCueId,
           // A later interrupted observation never downgrades a fault: a faulted
@@ -862,6 +871,17 @@ export class ShowSession {
     });
   }
 
+  /**
+   * A song that ends by itself leaves the native generation unchanged and the next song selected.
+   * GO, Back, Skip and a chosen song all start a new generation or another current song.
+   */
+  private endedCue(event: NativeRunState, snapshot: RunSnapshot): Id {
+    if (snapshot.transportMode !== 'oms' || event.currentCueId || !['ready', 'stopped'].includes(event.phase) || event.generation !== this.state.nativeGeneration) return '';
+    const { currentCueId, endedCueId, selectedCueId } = this.state;
+    if (!currentCueId) return event.selectedCueId === selectedCueId ? endedCueId ?? '' : '';
+    return snapshot.cueOrder.indexOf(currentCueId) === (event.selectedCueId ? snapshot.cueOrder.indexOf(event.selectedCueId) : snapshot.cueOrder.length) - 1 ? currentCueId : '';
+  }
+
   private advancePointer(cueIndex: number, event: EngineEvent | null = null): void {
     const snapshot = this.state.snapshot;
     if (!snapshot || cueIndex < 0 || cueIndex >= snapshot.cueOrder.length) return;
@@ -913,6 +933,8 @@ export class ShowSession {
       progressPositionMs: null,
       progressDurationMs: null,
       resumePoint: null,
+      backTarget: null,
+      endedCueId: '',
       pendingCommandIds: Object.freeze([]),
       lastEvent: null,
     });

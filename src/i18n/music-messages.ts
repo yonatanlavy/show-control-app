@@ -1,5 +1,5 @@
 export const musicEnglish = {
-  'finder.targetMissing': 'Choose an existing show and section in the Builder before adding music.',
+  'finder.targetMissing': 'Choose a show and a playlist before adding music.',
   'download.empty': 'No downloads yet.',
   'category.entrance': 'Walk-on & opening', 'category.volunteerArrival': 'Volunteer arrival', 'category.volunteerExit': 'Volunteer exit',
   'category.transition': 'Scene transition', 'category.audienceMixing': 'Audience mixing', 'category.concentration': 'Writing & concentration',

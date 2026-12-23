@@ -11,7 +11,7 @@
   <string name="show_audio_notification_active">Spectacle en cours · Touchez pour revenir aux commandes</string>
   <string name="show_audio_notification_recovery">Audio arrêté · Ouvrez Show Control pour reprendre la préparation</string>
   <string name="show_audio_notification_go">GO</string>
-  <string name="show_audio_notification_previous">Précédent</string>
+  <string name="show_audio_notification_previous">Retour</string>
   <string name="show_audio_notification_resume">Reprendre</string>
   <string name="show_audio_notification_stop">Tout arrêter</string>
 </resources>

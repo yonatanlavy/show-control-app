@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { AudioCue, Show, VoiceRule } from '../domain';
+import { keepNeighbourTransitions, type AudioCue, type Show, type VoiceRule } from '../domain';
 
 export const operationSchema = z.object({
   kind: z.enum(['setNumber', 'setBoolean', 'setColor', 'createPlaylist', 'copyToPlaylist', 'reverse', 'move', 'voiceRule']),
@@ -49,15 +49,18 @@ export function applyEditOperations(show: Show, setId: string, operations: reado
         order = order.filter((id) => id !== targets[0]!.id);
         order.splice(op.destinationIndex, 0, targets[0]!.id);
       }
-      updated = { ...updated, sets: updated.sets.map((item) => item.id === setId ? { ...item, cueOrder: order } : item) };
+      updated = keepNeighbourTransitions(updated, { ...updated, sets: updated.sets.map((item) => item.id === setId ? { ...item, cueOrder: order } : item) }, setId);
       continue;
     }
     if (op.kind === 'copyToPlaylist' || op.kind === 'createPlaylist') {
       const name = op.textValue?.trim();
       if (!name || (op.kind === 'copyToPlaylist' && targets.length === 0) || (op.kind === 'createPlaylist' && targets.length !== 0)) throw new Error('A new playlist needs a name and an explicit song selection');
       const cues = { ...updated.cues };
-      const order = targets.map((cue) => { const id = newId(); cues[id] = { ...cue, id }; return id; });
-      updated = { ...updated, cues, sets: [...updated.sets, { id: newId(), name, cueOrder: order, hitCueIds: [], transportMode: 'oms' }] };
+      const copies = new Map(targets.map((cue) => { const id = newId(); cues[id] = { ...cue, id }; return [cue.id, id] as const; }));
+      const created = { id: newId(), name, cueOrder: [...copies.values()], hitCueIds: [], transportMode: 'oms' as const };
+      // Songs copied together keep their transition; a song copied without its neighbour waits for GO.
+      const source = { ...updated, sets: [{ ...created, cueOrder: updated.sets.find((item) => item.id === setId)!.cueOrder.map((id) => copies.get(id) ?? id) }] };
+      updated = keepNeighbourTransitions(source, { ...updated, cues, sets: [...updated.sets, created] }, created.id);
       continue;
     }
     if (op.kind === 'voiceRule') {

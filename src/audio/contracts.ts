@@ -98,6 +98,8 @@ export interface NativeRunState {
   readonly transitionRefusal?: { readonly code: string; readonly message: string } | null;
   /** Interrupted: where the run stopped. Ready: where the next GO begins. Absent on older bridges. */
   readonly resumePoint?: ResumePoint | null;
+  /** Where one Back (`PREVIOUS`) leads, with the kept place. Null when there is nothing further back; absent on older bridges. */
+  readonly backTarget?: ResumePoint | null;
   readonly countdownRemainingMs: number;
   readonly playbackRate?: number;
 }

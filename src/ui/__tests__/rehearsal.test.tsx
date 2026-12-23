@@ -164,7 +164,8 @@ describe('complete rehearsal UI with the real session provider', () => {
 
   it.each(['rehearsal', 'run'] as const)('shows native voice capacity through full, paused, stale and stopped states in %s', async (surface) => {
     const screen = mount(); await prepare(screen)
-    if (surface === 'run') screen.rerender(appView('run'))
+    // On Run the count belongs to the Hits panel, where a full engine changes what a tap does.
+    if (surface === 'run') { screen.rerender(appView('run')); expect(screen.queryByLabelText(`${messages.en['refine.voices']}: 0 / 8`)).toBeNull(); fireEvent.press(screen.getByRole('button', { name: messages.en['run.hits'] })) }
     const label = (count: number) => `${messages.en['refine.voices']}: ${count} / 8`
     expect(screen.getByLabelText(label(0))).toBeTruthy()
     await publish({ phase: 'playing', currentCueId: 'opening', currentCueIndex: 0, activeVoiceCount: 8 })
@@ -262,7 +263,7 @@ describe('complete rehearsal UI with the real session provider', () => {
     expect(screen.getByRole('button', { name: messages.en['run.fade'].replace('{seconds}', '2') })).toBeEnabled()
     expect(screen.getByRole('button', { name: `${messages.en['run.next']} · Tension bed` })).toBeEnabled()
     fireEvent.press(screen.getByRole('button', { name: messages.en['common.cancel'] }))
-    expect(screen.getByLabelText(`${messages.en['refine.voices']}: 8 / 8`)).toBeTruthy()
+    expect(screen.queryByLabelText(`${messages.en['refine.voices']}: 8 / 8`)).toBeNull()
     expect(mockDispatch).not.toHaveBeenCalled(); expect(mockUrgent).not.toHaveBeenCalled()
   })
 

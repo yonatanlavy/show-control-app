@@ -11,7 +11,7 @@
   <string name="show_audio_notification_active">العرض يعمل · انقر للعودة إلى التحكم</string>
   <string name="show_audio_notification_recovery">توقف الصوت · افتح Show Control للاستعادة</string>
   <string name="show_audio_notification_go">GO</string>
-  <string name="show_audio_notification_previous">السابق</string>
+  <string name="show_audio_notification_previous">رجوع</string>
   <string name="show_audio_notification_resume">استئناف</string>
   <string name="show_audio_notification_stop">إيقاف الكل</string>
 </resources>
