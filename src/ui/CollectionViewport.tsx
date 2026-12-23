@@ -1,7 +1,7 @@
 import { type ReactElement, type ReactNode, useCallback, useContext, useEffect, useRef } from 'react'
 import { Keyboard, KeyboardAvoidingView, Platform, SectionList, StyleSheet, View } from 'react-native'
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
-import { radius, space, useThemeColors } from '../design'
+import { space, useThemeColors } from '../design'
 import { KeyboardAvoidanceContext } from './keyboard-avoidance'
 
 export interface CollectionSection<Item> {
@@ -43,7 +43,7 @@ export function CollectionViewport<Item>({ sections, renderItem, keyExtractor, h
     scroll(requested)
   }, [getResetOffset, resetKey, scopeKey, scroll])
   return <KeyboardAvoidingView enabled={!keyboardManagedByShell} style={styles.viewport} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={insets?.top ?? 0}>
-    <SectionList<Item, CollectionSection<Item>> ref={list} testID="collection-viewport" style={styles.viewport}
+    <SectionList<Item, CollectionSection<Item>> ref={list} testID="collection-viewport" style={[styles.viewport, styles.bleed]}
     onLayout={(event) => {
       const height = event.nativeEvent.layout.height
       const previous = viewportHeight.current; viewportHeight.current = height
@@ -56,16 +56,15 @@ export function CollectionViewport<Item>({ sections, renderItem, keyExtractor, h
     keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
     contentContainerStyle={styles.content} ListHeaderComponent={header} ListFooterComponent={footer}
     renderSectionHeader={({ section }) => section.heading ? <View style={[styles.heading, compactHeadings && styles.compactHeading, stickyHeaders && { backgroundColor: colors.canvas }]}>{section.heading}</View> : null}
-    renderItem={({ item, index, section }) => <View style={[styles.cell, { backgroundColor: colors.surface }, index === 0 && styles.first, index === section.data.length - 1 && styles.last]}>{renderItem(item, index, section.key)}</View>}
+    renderItem={({ item, index, section }) => <View style={{ backgroundColor: colors.canvas }}>{renderItem(item, index, section.key)}</View>}
   /></KeyboardAvoidingView>
 }
 
 const styles = StyleSheet.create({
   viewport: { flex: 1, minHeight: 0 },
-  content: { paddingBottom: space.md },
-  heading: { paddingTop: space.lg, paddingBottom: space.sm },
+  // The list itself reaches the screen edges, so a pressed row's fill is never cut off at the page margin.
+  bleed: { marginHorizontal: -space.gutter },
+  content: { paddingBottom: space.xl, paddingHorizontal: space.gutter },
+  heading: { paddingTop: space.xl, paddingBottom: space.xs },
   compactHeading: { paddingTop: space.xs },
-  cell: { paddingHorizontal: space.sm },
-  first: { paddingTop: space.xxs, borderTopStartRadius: radius.xl, borderTopEndRadius: radius.xl },
-  last: { paddingBottom: space.xxs, borderBottomStartRadius: radius.xl, borderBottomEndRadius: radius.xl },
 })

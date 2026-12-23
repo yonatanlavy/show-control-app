@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, AppState, BackHandler, Keyboard, ScrollView, useWindowDimensions, View } from 'react-native'
-import { font, size, space, useThemeColors } from '../design'
+import { font, space, useThemeColors } from '../design'
 import { canonicalColor, type AudioCue, type Show, type ShowSet, type SongTransition } from '../domain'
 import { useI18n, type MessageKey } from '../i18n'
 import { categoryPreset, categoryTags, SONG_DEFAULTS, songCategories } from '../music/categories'
@@ -12,7 +12,7 @@ import { TransitionPicker, useTransitionCopy } from './SongTransition'
 import { MetricGrid } from './MetricGrid'
 import { tagInk } from './song-metadata'
 import { parseSeconds, sourceClock } from './timing'
-import { AppText, Badge, Button, ChoiceChip, CoverTile, Disclosure, Field, IconButton, SectionCard, Segments, StatusBanner, Surface, SwitchRow, TaskRow, uiStyles, ValueSlider } from './primitives'
+import { AppText, Badge, Button, ChoiceChip, CoverTile, Disclosure, Field, IconButton, SectionCard, Segments, StatusBanner, SwitchRow, TaskRow, uiStyles, ValueSlider } from './primitives'
 
 export { sourceClock } from './timing'
 
@@ -82,7 +82,6 @@ export function SongEditor({ cue, show, set, section, onSection, onOpenSong, onC
   const neighbour = (step: number) => editable[editable.indexOf(cue.id) + step]
   const contextual = !legacy && orderedSong
   const unavailable = busy || saving || libraryState.saving
-  const compact = viewport.width < size.contentMax || viewport.fontScale > font.scale.stageMax
   const stackedIdentity = viewport.fontScale > font.scale.stageMax
   const startBehavior = contextual ? transitions.starting(cue.id) : null
   const endBehavior = contextual ? transitions.ending(cue.id, t('use.editor.manualEnd'))
@@ -237,11 +236,11 @@ return <View style={uiStyles.gap}><ValueSlider label={t(label)} value={ms / 1000
     <View style={uiStyles.row}><View style={{ marginStart: -space.sm, marginEnd: -space.xs }}><IconButton label={t('workflow.backPlaylist')} icon="back" disabled={unavailable} onPress={() => requestLeave(onClose)} /></View><View style={uiStyles.grow}><AppText tone="caption" muted numberOfLines={1}>{set.name}</AppText><AppText tone="label">{t('editor.title')}</AppText></View>{editable.length > 1 ? ([['previous', -1], ['next', 1]] as const).map(([direction, step]) => { const id = neighbour(step); return <IconButton key={direction} label={t(direction === 'next' ? 'editor.nextSong' : 'editor.previousSong') + (id ? ` · ${show.cues[id]!.name}` : '')} icon={direction === 'next' ? 'down' : 'up'} disabled={!id || unavailable} onPress={() => { if (id) requestLeave(() => onOpenSong(id)) }} /> }) : null}<View><Badge label={t(saveFailed ? 'studio.notSaved' : saving || libraryState.saving ? 'studio.saving' : dirty ? 'studio.unsaved' : 'studio.saved')} tone={saveFailed || dirty ? 'warning' : saving ? 'neutral' : 'success'} /></View></View>
     {!keyboardVisible ? <Segments keepInline={viewport.width > viewport.height} options={(['audio', 'playback', 'details'] as const).map((value) => ({ value, label: t(`use.editor.${value}`) }))} selected={section} onChange={(value) => { onSection(value); scroll.current?.scrollTo({ y: 0, animated: false }) }} /> : null}
     </View>
-    <Surface>
-      <View style={[uiStyles.row, stackedIdentity && { flexDirection: 'column', alignItems: 'center' }]}><CoverTile title={draft.name} uri={artwork?.localUri} hero={!compact} large={compact} /><View style={[uiStyles.grow, stackedIdentity && { alignItems: 'center', gap: space.xxs }]}><AppText accessibilityRole="header" accessibilityLabel={draft.name || cue.name} tone="title" numberOfLines={2} adjustsFontSizeToFit maxFontSizeMultiplier={font.scale.stageMax} style={stackedIdentity ? { textAlign: 'center' } : undefined}>{draft.name || cue.name}</AppText><AppText tone="caption" muted>{asset ? `${asset.codec.toUpperCase()} · ${number(asset.sampleRate / 1000)} kHz` : t('studio.missingAudio')}</AppText></View></View>
-      <Disclosure title={t('use.editor.savedBehavior')} summary={[startBehavior, endBehavior].filter(Boolean).join(' · ')}><MetricGrid items={[{ label: t('studio.length'), value: sourceClock((trimEnd - draft.trimInMs) / (draft.playbackRate ?? 1)) }, { label: t('studio.speed'), value: `${number(draft.playbackRate ?? 1)}×` }, { label: t('studio.volume'), value: `${number(draft.gainDb)} dB` }]} /><View style={uiStyles.wrap}>{startBehavior ? <Badge label={startBehavior} tone="accent" /> : null}<Badge label={endBehavior} /></View><AppText tone="caption" muted>{t('studio.autosave')}</AppText></Disclosure>
+    <View style={[uiStyles.gap, { paddingVertical: space.xs }]}>
+      <View style={[uiStyles.row, { gap: space.md }, stackedIdentity && { flexDirection: 'column', alignItems: 'center' }]}><CoverTile title={draft.name} uri={artwork?.localUri} large /><View style={[uiStyles.grow, stackedIdentity && { alignItems: 'center', gap: space.xxs }]}><AppText accessibilityRole="header" accessibilityLabel={draft.name || cue.name} tone="title" numberOfLines={2} adjustsFontSizeToFit maxFontSizeMultiplier={font.scale.stageMax} style={stackedIdentity ? { textAlign: 'center' } : undefined}>{draft.name || cue.name}</AppText><AppText tone="caption" muted>{asset ? `${asset.codec.toUpperCase()} · ${number(asset.sampleRate / 1000)} kHz` : t('studio.missingAudio')}</AppText></View></View>
       <View style={uiStyles.row}><View style={uiStyles.grow}><Button label={t(playing ? 'studio.pausePreview' : previewing ? 'studio.resumePreview' : 'studio.playPreview')} icon={playing ? 'pause' : 'play'} variant="primary" disabled={!playable || unavailable} onPress={() => { if (playing) void runTask(pausePreview, { silent: true }); else if (previewing) void runTask(resumePreview, { silent: true }); else audition(false, activePosition) }} /></View><IconButton label={t('editor.stopPreview')} icon="stop" onPress={() => { setPosition(draft.trimInMs); void runTask(stopPreview, { silent: true }) }} /></View>
-    </Surface>
+      <Disclosure title={t('use.editor.savedBehavior')} summary={[startBehavior, endBehavior].filter(Boolean).join(' · ')}><MetricGrid items={[{ label: t('studio.length'), value: sourceClock((trimEnd - draft.trimInMs) / (draft.playbackRate ?? 1)) }, { label: t('studio.speed'), value: `${number(draft.playbackRate ?? 1)}×` }, { label: t('studio.volume'), value: `${number(draft.gainDb)} dB` }]} /><View style={uiStyles.wrap}>{startBehavior ? <Badge label={startBehavior} tone="accent" /> : null}<Badge label={endBehavior} /></View><AppText tone="caption" muted>{t('studio.autosave')}</AppText></Disclosure>
+    </View>
     {saveFailed ? <StatusBanner title={t('studio.notSaved')} body={t('editor.savedError')} tone="warning"><Button label={t('common.retry')} disabled={unavailable || lastChange.current?.kind === 'draft' && !validDraft} onPress={() => { if (pending.current > 0) return; if (lastChange.current?.kind === 'draft') savePendingDraft(lastChange.current.afterSave); else if (lastChange.current) save(lastChange.current.changes) }} />{saveError ? <Disclosure title={t('common.diagnostics')}><AppText selectable tone="caption">{saveError}</AppText></Disclosure> : null}</StatusBanner> : null}
     {dirty ? <StatusBanner title={t('studio.unsaved')} body={t(validDraft ? 'use.editor.draftHelp' : 'use.editor.invalidDraft')} tone="warning"><Button label={t('use.editor.saveDraft')} disabled={unavailable || !validDraft} onPress={() => savePendingDraft()} /></StatusBanner> : null}
     <AppText tone="caption" muted accessibilityLiveRegion="polite">{t(`use.editor.${section}Help`)}</AppText>

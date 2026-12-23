@@ -7,14 +7,14 @@ import { AppIcon } from './icons'
 import { AppText, Button, Field, IconButton, SectionCard, Surface, uiStyles, useFocusRing } from './primitives'
 import type { IconName } from './icons'
 import { isolateName } from './CueTitle'
-import { useSheetEntrance } from './motion'
+import { useSheetMotion } from './motion'
 import { useMounted } from './navigation'
 import { checkedName, validLibraryName } from '../library/names'
 
-export function CollectionRow({ title, subtitle, hint = subtitle, indicator = 'chevron', leading, children, action, label = title, onPress, disabled = false, selected = false, last = false, numbered = false }: PropsWithChildren<{ title: string; subtitle?: string | undefined; hint?: string | undefined; indicator?: 'chevron' | 'play'; leading?: ReactNode; action?: ReactNode; label?: string; onPress: () => void; disabled?: boolean; selected?: boolean; last?: boolean; numbered?: boolean }>) {
+export function CollectionRow({ title, subtitle, hint = subtitle, indicator = 'chevron', leading, children, action, label = title, onPress, disabled = false, selected = false, last = false, numbered = false, slim = false }: PropsWithChildren<{ title: string; subtitle?: string | undefined; hint?: string | undefined; indicator?: 'chevron' | 'play'; leading?: ReactNode; action?: ReactNode; label?: string; onPress: () => void; disabled?: boolean; selected?: boolean; last?: boolean; numbered?: boolean; /** The mark before the name is a number or an icon, not a cover. */ slim?: boolean }>) {
   const colors = useThemeColors(); const { isRTL } = useI18n(); const { focused, focusHandlers } = useFocusRing()
   // The hairline starts at the text edge, so artwork columns read as one group.
-  return <View style={styles.collection}><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint} accessibilityState={{ disabled, selected }} disabled={disabled} onPress={onPress} {...focusHandlers} style={({ pressed }) => [styles.collectionMain, pressed && { opacity: opacity.muted }, focused && uiStyles.focusRing, disabled && { opacity: opacity.disabled }]}>{leading}<View style={[uiStyles.grow, styles.collectionCopy]}><AppText tone="label" numberOfLines={2}>{isolateName(title, isRTL)}</AppText>{subtitle ? <AppText tone="caption" muted numberOfLines={2}>{subtitle}</AppText> : null}{children}</View>{!action || selected ? <AppIcon name={selected ? 'check' : indicator} small rtl={isRTL && indicator === 'chevron'} tint={selected ? colors.accent : colors.textSubtle} /> : null}</Pressable>{action}{last ? null : <View pointerEvents="none" style={[styles.separator, leading ? numbered ? styles.separatorNumbered : styles.separatorInset : undefined, { backgroundColor: colors.borderSubtle }]} />}</View>
+  return <View style={styles.collection}><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint} accessibilityState={{ disabled, selected }} disabled={disabled} onPress={onPress} {...focusHandlers} style={({ pressed }) => [styles.collectionMain, pressed && { backgroundColor: colors.surfacePressed }, focused && uiStyles.focusRing, disabled && { opacity: opacity.disabled }]}>{leading}<View style={[uiStyles.grow, styles.collectionCopy]}><AppText tone="label" numberOfLines={2}>{isolateName(title, isRTL)}</AppText>{subtitle ? <AppText tone="caption" muted numberOfLines={2}>{subtitle}</AppText> : null}{children}</View>{!action || selected ? <AppIcon name={selected ? 'check' : indicator} small rtl={isRTL && indicator === 'chevron'} tint={selected ? colors.accent : colors.textSubtle} /> : null}</Pressable>{action}{last ? null : <View pointerEvents="none" style={[styles.separator, leading ? numbered ? styles.separatorNumbered : slim ? styles.separatorSlim : styles.separatorInset : undefined, { backgroundColor: colors.borderSubtle }]} />}</View>
 }
 
 /** A titled card, or a plain card when hosted inside a Disclosure that already names it. */
@@ -25,9 +25,11 @@ export function PanelFrame({ hosted = false, title, icon, children }: PropsWithC
 /** One native modal, bounded to the viewport. It never overlays an armed Run. */
 export function WorkflowDialog({ title, children, onDismiss, dismissDisabled = false }: PropsWithChildren<{ title: string; onDismiss: () => void; dismissDisabled?: boolean }>) {
   const colors = useThemeColors(); const { t, isRTL } = useI18n(); const viewport = useWindowDimensions()
-  const entrance = useSheetEntrance(space.xxl)
-  const close = () => { if (!dismissDisabled) onDismiss() }
-  return <Modal transparent animationType="none" onRequestClose={close} statusBarTranslucent><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[styles.modal, { backgroundColor: colors.overlay }]}><Pressable accessible={false} importantForAccessibility="no" disabled={dismissDisabled} onPress={close} style={StyleSheet.absoluteFill} /><Animated.View style={[styles.dialogFrame, { maxHeight: viewport.height - space.xxl }, entrance]}><SafeAreaView edges={['bottom', 'left', 'right']} style={[styles.dialog, { backgroundColor: colors.surface, direction: isRTL ? 'rtl' : 'ltr' }]} accessibilityViewIsModal><View style={[uiStyles.row, styles.dialogHeader]}><AppText tone="title" accessibilityRole="header" accessibilityLabel={title} numberOfLines={2} maxFontSizeMultiplier={font.scale.stageMax} adjustsFontSizeToFit style={uiStyles.grow}>{title}</AppText><IconButton label={t('common.close')} icon="close" onPress={close} disabled={dismissDisabled} /></View><ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.dialogContent}>{children}</ScrollView></SafeAreaView></Animated.View></KeyboardAvoidingView></Modal>
+  const { close, handlers, measure, sheetStyle, roomStyle } = useSheetMotion(viewport.height * 0.6, onDismiss, dismissDisabled)
+  return <Modal transparent animationType="none" onRequestClose={close} statusBarTranslucent><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.modal}><Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.overlay }, roomStyle]} /><Pressable accessible={false} importantForAccessibility="no" disabled={dismissDisabled} onPress={close} style={StyleSheet.absoluteFill} />
+    <Animated.View onLayout={(event) => measure(event.nativeEvent.layout.height)} style={[styles.dialogFrame, { maxHeight: viewport.height - space.xxl }, sheetStyle]}><SafeAreaView edges={['bottom', 'left', 'right']} style={[styles.dialog, { backgroundColor: colors.surface, direction: isRTL ? 'rtl' : 'ltr' }]} accessibilityViewIsModal>
+      <View {...handlers}><View accessible={false} style={[styles.handle, { backgroundColor: colors.border }]} /><View style={[uiStyles.row, styles.dialogHeader]}><AppText tone="heading" accessibilityRole="header" accessibilityLabel={title} numberOfLines={2} maxFontSizeMultiplier={font.scale.stageMax} adjustsFontSizeToFit style={uiStyles.grow}>{title}</AppText><IconButton label={t('common.close')} icon="close" emphasis onPress={close} disabled={dismissDisabled} /></View></View>
+      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.dialogContent}>{children}</ScrollView></SafeAreaView></Animated.View></KeyboardAvoidingView></Modal>
 }
 
 export function TextEntryForm({ initialValue, label, confirmLabel, placeholder, onConfirm, onCancel, onValueChange, multiline = false, allowEmpty = false, libraryName = false }: { initialValue: string; label: string; confirmLabel: string; placeholder?: string; onConfirm: (value: string) => Promise<boolean>; onCancel: () => void; onValueChange?: (value: string) => void; multiline?: boolean; allowEmpty?: boolean; libraryName?: boolean }) {
@@ -45,14 +47,16 @@ export function TextEntryForm({ initialValue, label, confirmLabel, placeholder, 
 
 const styles = StyleSheet.create({
   collection: { flexDirection: 'row', alignItems: 'center' },
-  collectionMain: { flex: 1, minHeight: size.coverRow + space.md, flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.xs, borderRadius: radius.md },
+  // The pressed fill reaches a little past the cover, so it reads as the whole row.
+  collectionMain: { flex: 1, minHeight: size.coverRow + space.md, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.xs, marginStart: -space.xs, paddingStart: space.xs, borderRadius: radius.md, borderCurve: 'continuous' },
   collectionCopy: { gap: size.iconStroke },
   // One hairline above the edge: the next list cell paints its own background from that edge on.
-  separator: { position: 'absolute', bottom: StyleSheet.hairlineWidth, start: 0, end: 0, height: StyleSheet.hairlineWidth }, separatorInset: { start: size.coverRow + space.sm }, separatorNumbered: { start: size.coverRow + size.icon + space.xs + space.sm },
+  separator: { position: 'absolute', bottom: StyleSheet.hairlineWidth, start: 0, end: 0, height: StyleSheet.hairlineWidth }, separatorInset: { start: size.coverRow + space.md }, separatorSlim: { start: size.icon + space.md }, separatorNumbered: { start: size.coverRow + size.icon + space.xs + space.md },
   modal: { flex: 1, justifyContent: 'flex-end', alignItems: 'center', paddingTop: space.xxl },
   dialogFrame: { width: '100%', maxWidth: size.contentMax, flexShrink: 1 },
   // The sheet extends below the frame so its entrance never shows a gap at the screen edge.
-  dialog: { width: '100%', borderTopStartRadius: radius.xl, borderTopEndRadius: radius.xl, flexShrink: 1, marginBottom: -space.xxl, paddingBottom: space.xxl },
-  dialogHeader: { paddingStart: space.lg, paddingEnd: space.sm, paddingTop: space.md, paddingBottom: space.xs },
+  dialog: { width: '100%', borderTopStartRadius: radius.xl, borderTopEndRadius: radius.xl, borderCurve: 'continuous', flexShrink: 1, marginBottom: -space.xxl, paddingBottom: space.xxl },
+  handle: { width: space.xl + space.xxs, height: space.xxs, borderRadius: radius.round, alignSelf: 'center', marginTop: space.xs },
+  dialogHeader: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.xs },
   dialogContent: { paddingHorizontal: space.lg, paddingTop: space.xs, paddingBottom: space.lg, gap: space.sm },
 })

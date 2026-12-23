@@ -44,7 +44,7 @@ export function TransitionGap({ show, set, cueId, disabled, onPress }: { show: D
   const text = copy.ending(cueId)
   const ink = automatic ? colors.accent : colors.textMuted
   return <Pressable testID={`transition-${cueId}`} accessibilityRole="button" accessibilityLabel={`${t('transition.title', { name: show.cues[cueId]?.name ?? cueId })}: ${text}`} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} {...focusHandlers}
-    style={({ pressed }) => [styles.gap, pressed && { opacity: opacity.muted }, focused && [uiStyles.focusRing, styles.innerRing], disabled && { opacity: opacity.disabled }]}>
+    style={({ pressed }) => [styles.gap, pressed && { backgroundColor: colors.surfacePressed }, focused && [uiStyles.focusRing, styles.innerRing], disabled && { opacity: opacity.disabled }]}>
     <View style={styles.rail}><View style={[styles.line, { backgroundColor: automatic ? colors.accent : colors.border }]} /></View>
     <AppText tone={automatic ? 'eyebrow' : 'caption'} style={{ color: ink, flexShrink: 1 }}>{text}</AppText><AppIcon name="chevron-down" small tint={ink} />
   </Pressable>
@@ -53,9 +53,9 @@ export function TransitionGap({ show, set, cueId, disabled, onPress }: { show: D
 function Choice({ label, body, selected, disabled, onPress }: { label: string; body: string; selected: boolean; disabled: boolean; onPress: () => void }) {
   const colors = useThemeColors(); const { focused, focusHandlers } = useFocusRing()
   return <Pressable accessibilityRole="radio" accessibilityLabel={label} accessibilityHint={body} accessibilityState={{ checked: selected, disabled }} disabled={disabled} onPress={() => { if (!selected) { onPress(); haptics.selection() } }} {...focusHandlers}
-    style={({ pressed }) => [styles.choice, { backgroundColor: selected ? colors.accentSurface : colors.control, borderColor: selected ? colors.accent : colors.transparent }, pressed && { backgroundColor: colors.surfacePressed }, focused && uiStyles.focusRing, disabled && { opacity: opacity.disabled }]}>
+    style={({ pressed }) => [styles.choice, { backgroundColor: selected ? colors.accentSurface : colors.surfaceRaised }, pressed && { backgroundColor: colors.surfacePressed }, focused && uiStyles.focusRing, disabled && { opacity: opacity.disabled }]}>
     <View style={[styles.mark, { borderColor: selected ? colors.accent : colors.borderStrong }]}>{selected ? <View style={[styles.dot, { backgroundColor: colors.accent }]} /> : null}</View>
-    <View style={uiStyles.grow}><AppText tone="label" style={selected ? { color: colors.accent } : undefined}>{label}</AppText><AppText tone="caption" muted>{body}</AppText></View>
+    <View style={[uiStyles.grow, styles.choiceCopy]}><AppText tone="label">{label}</AppText><AppText tone="caption" muted>{body}</AppText></View>
   </Pressable>
 }
 
@@ -81,12 +81,12 @@ export function TransitionPicker({ show, set, cueId, disabled, onChange, duratio
 
 const styles = StyleSheet.create({
   // A full 48-dp target that takes over the padding of the song above it, so the playlist stays compact.
-  gap: { minHeight: size.control, marginTop: -space.sm, flexDirection: 'row', alignItems: 'center', gap: space.xs, borderRadius: radius.md },
+  gap: { minHeight: size.control, marginTop: -space.xs, flexDirection: 'row', alignItems: 'center', gap: space.xs, borderRadius: radius.md },
   // The next song's own background starts right below, so the ring is drawn inside.
   innerRing: { outlineOffset: -space.xxs },
   // Same column as the song numbers: the rail visibly joins one number to the next.
   rail: { width: size.icon, alignSelf: 'stretch', alignItems: 'center', paddingVertical: space.sm }, line: { width: size.iconStroke, flex: 1, borderRadius: radius.round, backgroundColor: color.border },
-  choices: { gap: space.xs },
-  choice: { minHeight: size.controlLarge, flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.sm, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth },
+  choices: { gap: space.xs }, choiceCopy: { gap: size.iconStroke },
+  choice: { minHeight: size.controlLarge, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.lg, borderCurve: 'continuous' },
   mark: { width: size.icon, height: size.icon, borderRadius: radius.round, borderWidth: size.iconStroke, alignItems: 'center', justifyContent: 'center' }, dot: { width: space.sm, height: space.sm, borderRadius: radius.round },
 })

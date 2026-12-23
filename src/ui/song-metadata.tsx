@@ -5,7 +5,7 @@ import type { AudioCue, MediaAsset, Show, ShowSet, TransportMode } from '../doma
 import { useI18n, type MessageKey } from '../i18n'
 import { AppText, Badge, uiStyles } from './primitives'
 import { MetricGrid } from './MetricGrid'
-import { sourceClock } from './timing'
+import { listClock } from './timing'
 
 /** A song's own colour tag. It names a fixed hue, so it never follows the theme accent. */
 export const tagInk = { red: color.danger, yellow: color.warning, green: color.success, blue: color.accent, purple: color.purpleAccent, orange: color.tagOrange } as const
@@ -22,7 +22,7 @@ export function PlaylistSummary({ show, set }: { show: Show; set: ShowSet }) {
   const { t, locale } = useI18n(); const overview = playlistOverview(show, set)
   return <View style={uiStyles.gap}><MetricGrid items={[
     { label: t('practice.songs'), value: overview.cues.toLocaleString(locale) },
-    { label: t('refine.audioPass'), value: overview.audioMs === null ? t('common.notMeasured') : sourceClock(overview.audioMs), neutral: overview.audioMs !== null },
+    { label: t('refine.audioPass'), value: overview.audioMs === null ? t('common.notMeasured') : listClock(overview.audioMs), neutral: overview.audioMs !== null },
     { label: t('run.hits'), value: overview.hits.toLocaleString(locale) },
   ]} />{overview.loops ? <AppText tone="caption" muted>{t('refine.loopTiming')}</AppText> : null}</View>
 }

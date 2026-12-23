@@ -1,6 +1,6 @@
-import { Geist_400Regular, Geist_600SemiBold, Geist_700Bold } from '@expo-google-fonts/geist'
+import { Geist_400Regular, Geist_600SemiBold } from '@expo-google-fonts/geist'
 import { GeistMono_500Medium } from '@expo-google-fonts/geist-mono'
-import { Heebo_400Regular, Heebo_600SemiBold, Heebo_700Bold } from '@expo-google-fonts/heebo'
+import { Heebo_400Regular, Heebo_600SemiBold } from '@expo-google-fonts/heebo'
 import { useFonts } from 'expo-font'
 import { Stack, usePathname, useRouter } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
@@ -92,7 +92,7 @@ function SessionStack() {
 }
 
 export default function RootLayout() {
-  const [loaded, error] = useFonts({ Geist: Geist_400Regular, GeistMedium: Geist_600SemiBold, GeistBold: Geist_700Bold, GeistMono: GeistMono_500Medium, Heebo: Heebo_400Regular, HeeboMedium: Heebo_600SemiBold, HeeboBold: Heebo_700Bold })
+  const [loaded, error] = useFonts({ Geist: Geist_400Regular, GeistMedium: Geist_600SemiBold, GeistMono: GeistMono_500Medium, Heebo: Heebo_400Regular, HeeboMedium: Heebo_600SemiBold })
   const fontsReady = useStartupFontReadiness(loaded || Boolean(error))
   return <SafeAreaProvider><I18nProvider><AppProvider><SessionFontPolicy loaded={loaded}><StatusBar style="light" /><FontsReadyContext.Provider value={fontsReady}><LiveRouteGuard /><SessionStack /><StartupCover fontsReady={fontsReady} /></FontsReadyContext.Provider></SessionFontPolicy></AppProvider></I18nProvider></SafeAreaProvider>
 }

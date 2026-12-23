@@ -143,7 +143,8 @@ Read these before implementation:
 - [Library backup format](docs/library-backup-format.md): portable ZIP encoding, bounds, and recovery rules.
 - [Architecture](docs/architecture.md): domain, native engine, command, persistence, bundle, controller, and commercial boundaries.
 - [Reliability protocol](docs/reliability-protocol.md): safe failure, operational drills, the physical-device matrix, and evidence language.
-- [Design system](docs/design-system.md): tokens, native primitives, the fixed Run motor map, accessibility, EN/HE, and RTL.
+- [DESIGN.md](DESIGN.md): how the app looks, moves and answers a touch.
+- [Design system](docs/design-system.md): what each screen must do and keep safe, native primitives, the fixed Run motor map, accessibility, EN/HE, and RTL.
 - [UI refinement plan](docs/ui-refinement-plan.md): inspected design references, shared components, per-screen changes, and defaults.
 - [Edge/combinations ledger](docs/refinement-edge-cases.md): 60 examined edges and 10 risky combinations, with fixes and evidence levels.
 - [Music library](docs/music-library.md): bundled music packages, cue direction, and import paths.

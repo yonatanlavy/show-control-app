@@ -10,13 +10,13 @@ import { ShowIdentityContext, useShowIdentities } from './ShowIdentityContext'
 import { useMounted } from './navigation'
 import { AppShell, AppText, BackLink, Badge, Button, CoverTile, Disclosure, SectionHeader, Segments, StatusBanner, Surface, uiStyles } from './primitives'
 import { PlaylistSummary, SongMetadata, playableDuration } from './song-metadata'
-import { listClock, sourceClock } from './timing'
-import { MetricGrid } from './MetricGrid'
+import { listClock } from './timing'
+import { isEnding, SongClock } from './CueDeck'
 import { CollectionRow } from './workflow-components'
 import { CollectionSearch, collectionSearchMatches } from './CollectionSearch'
 import { CollectionViewport, type CollectionSection } from './CollectionViewport'
 import { haptics } from './haptics'
-import { SectionLabel, showArtwork } from './studio-components'
+import { ScreenIdentity, SectionLabel, showArtwork } from './studio-components'
 import { playbackReadout } from '../runtime/playback-readout'
 import { canPauseResumeSession, hasOnlyIndependentVoices } from '../runtime/show-session'
 import { VoiceCapacity } from './VoiceCapacity'
@@ -91,9 +91,9 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
     })
     return <AppShell current="/builder" navigationRoute="/rehearsal" scroll={false} footer={promotion} actionBar={<><AppText tone="caption" muted style={styles.centered}>{t('practice.silentPrepare')}</AppText><Button label={t('practice.prepare')} icon="rehearse" variant="primary" disabled={busy || liveSession || !set.cueOrder.length || needsControllerPreparationFallback(show, set, libraryState.controllerProfiles)} state={session.phase === 'preparing' ? 'loading' : 'idle'} onPress={() => { Keyboard.dismiss(); void beginRehearsal() }} /></>}>
       <CollectionViewport<RehearsalRow> sections={sections} resetKey={query} scopeKey={scope} getResetOffset={() => searchOffset.current} keyExtractor={(row) => `${row.kind}:${row.id}`}
-        header={<View style={uiStyles.gap}>
+        header={<View style={uiStyles.largeGap}>
           <BackLink label={t('workflow.backPlaylist')} disabled={busy || liveSession} onPress={() => router.dismissTo('/builder')} /><SectionHeader title={t('rehearsal.title')} subtitle={t('practice.intro')} /><OperationStatus />
-          <Surface><View style={uiStyles.row}><CoverTile title={set.name} uri={showArtwork(show)} /><View style={uiStyles.grow}><AppText tone="heading">{set.name}</AppText><AppText tone="caption" muted>{show.name}</AppText><ShowIdentityContext identity={identities.get(show.id)} /></View></View></Surface>
+          <ScreenIdentity title={set.name} subtitle={show.name} artworkUri={showArtwork(show)}><ShowIdentityContext identity={identities.get(show.id)} /></ScreenIdentity>
           <ControllerPreparationFallback purpose="rehearsal" disabled={busy || liveSession || !set.cueOrder.length} />
           <CollectionSearch value={query} onChange={updateQuery} label={t('use.library.findCue')} resultCount={preparationRows.length} totalCount={set.cueOrder.length + set.hitCueIds.length} onLayout={(event) => { searchOffset.current = event.nativeEvent.layout.y }} />
           {searching && !preparationRows.length ? <StatusBanner title={t('use.library.noCues')} body={t('use.library.searchHelp')}><Button label={t('use.library.clearSearch')} onPress={() => updateQuery('')} /></StatusBanner> : null}
@@ -135,6 +135,7 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
     {pane === 'songs' ? <AppText tone="caption" muted>{t('practice.selectionHelp')}</AppText> : pane === 'hits' ? <AppText tone="caption" muted>{t('practice.hitsHelp')}</AppText> : null}
   </View>
   const short = viewport.height < size.control * 11 && viewport.width > viewport.height
+  const compactClock = short || viewport.fontScale > font.scale.stageMax
   const safety = <>
     <View style={styles.controlSlot}><Button stageSafe compact icon="stop" label={t('recovery.stop')} onPress={stopAll} /></View>
     <View style={styles.controlSlot}><Button stageSafe compact label={t('recovery.fade')} variant="danger" onPress={panic} /></View>
@@ -150,16 +151,16 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
           const cue = names[row.id]; const media = cue?.type === 'audio' ? cue.mediaAsset : undefined
           const duration = cue?.type === 'audio' ? listClock(playableDuration(cue, media)) : undefined
           const ordinal = String(row.index + 1).padStart(2, '0')
-          return <CollectionRow title={cue?.name ?? row.id} label={`${ordinal} · ${cue?.name ?? row.id}${duration ? ` · ${duration}` : ''}`} subtitle={duration} hint={t(row.kind === 'hits' ? session.phase === 'paused' ? 'use.run.resume' : 'practice.hitsHelp' : 'practice.selectionHelp')} indicator={row.kind === 'hits' ? 'play' : 'chevron'} leading={<AppText tone="caption" muted style={styles.ordinal}>{ordinal}</AppText>} selected={row.kind === 'songs' && selected === row.id} last={index === paneRows.length - 1} disabled={ordinaryUnavailable || row.kind === 'hits' && session.phase === 'paused'} onPress={() => perform(() => row.kind === 'hits' ? triggerHit(row.id) : selectCue(row.id))} />
+          return <CollectionRow slim title={cue?.name ?? row.id} label={`${ordinal} · ${cue?.name ?? row.id}${duration ? ` · ${duration}` : ''}`} subtitle={duration} hint={t(row.kind === 'hits' ? session.phase === 'paused' ? 'use.run.resume' : 'practice.hitsHelp' : 'practice.selectionHelp')} indicator={row.kind === 'hits' ? 'play' : 'chevron'} leading={<AppText tone="caption" muted style={styles.ordinal}>{ordinal}</AppText>} selected={row.kind === 'songs' && selected === row.id} last={index === paneRows.length - 1} disabled={ordinaryUnavailable || row.kind === 'hits' && session.phase === 'paused'} onPress={() => perform(() => row.kind === 'hits' ? triggerHit(row.id) : selectCue(row.id))} />
         }}
         footer={pane === 'playback' ? <View style={styles.playback}>
-          <Surface raised>
-            <View style={uiStyles.row}><CoverTile title={current?.name ?? t(finished ? 'refine.finished' : 'common.ready')} uri={audio?.artworkAssetId ? snapshot!.visualAssets?.[audio.artworkAssetId]?.localUri : undefined} /><View style={uiStyles.grow}><AppText tone="caption" muted>{t('run.now')}</AppText><CueTitle name={current?.name ?? t(finished ? 'refine.finished' : 'common.ready')} /></View></View>
+          <View style={styles.now}>
+            <View style={uiStyles.row}><CoverTile title={current?.name ?? t(finished ? 'refine.finished' : 'common.ready')} uri={audio?.artworkAssetId ? snapshot!.visualAssets?.[audio.artworkAssetId]?.localUri : undefined} /><View style={uiStyles.grow}><AppText tone="eyebrow" style={{ color: ['running', 'fading'].includes(session.phase) ? colors.accent : colors.textMuted }}>{t(['running', 'fading', 'paused'].includes(session.phase) || finished ? 'run.now' : 'live.readyNow')}</AppText><CueTitle name={current?.name ?? t(finished ? 'refine.finished' : 'common.ready')} /></View></View>
             {audio ?
-              <MetricGrid items={[{ label: t(loop ? 'run.loopPosition' : 'run.elapsed'), value: timing.elapsedMs !== null ? sourceClock(timing.elapsedMs) : t('common.notMeasured'), neutral: timing.kind !== 'unknown' }, { label: t(loop ? 'run.loopRemaining' : 'run.remaining'), value: timing.remainingMs !== null ? sourceClock(timing.remainingMs) : t('common.notMeasured'), neutral: timing.kind !== 'unknown' }]} />
+              <View style={styles.songClock}><SongClock timing={timing} loop={loop} clock={compactClock ? 'time' : 'clockSmall'} ending={isEnding({ phase: session.phase, loop, elapsedMs: timing.elapsedMs, remainingMs: timing.remainingMs })} /></View>
               : <Button stageSafe compact label={t('recovery.replay')} disabled={ordinaryUnavailable || finished} onPress={() => perform(replay)} />}
-          </Surface>
-          <Surface><View accessible accessibilityRole="text" accessibilityLabel={`${t('run.next')}: ${names[session.nextCueId]?.name ?? t('common.complete')}`} style={styles.next}><AppText tone="caption" muted>{t('run.next')}</AppText><CueTitle name={names[session.nextCueId]?.name ?? t('common.complete')} tone="label" /></View></Surface>
+          </View>
+          <View accessible accessibilityRole="text" accessibilityLabel={`${t('run.next')}: ${names[session.nextCueId]?.name ?? t('common.complete')}`} style={[styles.next, { borderTopColor: colors.borderSubtle }]}><AppText tone="eyebrow" muted>{t('run.next')}</AppText><CueTitle name={names[session.nextCueId]?.name ?? t('common.complete')} tone="label" style={uiStyles.grow} /></View>
           {finished ? <StatusBanner title={t('refine.finished')} body={t('refine.restart')} tone="success" /> : null}
           {audio ? <Disclosure key={scope} title={t('practice.seekTools')}><Surface>
               <RehearsalWaveform audio={audio} library={library} sourcePositionMs={sourcePosition} disabled={!canSeek || busy} retryDisabled={exiting || busy} onSeek={(positionMs) => perform(() => seek(audio.id, positionMs))} />
@@ -186,14 +187,14 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
   </SafeAreaView>
 }
 const styles = StyleSheet.create({
-  header: { gap: space.xs }, centered: { textAlign: 'center' }, ordinal: { fontVariant: ['tabular-nums'] },
+  header: { gap: space.xs }, centered: { textAlign: 'center' }, ordinal: { fontVariant: ['tabular-nums'], minWidth: size.icon }, songClock: { gap: space.lg },
   liveState: { alignItems: 'center' },
   footerShort: { paddingVertical: space.xs },
   headerActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space.xs },
   exitAction: { flexShrink: 1, maxWidth: '100%' },
   controlRow: { flexDirection: 'row', gap: space.xs, direction: 'ltr' }, controlSlot: { flex: 1, minWidth: 0 },
-  shell: { flex: 1 }, workspace: { flex: 1, minHeight: 0, padding: space.md, width: '100%', maxWidth: size.contentMax, alignSelf: 'center' },
-  playback: { gap: space.md, paddingTop: space.xs }, next: { gap: space.xxs }, listFooter: { gap: space.sm, paddingTop: space.md, paddingBottom: space.sm },
+  shell: { flex: 1 }, workspace: { flex: 1, minHeight: 0, paddingHorizontal: space.gutter, paddingTop: space.md, width: '100%', maxWidth: size.contentMax, alignSelf: 'center' },
+  playback: { gap: space.md, paddingTop: space.xs }, now: { gap: space.lg }, next: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.md }, listFooter: { gap: space.sm, paddingTop: space.md, paddingBottom: space.sm },
   previewRow: { paddingVertical: space.sm, gap: space.xs, borderBottomWidth: StyleSheet.hairlineWidth }, lastPreview: { borderBottomWidth: 0 },
-  footer: { paddingHorizontal: space.md, paddingVertical: space.sm, gap: space.xs, borderTopWidth: StyleSheet.hairlineWidth, width: '100%', maxWidth: size.contentMax, alignSelf: 'center', direction: 'ltr' },
+  footer: { paddingHorizontal: space.gutter, paddingVertical: space.sm, gap: space.xs, borderTopWidth: StyleSheet.hairlineWidth, width: '100%', maxWidth: size.contentMax, alignSelf: 'center', direction: 'ltr' },
 })

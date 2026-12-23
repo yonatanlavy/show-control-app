@@ -5,7 +5,7 @@ import { checkedHelperUrl, HelperSettings, MusicDownloads } from '../music/downl
 import { isCriticalSessionActive } from '../runtime/critical-session-gate'
 import { useApp } from './AppProvider'
 import { useMounted } from './navigation'
-import { Button, Field, SectionCard, StatusBanner, uiStyles } from './primitives'
+import { Button, Field, SectionCard, StatusBanner, uiStyles, QuietProgress } from './primitives'
 
 type SetupAction = 'save' | 'test' | 'forget'
 
@@ -68,7 +68,7 @@ export function DownloadHelperSetup() {
     })
   }
   return <SectionCard icon="remote" title={t('download.helper')} caption={t('download.helperHelp')}>
-    {loading ? <StatusBanner title={t('common.loading')} loading /> : failed ? <StatusBanner title={t('common.error')} body={t('error.downloadHelper')} tone="warning"><Button label={t('common.retry')} disabled={locked} onPress={() => { if (!mounted.current || locked || isCriticalSessionActive()) return; setLoading(true); setReadVersion((value) => value + 1) }} /></StatusBanner> : null}
+    {loading ? <QuietProgress label={t('common.loading')} /> : failed ? <StatusBanner title={t('common.error')} body={t('error.downloadHelper')} tone="warning"><Button label={t('common.retry')} disabled={locked} onPress={() => { if (!mounted.current || locked || isCriticalSessionActive()) return; setLoading(true); setReadVersion((value) => value + 1) }} /></StatusBanner> : null}
     <Field label={t('download.address')} value={address} onChange={(value) => { if (!mounted.current || locked || operation.current || isCriticalSessionActive()) return; draftVersion.current += 1; addressEdited.current = true; setAddress(value) }} url maxLength={4096} disabled={locked} invalid={invalidAddress} placeholder="http://192.168.1.20:8765" {...(invalidAddress ? { helper: t('download.addressHelp') } : {})} />
     <Field label={t('download.code')} value={code} onChange={(value) => { if (!mounted.current || locked || operation.current || isCriticalSessionActive()) return; draftVersion.current += 1; setCode(value) }} secret maxLength={512} disabled={locked} placeholder={sameSaved ? '••••••••' : ''} {...(needsCode ? { helper: t('download.pairingRequired') } : {})} />
     <View style={uiStyles.wrap}>

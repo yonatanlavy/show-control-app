@@ -57,5 +57,7 @@ export function useRunCopy(session: ShowSessionState) {
   })()
 
   const endedHint = session.endedCueId && session.selectedCueId ? t('live.ended', { number: number(session.selectedCueId) }) : null
-  return { back, outlookLine, nextHint, endedHint, number, duration }
+  /** The next song starts by itself, so the line that says so is worth the accent. */
+  const automatic = outlook?.kind === 'crossfades' || outlook?.kind === 'follows'
+  return { back, outlookLine, automatic, nextHint, endedHint, number, duration }
 }

@@ -13,8 +13,8 @@ import { deflateSync, inflateSync } from 'node:zlib'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const check = process.argv.includes('--check')
 const source = JSON.parse(readFileSync(join(root, 'assets/icons/icons.json'), 'utf8'))
-const tokens = JSON.parse(readFileSync(join(root, 'src/design/tokens.json'), 'utf8'))
-const ink = (name) => [1, 3, 5].map((at) => Number.parseInt(tokens.color[name].$value.slice(at, at + 2), 16))
+// The app icon has its own inks, so a change to the app's palette never repaints what is on the home screen.
+const ink = (name) => [1, 3, 5].map((at) => Number.parseInt(source.brand[name].slice(at, at + 2), 16))
 
 const crcTable = Array.from({ length: 256 }, (_, index) => { let value = index; for (let bit = 0; bit < 8; bit += 1) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1; return value >>> 0 })
 const crc = (bytes) => { let value = 0xffffffff; for (const byte of bytes) value = crcTable[(value ^ byte) & 255] ^ (value >>> 8); return (value ^ 0xffffffff) >>> 0 }

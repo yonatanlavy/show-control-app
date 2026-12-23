@@ -26,6 +26,8 @@ Expo, React, React Native, Apple, iOS, iPad, iPhone, App Store, Android, Google 
 
 The app must not ship commercial music or other media without redistribution rights. User-imported show files remain the user's responsibility and are not relicensed by the app. Demo tones, fonts, icons, images, translations, content packs, and templates require per-asset provenance and license records before release. The current font packages and any source-owned assets remain subject to their packaged license files.
 
+The twelve covers in `assets/covers` are original drawings made by `scripts/generate-covers.mjs` in this repository, and are covered by its license. They use no photograph, font, logo or third-party artwork.
+
 The owner-supplied market map under `docs/research/` is research provenance, not application code, a product endorsement, or permission to copy third-party material beyond the excerpt/source rules already embodied there. Its linked pages and product claims belong to their respective owners and require fresh verification before public reuse.
 
 ## Commercial additions

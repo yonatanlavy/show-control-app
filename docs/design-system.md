@@ -1,5 +1,7 @@
 # Design system: Midnight stage instrument
 
+> **[DESIGN.md](../DESIGN.md) decides how the app looks, moves and answers a touch** (23 December 2026). This document keeps what each screen must do, what must stay safe, and why. Older passages below on color, type, radii, card edges, icon tiles, cover letters, monospaced clocks and the 150 ms motion limit are history: `DESIGN.md` replaces them. The fixed Run geometry, the safety rules and the ten-language rules still hold.
+
 The owner removed the bottom promotional panel on 26 October 2026. All application routes now use the complete screen without a promotional footer or placeholder; Settings has no purchase panel for removing it. Historical promotion-component guidance below applies only to retained dormant components. Run, Recovery and prepared Rehearsal safety geometry is unchanged.
 
 ## Approved parity design extension

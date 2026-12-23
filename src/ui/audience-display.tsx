@@ -7,15 +7,15 @@ import { isCriticalSessionActive } from '../runtime'
 import { useApp } from './AppProvider'
 import { OperationStatus } from './library-screens'
 import { useMounted } from './navigation'
-import { AppShell, AppText, Badge, Button, CoverTile, Disclosure, IconTile, SectionCard, SectionHeader, StatusBanner, Surface, SwitchRow, uiStyles } from './primitives'
+import { AppShell, AppText, Badge, Button, CoverTile, Disclosure, LeadIcon, SectionCard, SectionHeader, StatusBanner, Surface, SwitchRow, uiStyles } from './primitives'
 
 /** Original static, direction-neutral physical layout; it contains no private show data. */
 function AudienceDiagram() {
   const colors = useThemeColors(); const { t } = useI18n()
   return <View accessible={false} importantForAccessibility="no-hide-descendants" style={styles.diagram}>
-    <View style={[styles.screen, { backgroundColor: colors.canvas, borderColor: colors.borderStrong }]}><View style={[styles.screenInside, { borderColor: colors.accentSurface }]}><AppText tone="display" style={{ color: colors.accent }}>♪</AppText><AppText tone="caption">{t('audience.screen')}</AppText></View></View>
+    <View style={[styles.screen, { backgroundColor: colors.canvas, borderColor: colors.borderStrong }]}><View style={styles.screenInside}><CoverTile title={t('visual.title')} /><AppText tone="caption">{t('audience.screen')}</AppText></View></View>
     <View style={[styles.stand, { backgroundColor: colors.borderStrong }]} />
-    <View style={styles.physicalRow}><View style={[styles.phone, { backgroundColor: colors.surfaceRaised, borderColor: colors.borderStrong }]}><View style={[styles.phoneSlot, { backgroundColor: colors.borderStrong }]} /><View style={[styles.privateControl, { backgroundColor: colors.accentSurface }]}><AppText tone="caption" style={{ color: colors.accent }}>GO</AppText></View></View><View style={[styles.cable, { backgroundColor: colors.borderStrong }]} /><AppText tone="caption" muted>{t('audience.phone')}</AppText></View>
+    <View style={styles.physicalRow}><View style={[styles.phone, { backgroundColor: colors.surfaceRaised, borderColor: colors.borderStrong }]}><View style={[styles.phoneSlot, { backgroundColor: colors.borderStrong }]} /><View style={[styles.privateControl, { backgroundColor: colors.go }]}><AppText tone="eyebrow" style={{ color: colors.goInk }}>GO</AppText></View></View><View style={[styles.cable, { backgroundColor: colors.borderStrong }]} /><AppText tone="caption" muted>{t('audience.phone')}</AppText></View>
   </View>
 }
 
@@ -81,7 +81,7 @@ export function AudienceDisplayPanel() {
 
   return <AppShell current="/more" navigationRoute="/audience-display">
     <SectionHeader title={t('visual.title')} subtitle={t('visual.private')} /><OperationStatus />
-    <Surface><Badge label={t(stateLabel)} tone={status?.connected ? 'success' : 'neutral'} /><AppText tone="caption" muted>{t('audience.hero')}</AppText></Surface>
+    <Badge label={t(stateLabel)} tone={status?.connected ? 'success' : 'neutral'} />
     {critical ? <StatusBanner title={t('visual.title')} body={t('audience.armed')} tone="warning" /> : null}
     {failed || status?.errorCode ? <StatusBanner title={t('common.error')} body={t('audience.errorHelp')} tone="warning"><Button label={t('common.retry')} disabled={disabled} onPress={() => task(async () => { if (status?.enabled) await configure(true); await refresh() })} /></StatusBanner> : null}
     <Surface>
@@ -97,15 +97,15 @@ export function AudienceDisplayPanel() {
       <View style={uiStyles.wrap}><Button label={t(fallback ? 'audience.replace' : 'visual.fallback')} disabled={disabled || !show} onPress={replace} /><Button label={t('audience.remove')} variant="ghost" disabled={disabled || !fallback} onPress={remove} /></View>
       <AppText tone="caption" muted>{t('audience.precedence')}</AppText>
     </SectionCard>
-    <Disclosure title={t('refine.connectionGuide')} leading={<IconTile icon="display" tone="neutral" />}><Surface><AppText>{t('audience.cable')}</AppText><AppText tone="caption" muted>{t('audience.hardware')}</AppText><AudienceDiagram /><AppText>{t('audience.privacy')}</AppText><AppText tone="caption" muted>{t('audience.videoHelp')}</AppText></Surface></Disclosure>
-    <Disclosure title={t('common.diagnostics')} leading={<IconTile icon="info" tone="neutral" />}><Surface><AppText selectable tone="caption">{status ? status.detail : t(failed ? 'state.unavailable' : 'common.loading')}</AppText><Badge label={t(status?.displayDetected ? 'audience.detected' : 'audience.notDetected')} /></Surface></Disclosure>
+    <Disclosure title={t('refine.connectionGuide')} leading={<LeadIcon icon="display" />}><Surface><AppText>{t('audience.cable')}</AppText><AppText tone="caption" muted>{t('audience.hardware')}</AppText><AudienceDiagram /><AppText>{t('audience.privacy')}</AppText><AppText tone="caption" muted>{t('audience.videoHelp')}</AppText></Surface></Disclosure>
+    <Disclosure title={t('common.diagnostics')} leading={<LeadIcon icon="info" />}><Surface><AppText selectable tone="caption">{status ? status.detail : t(failed ? 'state.unavailable' : 'common.loading')}</AppText><Badge label={t(status?.displayDetected ? 'audience.detected' : 'audience.notDetected')} /></Surface></Disclosure>
   </AppShell>
 }
 
 const styles = StyleSheet.create({
   diagram: { alignItems: 'center', gap: space.xs, direction: 'ltr' },
-  screen: { width: size.go * 2, maxWidth: '100%', minHeight: size.go * 2 * 9 / 16, borderRadius: radius.lg, borderWidth: size.iconStroke, padding: space.sm },
-  screenInside: { flex: 1, borderWidth: size.iconStroke, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', gap: space.xs },
+  screen: { width: size.go * 2, maxWidth: '100%', minHeight: size.go * 2 * 9 / 16, borderRadius: radius.lg, borderCurve: 'continuous', borderWidth: size.iconStroke, padding: space.sm },
+  screenInside: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.xs },
   stand: { width: size.controlLarge, height: space.xs, borderRadius: radius.sm },
   physicalRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap', justifyContent: 'center' },
   phone: { width: size.controlLarge, height: size.goCompact, borderRadius: radius.md, borderWidth: size.iconStroke, alignItems: 'center', justifyContent: 'center', gap: space.sm },

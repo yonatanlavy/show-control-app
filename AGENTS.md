@@ -28,7 +28,7 @@ Read the applicable documents completely before planning or editing:
 | --- | --- |
 | Any v1 behavior or product scope | `docs/v1-prd.md`, `docs/reliability-protocol.md` |
 | Architecture, data, audio, controllers, bundles | `docs/architecture.md` plus affected contracts in `src/` |
-| UI, components, tokens, motion, accessibility, RTL | `docs/design-system.md`, `src/design/tokens.json` |
+| UI, components, tokens, motion, accessibility, RTL | `DESIGN.md` (how it looks, moves and answers a touch), `docs/design-system.md` (what each screen must do and keep safe), `src/design/tokens.json` |
 | Market or competitor claim | `docs/research/market-map.md`; verify current primary sources before publication |
 | Release, build, store, supported hardware | `docs/release.md`, this file's verification gates |
 | Future feature | The matching complete PRD under `later-stages/` and every earlier dependency PRD |
@@ -122,9 +122,10 @@ Out of v1: subscriptions, third-party/behavioral ads, account-required sync, wea
 - The only shipped stage theme is forced Midnight dark. Use semantic tokens from `src/design/tokens.json`; do not introduce raw feature colors or one-off sizes in screen code.
 - The Run screen has fixed, bottom-weighted geometry: status, NOW, NEXT, recovery access, a separated panic control, and a `GO` control at least 96 dp high. Runtime labels or state changes must not shift the controls.
 - Touch targets are at least 48 by 48 dp. Support Dynamic Type, screen readers, keyboard/switch access where the platform permits, visible focus/confirmed/disabled/loading/error states, and non-color state cues.
-- No decorative motion in Run. Respect reduced motion everywhere; status changes remain understandable without animation or haptics.
+- One light key per screen, color only for what is live or chosen, size and space instead of boxes: `DESIGN.md` has the full rules and the component list.
+- No motion in Run or Recovery. Respect reduced motion everywhere; status changes remain understandable without animation or haptics.
 - Provide Touch Guard against accidental screen input and Stage Blackout without stopping the audio engine. Both must have accessible, rehearsable exit gestures that cannot be confused with `GO`.
-- Use Geist for Latin, Heebo for Hebrew, Geist Mono for timings, and system fallback when fonts are unavailable. Do not apply tracking to Hebrew.
+- Use Geist for Latin and for timings with tabular figures, Heebo for Hebrew, Geist Mono only for diagnostics, ids and keys, and system fallback when fonts are unavailable. Do not apply tracking to Hebrew.
 - All user-visible and assistive strings live in complete English and Hebrew dictionaries. Use logical alignment and order. RTL mirrors navigation and layout where semantic, never media, transport symbols, waveforms, clocks, or physical-controller diagrams blindly.
 - Run controls use plain language and immediate status. Avoid ornamental theatre-console density and avoid playful feedback in failure states.
 
