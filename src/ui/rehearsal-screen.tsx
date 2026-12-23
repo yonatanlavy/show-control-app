@@ -8,7 +8,7 @@ import { useApp } from './AppProvider'
 import { EmptySelection, OperationStatus } from './library-screens'
 import { ShowIdentityContext, useShowIdentities } from './ShowIdentityContext'
 import { useMounted } from './navigation'
-import { AppShell, AppText, Badge, Button, CoverTile, Disclosure, SectionHeader, Segments, StatusBanner, Surface, uiStyles } from './primitives'
+import { AppShell, AppText, BackLink, Badge, Button, CoverTile, Disclosure, SectionHeader, Segments, StatusBanner, Surface, uiStyles } from './primitives'
 import { PlaylistSummary, SongMetadata, playableDuration } from './song-metadata'
 import { listClock, sourceClock } from './timing'
 import { MetricGrid } from './MetricGrid'
@@ -24,10 +24,12 @@ import { CueTitle } from './CueTitle'
 import { interruptionHint, operationErrorKey } from './feedback'
 import { canGetReadyAgain, getReadyLabel, goContinuesAt } from './resume-place'
 import { RehearsalWaveform } from './RehearsalWaveform'
+import { useTransitionCopy } from './SongTransition'
 import { ControllerPreparationFallback, needsControllerPreparationFallback } from './ControllerPreparationFallback'
 
 type RehearsalPane = 'playback' | 'songs' | 'hits'
 interface RehearsalRow { readonly id: string; readonly index: number; readonly kind: 'songs' | 'hits' }
+const emptyDocument = { cues: {}, cueOrder: [] } as const
 const cueRows = (ids: readonly string[], kind: RehearsalRow['kind']): RehearsalRow[] => ids.map((id, index) => ({ id, index, kind }))
 
 export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
@@ -74,11 +76,12 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
     try { if (await exitShow() && mounted.current) router.replace('/builder') }
     finally { exitingRef.current = false; if (mounted.current) setExiting(false) }
   }
+  const preparationCopy = useTransitionCopy(show ?? emptyDocument, set ?? emptyDocument)
   const recoveryRequired = ['fault', 'interrupted'].includes(session.phase)
   const resumable = canGetReadyAgain(session)
   const ordinaryUnavailable = exiting || busy || recoveryRequired || session.phase === 'unavailable'
   const perform = (work: () => unknown) => { if (!exitingRef.current && !ordinaryUnavailable) work() }
-  if (!prepared && (!show || !set)) return <EmptySelection current="/rehearsal" title={t('rehearsal.title')} />
+  if (!prepared && (!show || !set)) return <EmptySelection current="/builder" navigationRoute="/rehearsal" title={t('rehearsal.title')} />
   if (!prepared && show && set) {
     const searching = Boolean(query.trim())
     const updateQuery = (value: string) => setWorkspace({ scope, query: value, pane: 'playback' })
@@ -86,10 +89,10 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
       const data = preparationRows.filter((row) => row.kind === kind)
       return data.length ? [{ key: kind, data, heading: <SectionLabel title={t(kind === 'hits' ? 'run.hits' : 'practice.songs')} trailing={<AppText muted>{data.length.toLocaleString(locale)}</AppText>} /> }] : []
     })
-    return <AppShell current="/rehearsal" scroll={false} footer={promotion} actionBar={<><AppText tone="caption" muted style={styles.centered}>{t('practice.silentPrepare')}</AppText><Button label={t('practice.prepare')} icon="rehearse" variant="primary" disabled={busy || liveSession || !set.cueOrder.length || needsControllerPreparationFallback(show, set, libraryState.controllerProfiles)} state={session.phase === 'preparing' ? 'loading' : 'idle'} onPress={() => { Keyboard.dismiss(); void beginRehearsal() }} /></>}>
+    return <AppShell current="/builder" navigationRoute="/rehearsal" scroll={false} footer={promotion} actionBar={<><AppText tone="caption" muted style={styles.centered}>{t('practice.silentPrepare')}</AppText><Button label={t('practice.prepare')} icon="rehearse" variant="primary" disabled={busy || liveSession || !set.cueOrder.length || needsControllerPreparationFallback(show, set, libraryState.controllerProfiles)} state={session.phase === 'preparing' ? 'loading' : 'idle'} onPress={() => { Keyboard.dismiss(); void beginRehearsal() }} /></>}>
       <CollectionViewport<RehearsalRow> sections={sections} resetKey={query} scopeKey={scope} getResetOffset={() => searchOffset.current} keyExtractor={(row) => `${row.kind}:${row.id}`}
         header={<View style={uiStyles.gap}>
-          <SectionHeader title={t('rehearsal.title')} subtitle={t('practice.intro')} /><OperationStatus />
+          <BackLink label={t('workflow.backPlaylist')} disabled={busy || liveSession} onPress={() => router.dismissTo('/builder')} /><SectionHeader title={t('rehearsal.title')} subtitle={t('practice.intro')} /><OperationStatus />
           <Surface><View style={uiStyles.row}><CoverTile title={set.name} uri={showArtwork(show)} /><View style={uiStyles.grow}><AppText tone="heading">{set.name}</AppText><AppText tone="caption" muted>{show.name}</AppText><ShowIdentityContext identity={identities.get(show.id)} /></View></View></Surface>
           <ControllerPreparationFallback purpose="rehearsal" disabled={busy || liveSession || !set.cueOrder.length} />
           <CollectionSearch value={query} onChange={updateQuery} label={t('use.library.findCue')} resultCount={preparationRows.length} totalCount={set.cueOrder.length + set.hitCueIds.length} onLayout={(event) => { searchOffset.current = event.nativeEvent.layout.y }} />
@@ -103,7 +106,7 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
           const last = index === sections.find((section) => section.key === sectionKey)!.data.length - 1
           return <View style={[styles.previewRow, { borderColor: colors.borderSubtle }, last && styles.lastPreview]}>
             <View style={uiStyles.row}><AppText tone="caption" muted style={styles.ordinal}>{String(row.index + 1).padStart(2, '0')}</AppText><AppText tone="label" style={uiStyles.grow}>{cue.name}</AppText>{cue.type === 'audio' ? <AppText tone="caption" muted style={styles.ordinal}>{listClock(playableDuration(cue, media))}</AppText> : null}</View>
-            {cue.type === 'audio' ? <SongMetadata cue={cue} asset={media} transportMode={set.transportMode} /> : null}
+            {cue.type === 'audio' ? <SongMetadata cue={cue} asset={media} transportMode={set.transportMode} transition={row.kind === 'songs' && !preparationCopy.loops(row.id) && ['crossfade', 'follow'].includes(preparationCopy.after(row.id)?.kind ?? '') ? preparationCopy.ending(row.id) : undefined} /> : null}
           </View>
         }} />
     </AppShell>

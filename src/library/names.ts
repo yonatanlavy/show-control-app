@@ -42,3 +42,22 @@ export function importedSongName(displayName: string, fallback = 'Audio'): strin
   }
   return name.trim() || fallback;
 }
+
+/** Performers number their files "1", "2" … "10". Number runs compare by value, everything else as text. */
+export function compareFileNames(a: string, b: string): number {
+  const parts = (name: string) => name.normalize('NFKC').toLowerCase().match(/\d+|\D+/g) ?? [];
+  const left = parts(a); const right = parts(b);
+  for (let index = 0; index < Math.min(left.length, right.length); index += 1) {
+    const one = left[index]!; const two = right[index]!;
+    if (/^\d/.test(one) && /^\d/.test(two)) {
+      // Compare digits as text, so a very long number never loses precision.
+      const first = one.replace(/^0+(?=\d)/, ''); const second = two.replace(/^0+(?=\d)/, '');
+      const order = first.length - second.length || (first < second ? -1 : first > second ? 1 : 0);
+      if (order) return order;
+    } else {
+      const order = one.localeCompare(two);
+      if (order) return order;
+    }
+  }
+  return left.length - right.length || a.localeCompare(b);
+}

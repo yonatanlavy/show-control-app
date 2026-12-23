@@ -143,6 +143,49 @@ describe('library naming boundaries', () => {
   });
 });
 
+describe('adding several songs and joining them', () => {
+  const setId = sampleShow.sets[0]!.id
+  const file = (name: string) => ({ sourceUri: `file:///picked/${name}`, displayName: name });
+  function media() {
+    let next = 0;
+    mockStage.mockImplementation(async (uri: string) => { if (uri.includes('broken')) throw new Error('Audio could not be decoded'); return { uri: `file:///documents/library/staging/${next += 1}.stage`, bytes: 9 }; });
+    mockVisualHash.mockImplementation(async () => String(next).padStart(64, 'c')); mockCommit.mockImplementation(async (_uri: string, target: string) => ({ uri: `file:///documents/library/${target}`, managedName: target, ownership: 'app-owned', bytes: 9, checksumSha256: /media\/(\w+)\./.exec(target)![1], created: true }));
+    mockAudioProbe.mockResolvedValue({ durationMs: 5000, codec: 'mp3', channels: 2, sampleRate: 48000 });
+  }
+  const names = (library: ReturnType<typeof createLibraryStore>, showId: string) => { const show = library.getSnapshot().shows.find((candidate) => candidate.id === showId)!; return show.sets[0]!.cueOrder.map((id) => show.cues[id]!.name); };
+  it('adds every good file in order, reports the bad one by name, and adds only that one on retry', async () => {
+    media(); const library = createLibraryStore(); await library.initialize(); const show = await library.createShow('Mind Show', 'Main playlist');
+    expect(show.sets[0]!.name).toBe('Main playlist'); const progress: string[] = [];
+    const picked = ['01 Walk-in.mp3', '02 broken.mp3', '03 Reveal.mp3'].map(file);
+    const result = await library.importSongs(show.id, show.sets[0]!.id, { picked, onProgress: ({ done, total }) => progress.push(`${done}/${total}`) });
+    expect(result).toEqual({ added: ['01 Walk-in', '03 Reveal'], failures: [{ file: picked[1], reason: 'Audio could not be decoded' }] });
+    expect(progress).toEqual(['1/3', '2/3', '3/3']); expect(names(library, show.id)).toEqual(['01 Walk-in', '03 Reveal']);
+    // The named failure is the report; it must not also stay behind as a library error.
+    expect(library.getSnapshot()).toMatchObject({ status: 'ready', saving: false }); expect(library.getSnapshot().error ?? null).toBeNull();
+    mockStage.mockResolvedValue({ uri: 'file:///documents/library/staging/again.stage', bytes: 9 }); mockVisualHash.mockResolvedValue('d'.repeat(64));
+    expect(await library.importSongs(show.id, show.sets[0]!.id, { picked: result!.failures.map((failure) => failure.file) })).toEqual({ added: ['02 broken'], failures: [] });
+    expect(names(library, show.id)).toEqual(['01 Walk-in', '03 Reveal', '02 broken']);
+  });
+  it('keeps the ordinary error for one file, and stops where it was cancelled or the show was armed', async () => {
+    media(); const library = createLibraryStore(); await library.initialize();
+    await expect(library.importSongs(sampleShow.id, setId, { picked: [file('broken.mp3')] })).rejects.toThrow('could not be decoded');
+    library.clearError(); const show = await library.createShow('Cancelled'); const cancel = new AbortController();
+    await expect(library.importSongs(show.id, show.sets[0]!.id, { signal: cancel.signal, picked: ['1.mp3', '2.mp3', '3.mp3'].map(file), onProgress: ({ done }) => { if (done === 2) cancel.abort(); } })).rejects.toThrow();
+    expect(names(library, show.id)).toEqual(['1']);
+  });
+  it('saves a crossfade on both songs in one revision and drops it when they are separated', async () => {
+    media(); const library = createLibraryStore(); await library.initialize(); const show = await library.createShow('Mind Show'); const set = show.sets[0]!.id;
+    await library.importSongs(show.id, set, { picked: ['1.mp3', '2.mp3', '3.mp3'].map(file) });
+    const latest = () => library.getSnapshot().shows.find((candidate) => candidate.id === show.id)!; const [first, second, third] = latest().sets[0]!.cueOrder as [string, string, string];
+    const before = latest().revisionId; await library.setTransition(show.id, set, first, { kind: 'crossfade', ms: 3000 });
+    expect(latest().revisionId).not.toBe(before); expect(latest().cues[first]).toMatchObject({ crossfadeEnabled: true, crossfadeMs: 3000 }); expect(latest().cues[second]).toMatchObject({ autoPlay: true });
+    await library.reorderCues(show.id, set, [first, third, second]);
+    expect(latest().cues[first]).toMatchObject({ crossfadeEnabled: false }); expect(latest().cues[second]).toMatchObject({ autoPlay: false });
+    await library.setTransition(show.id, set, first, { kind: 'follow' }); await library.removeCue(show.id, third);
+    expect(latest().sets[0]!.cueOrder).toEqual([first, second]); expect(latest().cues[second]).toMatchObject({ autoPlay: false });
+  });
+});
+
 describe('library read ownership', () => {
   type Part = 'shows' | 'profiles' | 'preferences' | 'selection';
   const cases = (['shows', 'profiles', 'preferences', 'selection'] as const).flatMap((failed, index, parts) =>

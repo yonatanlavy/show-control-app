@@ -1,9 +1,15 @@
 import { createContext, useContext } from 'react'
-import type { MessageKey } from '../i18n'
+import type { MessageKey, TranslationValues } from '../i18n'
 import { isCommittedRestoreReloadRequired } from '../storage/backup-progress'
 
-export interface TaskFeedback { readonly id: number; readonly message: MessageKey; readonly undo?: (() => Promise<unknown>) | undefined }
-export interface FeedbackOptions { readonly message?: MessageKey; readonly undo?: (() => Promise<unknown>) | undefined; readonly silent?: boolean }
+/** What a finished task says. Values name the thing that changed, for example the song that was added. */
+export interface TaskMessage { readonly message: MessageKey; readonly values?: TranslationValues | undefined }
+export interface TaskFeedback extends TaskMessage { readonly id: number; readonly undo?: (() => Promise<unknown>) | undefined }
+/**
+ * A notice covers part of the screen, so a task shows one only when it says something the screen does not:
+ * pass `message`, or `describe` when the words depend on the result. Without either it finishes quietly.
+ */
+export interface FeedbackOptions { readonly message?: MessageKey; readonly values?: TranslationValues; readonly describe?: (result: unknown) => TaskMessage | null; readonly undo?: (() => Promise<unknown>) | undefined; readonly silent?: boolean }
 export interface TaskFailure { readonly detail: string; readonly busy: boolean; readonly retry: () => void; readonly dismiss?: (() => void) | undefined }
 export const FeedbackContext = createContext<{ feedback: TaskFeedback | null; dismiss: () => void; undo: () => void; failure?: TaskFailure | null }>({ feedback: null, dismiss: () => undefined, undo: () => undefined })
 export const useTaskFeedback = () => useContext(FeedbackContext)

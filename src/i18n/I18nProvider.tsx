@@ -2,12 +2,12 @@ import { getLocales } from 'expo-localization'
 import { createContext, type PropsWithChildren, useContext, useMemo, useState } from 'react'
 import { messages, type Locale, type MessageKey } from './messages'
 
-type Params = Readonly<Record<string, string | number>>
+export type TranslationValues = Readonly<Record<string, string | number>>
 interface I18nValue {
   locale: Locale
   isRTL: boolean
   setLocale: (locale: Locale) => void
-  t: (key: MessageKey, params?: Params) => string
+  t: (key: MessageKey, params?: TranslationValues) => string
 }
 
 const I18nContext = createContext<I18nValue | null>(null)

@@ -37,3 +37,35 @@ internal fun requestedResumePoint(cueId: String, positionMs: Long?, durationMs: 
   val usable = positionMs != null && durationMs != null && positionMs > 0 && positionMs < durationMs
   return ResumePoint(cueId, if (usable) positionMs else null, durationMs)
 }
+
+/** Length of the fade when the performer steps back, or chooses another song, while one plays. */
+internal const val SELECTION_FADE_MS = 500L
+
+/** About the least audio Media3's default output holds ahead of what is heard. */
+internal const val OUTPUT_BUFFER_MS = 250L
+
+/** Where Back goes. No measured position means the cue starts from its own beginning. */
+internal data class BackTarget(val index: Int, val place: ResumePoint? = null) {
+  val hasPosition: Boolean get() = place?.positionMs != null
+}
+
+/** The place a GO is about to cut, kept so that one Back can undo it. A song in
+ * its last moment has been heard, so going back means its beginning. */
+internal fun cutPlace(cueId: String, positionMs: Long?, durationMs: Long?, loops: Boolean): ResumePoint? {
+  if (positionMs == null || durationMs == null || positionMs <= 0 || durationMs <= 0 || positionMs >= durationMs) return null
+  if (!loops && durationMs - positionMs <= RESUME_TAIL_MS) return null
+  return ResumePoint(cueId, positionMs, durationMs)
+}
+
+/** Back restores what was ready or playing before the current cue started, then
+ * walks back: a kept place first becomes the beginning of the same cue, and after
+ * that the previous cue. It only selects; null means there is nothing further back.
+ */
+internal fun backTarget(selectedIndex: Int, mainActive: Boolean, undo: BackTarget?, placeArmed: Boolean): BackTarget? = when {
+  mainActive -> undo ?: BackTarget((selectedIndex - 1).coerceAtLeast(0))
+  // After Stop or a panic fade the last start can still be undone, unless that would change nothing.
+  undo != null && !placeArmed && (undo.index != selectedIndex || undo.hasPosition) -> undo
+  placeArmed -> BackTarget(selectedIndex)
+  selectedIndex > 0 -> BackTarget(selectedIndex - 1)
+  else -> null
+}

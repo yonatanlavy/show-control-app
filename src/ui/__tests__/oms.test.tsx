@@ -76,7 +76,8 @@ describe('connected OMS UI', () => {
       Object.assign(mockApp.session, { phase: 'running', currentCueId: finalId, selectedCueId: finalId, nextCueId: '', currentCueIndex: order.length - 1, nextCueIndex: order.length, activeVoiceCount: 1 })
       mockApp.currentCueId = finalId; mockApp.nextCueId = ''
       const screen = render(wrap(<RunScreen />))
-      expect(screen.getByRole('button', { name: messages.en['run.next'] })).toBeEnabled()
+      // The last GO names what it does instead of a bare NEXT.
+      expect(screen.getByRole('button', { name: `${messages.en['live.endShow']} · ${messages.en['live.fadesOut'].replace('{name}', mockApp.session.snapshot.cues[finalId]!.name)}` })).toBeEnabled()
       expect(screen.queryByText(messages.en['use.run.finished'])).toBeNull()
       Object.assign(mockApp.session, { phase: 'stopped', currentCueId: '', selectedCueId: '', nextCueId: '', currentCueIndex: -1, nextCueIndex: order.length + 1, activeVoiceCount: 0 })
       mockApp.currentCueId = ''; screen.rerender(wrap(<RunScreen />))
@@ -245,7 +246,7 @@ describe('connected OMS UI', () => {
     fireEvent.press(screen.getByRole('button', { name: messages.en['library.create'] }))
     fireEvent.changeText(screen.getByLabelText(messages.en['common.name']), 'Evening magic')
     fireEvent.press(within(screen.UNSAFE_getByType(Modal)).getByRole('button', { name: messages.en['library.create'] }))
-    await waitFor(() => expect(mockLibrary.createShow).toHaveBeenCalledWith('Evening magic'))
+    await waitFor(() => expect(mockLibrary.createShow).toHaveBeenCalledWith('Evening magic', messages.en['library.newPlaylistName']))
     fireEvent.press(screen.getByRole('button', { name: messages.en['settings.backup'] }))
     fireEvent.press(screen.getByRole('button', { name: messages.en['library.backup'] }))
     await waitFor(() => expect(mockLibrary.exportBackup).toHaveBeenCalledWith(expect.objectContaining({ share: false, signal: expect.any(AbortSignal) })))

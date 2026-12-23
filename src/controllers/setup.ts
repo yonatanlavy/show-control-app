@@ -1,7 +1,8 @@
 import type { ControllerBinding, ControllerCommand, ControllerProfile } from '../domain'
 import type { ControllerInput } from './contracts'
 
-export const remoteActions = ['GO', 'PAUSE_RESUME', 'PREVIOUS', 'STOP_ALL', 'PANIC_FADE'] as const
+/** Actions a button can learn, in the order a performer is likely to need them. */
+export const remoteActions = ['GO', 'PREVIOUS', 'PAUSE_RESUME', 'SKIP', 'REPLAY', 'STOP_ALL', 'PANIC_FADE'] as const
 const reservedVolumeKeys = new Set(['KEYCODE_VOLUME_UP', 'KEYCODE_VOLUME_DOWN', 'KEYCODE_VOLUME_MUTE', 'KEYCODE_MUTE', 'MEDIA_VOLUME_UP', 'MEDIA_VOLUME_DOWN', 'MEDIA_VOLUME_MUTE', 'HID_KEY_127', 'HID_KEY_128', 'HID_KEY_129'])
 export const mediaDefaults: Readonly<Record<string, ControllerCommand['type']>> = { MEDIA_NEXT: 'GO', MEDIA_PLAY_PAUSE: 'PAUSE_RESUME', MEDIA_PREVIOUS: 'PREVIOUS', MEDIA_STOP: 'STOP_ALL', MEDIA_PLAY: 'RESUME', MEDIA_PAUSE: 'PAUSE' }
 export type RemoteKind = 'media' | 'pedal' | 'presenter' | 'flic' | 'custom'

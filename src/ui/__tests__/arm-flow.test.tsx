@@ -38,7 +38,7 @@ let app: ReturnType<typeof useApp>
 let feedback: ReturnType<typeof useTaskFeedback>
 function Probe() { const value = useApp(); const taskFeedback = useTaskFeedback(); useEffect(() => { app = value; feedback = taskFeedback }, [value, taskFeedback]); return null }
 function mount() { return render(<I18nProvider><AppProvider><Probe /></AppProvider></I18nProvider>) }
-async function confirm() { await act(async () => { app.toggleCheck('local'); app.toggleCheck('readable'); app.toggleCheck('order') }) }
+async function confirm() { await act(async () => { app.setRehearsed(true) }) }
 function deferred() { let resolve!: () => void; const promise = new Promise<void>((done) => { resolve = done }); return { promise, resolve } }
 
 describe('complete arm flow', () => {
@@ -165,8 +165,14 @@ describe('complete arm flow', () => {
     } finally { jest.replaceProperty(AppState, 'currentState', original) }
   })
   it('does not announce a completed import when the system picker is cancelled', async () => {
-    mount(); await act(async () => { await app.runTask(async () => undefined) }); expect(feedback.feedback?.message).toBe('common.complete')
+    mount(); const describeImport = (result: unknown) => result === undefined ? { message: 'import.added', values: { name: 'Walk-in' } } as const : null
+    await act(async () => { await app.runTask(async () => undefined, { describe: describeImport }) }); expect(feedback.feedback).toMatchObject({ message: 'import.added', values: { name: 'Walk-in' } })
     await act(async () => { expect(await app.runTask(async () => null)).toBe(true) }); expect(feedback.feedback).toBeNull(); expect(app.busy).toBe(false); expect(app.error).toBeNull()
+  })
+  it('says nothing after a routine task, and nothing when the result has nothing to report', async () => {
+    mount(); await act(async () => { expect(await app.runTask(async () => 'saved')).toBe(true) }); expect(feedback.feedback).toBeNull()
+    await act(async () => { expect(await app.runTask(async () => 'saved', { describe: () => null })).toBe(true) }); expect(feedback.feedback).toBeNull()
+    await act(async () => { expect(await app.runTask(async () => 'saved', { message: 'common.saved' })).toBe(true) }); expect(feedback.feedback?.message).toBe('common.saved')
   })
   it('rejects an editor preview or scrub admitted before the preparation render updates', async () => {
     mount(); await confirm(); const stop = deferred(); mockStopPreview.mockReturnValueOnce(stop.promise); let pending!: Promise<boolean>
@@ -179,8 +185,15 @@ describe('complete arm flow', () => {
     mount(); await confirm(); await act(async () => { expect(await app.armShow()).toBe(true) })
     expect(app.session.phase).toBe('ready'); expect(app.error).toContain('Bluetooth unavailable'); await act(async () => { expect(app.go()).not.toBeNull() })
   })
-  it('rejects confirmations for a newer revision even before its subscription rerenders', async () => {
-    mount(); await confirm(); mockSnapshot = { ...mockSnapshot, shows: [{ ...sampleShow, revisionId: 'newer' }] }
+  it('keeps the rehearsal answer through edits that a rehearsal would not hear, and arms the newer revision', async () => {
+    mount(); await confirm(); const opening = sampleShow.cues.opening!; if (opening.type !== 'audio') throw new Error('Fixture is not audio')
+    mockSnapshot = { ...mockSnapshot, shows: [{ ...sampleShow, revisionId: 'quieter', cues: { ...sampleShow.cues, opening: { ...opening, name: 'New name', gainDb: -6, fadeOutMs: 900 } } }] }
+    await act(async () => { mockListener() }); expect(app.rehearsed).toBe(true)
+    await act(async () => { expect(await app.armShow()).toBe(true) }); expect((mockPrepare.mock.calls[0]![0] as { revisionId: string }).revisionId).toBe('quieter')
+  })
+  it('refuses a reordered show even before its subscription rerenders, and asks again', async () => {
+    const reordered = { ...sampleShow, revisionId: 'newer', sets: sampleShow.sets.map((set) => ({ ...set, cueOrder: [...set.cueOrder].reverse() })) }
+    mount(); await confirm(); mockSnapshot = { ...mockSnapshot, shows: [reordered] }
     await act(async () => { expect(await app.armShow()).toBe(false) }); expect(mockPrepare).not.toHaveBeenCalled()
     await act(async () => { mockListener() }); await confirm(); await act(async () => { expect(await app.armShow()).toBe(true) }); expect((mockPrepare.mock.calls[0]![0] as { revisionId: string }).revisionId).toBe('newer')
   })

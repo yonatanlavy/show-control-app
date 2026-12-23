@@ -79,7 +79,7 @@ export const size = {
   go: 104,
   contentMax: 720,
   nav: 60,
-  runReadout: 244,
+  runReadout: 264,
   runReadoutCompact: 176,
   runRoomy: 696,
   goCompact: 96,

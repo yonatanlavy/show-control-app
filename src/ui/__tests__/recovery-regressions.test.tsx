@@ -47,7 +47,7 @@ it('keeps Replay available while an OMS show is paused, where native replays the
 
 it('disables Previous and Skip on a legacy show, whose engine has no pointer commands for them', () => {
   const screen = render(view())
-  for (const key of ['recovery.previous', 'recovery.skip'] as const) {
+  for (const key of ['command.PREVIOUS', 'recovery.skip'] as const) {
     const button = screen.getByRole('button', { name: messages.en[key] })
     expect(button).toBeDisabled(); fireEvent.press(button)
   }
@@ -57,7 +57,7 @@ it('disables Previous and Skip on a legacy show, whose engine has no pointer com
 it('keeps Previous and Skip available on an OMS show', () => {
   mockApp.session = { ...mockApp.session, snapshot: oms }
   const screen = render(view())
-  for (const key of ['recovery.previous', 'recovery.skip'] as const) expect(screen.getByRole('button', { name: messages.en[key] })).toBeEnabled()
+  for (const key of ['command.PREVIOUS', 'recovery.skip'] as const) expect(screen.getByRole('button', { name: messages.en[key] })).toBeEnabled()
 })
 
 it('disarms voice without clearing the interruption notice Recovery is explaining', () => {

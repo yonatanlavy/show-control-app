@@ -11,7 +11,7 @@
   <string name="show_audio_notification_active">Espetáculo em curso · Toque para voltar aos controlos</string>
   <string name="show_audio_notification_recovery">Áudio parado · Abra Show Control para recuperar</string>
   <string name="show_audio_notification_go">GO</string>
-  <string name="show_audio_notification_previous">Anterior</string>
+  <string name="show_audio_notification_previous">Voltar</string>
   <string name="show_audio_notification_resume">Retomar</string>
   <string name="show_audio_notification_stop">Parar tudo</string>
 </resources>

@@ -21,20 +21,20 @@ export function playlistOverview(show: Show, set: ShowSet) {
 export function PlaylistSummary({ show, set }: { show: Show; set: ShowSet }) {
   const { t, locale } = useI18n(); const overview = playlistOverview(show, set)
   return <View style={uiStyles.gap}><MetricGrid items={[
-    { label: t('refine.cues'), value: overview.cues.toLocaleString(locale) },
+    { label: t('practice.songs'), value: overview.cues.toLocaleString(locale) },
     { label: t('refine.audioPass'), value: overview.audioMs === null ? t('common.notMeasured') : sourceClock(overview.audioMs), neutral: overview.audioMs !== null },
     { label: t('run.hits'), value: overview.hits.toLocaleString(locale) },
   ]} />{overview.loops ? <AppText tone="caption" muted>{t('refine.loopTiming')}</AppText> : null}</View>
 }
-export function SongMetadata({ cue, asset, transportMode, leading }: { leading?: ReactNode; cue: AudioCue; asset?: MediaAsset | undefined; transportMode?: TransportMode | undefined }) {
+/** `transition` names what the end of the song does, where no line between songs already says it. */
+export function SongMetadata({ cue, asset, transportMode, leading, transition }: { leading?: ReactNode; cue: AudioCue; asset?: MediaAsset | undefined; transportMode?: TransportMode | undefined; transition?: string | undefined }) {
   const { t } = useI18n()
   const flags: MessageKey[] = []
   if (cue.endBehavior === 'loop') flags.push('builder.loop')
-  if (transportMode === 'oms' ? cue.autoPlay : cue.endBehavior === 'autoFollow') flags.push('refine.autoplay')
+  if (transportMode !== 'oms' && cue.endBehavior === 'autoFollow') flags.push('use.editor.legacyAutoEnd')
   if (cue.trimInMs > 0 || (cue.trimOutMs !== undefined && cue.trimOutMs < (asset?.durationMs ?? cue.trimOutMs))) flags.push('refine.trim')
   if (cue.preWaitMs > 0) flags.push('refine.delay')
-  if (transportMode === 'oms' && cue.crossfadeEnabled) flags.push('refine.crossfade')
   if (cue.visualAssetId) flags.push('refine.visual')
-  return flags.length || leading ? <View style={styles.flags}>{leading}{flags.map((key) => <Badge key={key} label={t(key)} />)}</View> : null
+  return flags.length || leading || transition ? <View style={styles.flags}>{leading}{transition ? <Badge label={transition} tone="accent" /> : null}{flags.map((key) => <Badge key={key} label={t(key)} />)}</View> : null
 }
 const styles = StyleSheet.create({ flags: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.xs, paddingTop: space.xxs } })

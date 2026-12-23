@@ -13,6 +13,7 @@ import { useI18n } from '../i18n'
 import { createLibraryStore, type LibrarySnapshot, type LibraryStore } from '../library'
 import { isCriticalSessionActive, isCriticalShowSession, setCriticalSessionActive, ShowSession, type ShowSessionState } from '../runtime'
 import { clearRunCheckpoint, trackRunCheckpoint } from '../storage/run-checkpoint'
+import { createRehearsalRecord } from '../storage/rehearsed-shows'
 import { isDeviceSettingsActionPending, subscribeDeviceSettingsActions } from '../runtime/device-settings-action'
 import { FeedbackContext, type FeedbackOptions, type TaskFeedback } from './feedback'
 import { MusicDownloads } from '../music/downloads'
@@ -27,6 +28,8 @@ interface AppValue {
   controllerInputs: readonly NativeControllerInput[]; controllerScan: ControllerScanEvent | null
   voiceStatus: VoiceStatus | null; disarmVoice: () => Promise<void>
   setTouchGuard: (value: boolean) => void; setBlackout: (value: boolean) => void; toggleCheck: (key: string) => void
+  /** The performer's own answer for this playlist on this phone. It holds until the songs, their order or what starts by itself change. */
+  rehearsed: boolean; setRehearsed: (value: boolean) => void
   /** keepCurrentNotice leaves an existing warning (for example a route change) in place instead of clearing it. */
   runTask: (work: () => Promise<unknown>, feedback?: FeedbackOptions, keepCurrentNotice?: boolean) => Promise<boolean>; clearError: () => void; retryLastTask: () => Promise<boolean>
   /** A place is passed only when the performer chose to arm a killed show where it stopped. */
@@ -48,7 +51,7 @@ interface AppValue {
 }
 const AppContext = createContext<AppValue | null>(null)
 let latestSessionInterface: ShowSession | null = null
-const emptyChecks: Record<string, boolean> = { local: false, readable: false, order: false, remote: false, output: false, battery: false, notifications: false, venue: false }
+const emptyChecks: Record<string, boolean> = { remote: false, output: false, battery: false, notifications: false, venue: false }
 function createShowSession(): ShowSession {
   const resolution = resolveNativeAudioEngine()
   const session = resolution.available ? new ShowSession({ engine: resolution.engine }) : new ShowSession({ engine: null, unavailableReason: resolution.reason })
@@ -102,6 +105,7 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [touchGuard, setTouchGuard] = useState(false); const [blackout, setBlackoutState] = useState(false)
   const [checkState, setChecks] = useState<{ identity: string; values: Record<string, boolean> }>({ identity: '', values: emptyChecks })
   const checkStateRef = useRef(checkState)
+  const [rehearsals] = useState(() => createRehearsalRecord()); const [rehearsalVersion, setRehearsalVersion] = useState(0)
   const deviceSettingsPending = useSyncExternalStore(subscribeDeviceSettingsActions, isDeviceSettingsActionPending, () => false)
   const [pendingTaskCount, setPendingTaskCount] = useState(0); const busy = pendingTaskCount > 0 || session.nativeSessionPending === true || deviceSettingsPending; const [error, setErrorState] = useState<string | null>(null)
   const errorRef = useRef<string | null>(null)
@@ -122,6 +126,8 @@ export function AppProvider({ children }: PropsWithChildren) {
   useCriticalScreenAwake(liveSession && session.phase !== 'preparing')
   const currentIdentity = JSON.stringify([show?.id ?? null, show?.revisionId ?? null, set?.id ?? null])
   const checks = checkState.identity === currentIdentity ? checkState.values : emptyChecks
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the version changes when the answer does
+  const rehearsed = useMemo(() => rehearsals.isRehearsed(show, set?.id), [rehearsals, rehearsalVersion, show, set?.id])
   useEffect(() => { const unsubscribe = library.subscribe(() => setLibraryState(library.getSnapshot())); void library.initialize().catch((failure: unknown) => setError(failure instanceof Error ? failure.message : String(failure))); return unsubscribe }, [library, setError])
   useEffect(() => { if (libraryState.status === 'ready') setLocale(libraryState.settings.locale) }, [libraryState.settings.locale, libraryState.status, setLocale])
   useEffect(() => {
@@ -206,7 +212,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     if (!preserveFeedback) { setError(null); setFeedback(null) }
     // Foreground download recovery may finish after a picker/import fails.
     // Only the failed operation itself can clear its stored retry callback.
-    try { const result = await work(); if (!mountedRef.current) return false; if (failedTaskRef.current === work) failedTaskRef.current = null; if (!preserveFeedback && !options?.silent && result !== null) setFeedback({ id: ++feedbackId.current, message: options?.message ?? 'common.complete', ...(options?.undo ? { undo: options.undo } : {}) }); return true }
+    try { const result = await work(); if (!mountedRef.current) return false; if (failedTaskRef.current === work) failedTaskRef.current = null; const notice = options?.silent || result === null ? null : options?.describe?.(result) ?? (options?.message ? { message: options.message, values: options.values } : null); if (!preserveFeedback && notice) setFeedback({ id: ++feedbackId.current, ...notice, ...(options?.undo ? { undo: options.undo } : {}) }); return true }
     catch (failure) { if (mountedRef.current) { const cancelled = failure instanceof Error && failure.name === 'AbortError'; if (!cancelled && (!preserveFeedback || (!failedTaskRef.current && errorRef.current === null))) { failedTaskRef.current = work; setError(failure instanceof Error ? failure.message : String(failure)) } else if (cancelled && failedTaskRef.current === work) failedTaskRef.current = null }; return false }
     finally { pendingWorkRef.current -= 1; if (mountedRef.current) setPendingTaskCount((count) => Math.max(0, count - 1)) }
   }, [setError])
@@ -250,7 +256,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       const selectedShow = fresh.shows.find((candidate) => candidate.id === fresh.selectedShowId)
       const selectedSet = selectedShow?.sets.find((candidate) => candidate.id === fresh.selectedSetId) ?? selectedShow?.sets[0]
       const identity = JSON.stringify([selectedShow?.id ?? null, selectedShow?.revisionId ?? null, selectedSet?.id ?? null])
-      if (AppState.currentState !== 'active' || isCriticalSessionActive() || isDeviceSettingsActionPending() || armingRef.current || !selectedShow || !selectedSet?.cueOrder.length || isCriticalShowSession(showSession.getState()) || pendingWorkRef.current > (ownsTask ? 1 : 0) || fresh.status !== 'ready' || fresh.saving || (purpose === 'performance' && (checkStateRef.current.identity !== identity || !['local', 'readable', 'order'].every((key) => checkStateRef.current.values[key])))) return null
+      if (AppState.currentState !== 'active' || isCriticalSessionActive() || isDeviceSettingsActionPending() || armingRef.current || !selectedShow || !selectedSet?.cueOrder.length || isCriticalShowSession(showSession.getState()) || pendingWorkRef.current > (ownsTask ? 1 : 0) || fresh.status !== 'ready' || fresh.saving || (purpose === 'performance' && !rehearsals.isRehearsed(selectedShow, selectedSet.id))) return null
       return { fresh, selectedShow, selectedSet, identity }
     }
     const initial = context(false)
@@ -311,7 +317,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         if (latestSessionInterface === showSession && (mountedRef.current || !nativePreparationStarted)) setCriticalSessionActive(isCriticalShowSession(showSession.getState()))
       }
     }, { silent: true })
-  }, [library, previewController, runTask, showSession, setError])
+  }, [library, previewController, rehearsals, runTask, showSession, setError])
   const recoverShow = useCallback(async (fromBeginning = false) => {
     if (armingRef.current || !showSession.canRecover()) return false
     // Retry repeats this same silent preparation. It never carries a GO.
@@ -330,7 +336,7 @@ export function AppProvider({ children }: PropsWithChildren) {
   }, [runTask, showSession])
   const value = useMemo<AppValue>(() => ({
     library, libraryState, show, set, cueIndex: session.currentCueIndex, currentCueId: session.currentCueId,
-    nextCueId: session.snapshot ? session.nextCueId : (set?.cueOrder[0] ?? ''), touchGuard, blackout, checks, session, liveSession, busy, error,
+    nextCueId: session.snapshot ? session.nextCueId : (set?.cueOrder[0] ?? ''), touchGuard, blackout, checks, rehearsed, session, liveSession, busy, error,
     controllerHealth, controllerInputs, controllerScan, lastInput, receiptCount, voiceStatus, disarmVoice: async () => { setVoiceStatus(await VoiceNative.disarm()) }, runTask, retryLastTask: () => {
       if (library.getSnapshot().status === 'error') {
         // A failed mutation may already have committed. Reopening owns recovery;
@@ -351,6 +357,12 @@ export function AppProvider({ children }: PropsWithChildren) {
       const values = previous.identity === currentIdentity ? previous.values : emptyChecks
       const next = { identity: currentIdentity, values: { ...values, [key]: !values[key] } }
       checkStateRef.current = next; setChecks(next)
+    },
+    setRehearsed: (value) => {
+      // Answer for what is saved now, not for the render the press came from.
+      const fresh = library.getSnapshot(); const latest = fresh.shows.find((candidate) => candidate.id === show?.id)
+      if (!latest || !set) return
+      rehearsals.setRehearsed(latest, set.id, value); setRehearsalVersion((current) => current + 1)
     },
     armShow: (place) => prepareSession('performance', undefined, place),
     beginRehearsal: () => prepareSession('rehearsal'),
@@ -423,7 +435,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         }
       }
     },
-  }), [library, libraryState, show, set, session, showSession, prepareSession, recoverShow, previewController, previewState, stopPreview, liveSession, touchGuard, blackout, checks, currentIdentity, busy, error, controllerHealth, controllerInputs, controllerScan, lastInput, receiptCount, voiceStatus, runTask, refreshControllers, beginControllerDiagnostics, endControllerDiagnostics, cancelControllerPairing, setError])
+  }), [library, libraryState, show, set, session, showSession, prepareSession, recoverShow, previewController, previewState, stopPreview, liveSession, touchGuard, blackout, checks, rehearsed, rehearsals, currentIdentity, busy, error, controllerHealth, controllerInputs, controllerScan, lastInput, receiptCount, voiceStatus, runTask, refreshControllers, beginControllerDiagnostics, endControllerDiagnostics, cancelControllerPairing, setError])
   const failure = libraryState.status === 'error' ? libraryState.error ?? error : error ?? libraryState.error
 return <AppContext.Provider value={value}><FeedbackContext.Provider value={{ feedback, dismiss: dismissFeedback, undo: () => { const action = feedback?.undo; setFeedback(null); if (action) void runTask(action) }, failure: failure ? { detail: failure, busy, retry: () => { void value.retryLastTask() }, dismiss: libraryState.status === 'error' ? undefined : value.clearError } : null }}><ThemeProvider theme={libraryState.settings.theme}><SessionStopwatchProvider sessionId={session.snapshot ? `${session.snapshot.showId}:${session.snapshot.setId}:${session.snapshot.revisionId}:${session.sessionPurpose}` : 'idle'}>{children}</SessionStopwatchProvider></ThemeProvider></FeedbackContext.Provider></AppContext.Provider>
 }

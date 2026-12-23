@@ -88,13 +88,14 @@ A successful user can:
 - Check observable media integrity, output route, remote connection/input test, device volume/mute where APIs allow, battery/charging, free storage, screen-awake policy, app version, and last backup status.
 - Distinguish blocking failures from warnings. Missing/corrupt/nonlocal media, invalid graph, unsupported future schema, or an unavailable engine blocks arming. A disconnected optional controller warns when touch is still viable.
 - State what cannot be observed. Do not show a false green check for venue mixer state, cable condition beyond OS detection, RF congestion, actual mono compatibility, PA loudness, or a remote's remaining battery when unavailable.
-- Enter Run only through deliberate `ARM` confirmation after required checks pass.
+- Enter Run only through a deliberate press of Start show mode, after the automatic checks pass and the performer has answered that this show was rehearsed on this phone. That answer is remembered until the songs, their order or what starts by itself change.
 
 ### Run and recovery
 
 - Fixed Run layout: run/route/controller status, NOW, NEXT, recovery entry, separated panic, at least 96 dp `GO`, and optional compact Hits access that cannot displace primary controls.
 - The native engine prepares the immutable snapshot. A single semantic command router assigns monotonic IDs, serializes commands, suppresses duplicates/repeats, and gives `PANIC_FADE`/`STOP_ALL` priority.
 - `GO` performs the next defined transition exactly once. Progress and acknowledgement are driven by engine events; stale events cannot rewrite current state.
+- Back, beside the panic fade, undoes the last GO: it fades the song out in 500 ms and gets the previous one ready, silently, at the place where GO cut it.
 - Recovery exposes replay current, previous, skip, choose/start any cue, stop all, rebuild from the same snapshot, return to preflight, and a no-audio continuation cue sheet.
 - Panic is globally available by touch while armed and configurable to a tested fade duration. It does not depend on the selected cue or an open panel.
 - Touch Guard suppresses accidental screen input without disabling physical controls. Stage Blackout dims visual output without stopping audio. Each has a distinct accessible exit.
@@ -131,7 +132,7 @@ V1 does not include subscriptions, third-party/behavioral advertising, hardcoded
 
 ## UX and navigation
 
-Routes are Library, Builder, Rehearsal, Preflight, Run/Armed, Recovery, Controllers, and Settings. Compact bottom navigation serves non-armed areas; direct actions carry the show from Builder → Rehearsal → Preflight → Run. Armed Run suppresses ordinary navigation and makes exit deliberate.
+Routes are Library, Builder, Rehearsal, Preflight, Run/Armed, Recovery, Controllers, and Settings. Compact bottom navigation (Shows, Playlist, Run, More) serves non-armed areas; direct actions carry the show from Builder → Rehearsal → Preflight → Run. Armed Run suppresses ordinary navigation and makes exit deliberate.
 
 Empty states teach one action. Errors name the failed item and a recoverable next step. Technical logs remain secondary. Builder density can scale for tablets; Run retains the same motor map across phone/tablet, orientation, localization, and state changes. The six eligible non-live screens reserve one fixed promo slot that disappears cleanly after `remove_promotions`; the slot is never inserted into the task flow or mistaken for a primary action.
 

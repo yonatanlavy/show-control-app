@@ -106,11 +106,11 @@ describe('feedback reserves fixed actions', () => {
     expect(screen.queryByTestId('app-feedback-notice')).toBeNull()
     expect(screen.getByRole('button', { name: 'Arm test show' })).toBeEnabled()
   })
-  it('keeps Restore inside the same bounded success scroll region', () => {
+  it('keeps Undo inside the same bounded success scroll region', () => {
     const screen = render(view()); measure(screen, 220)
     const notice = screen.getByTestId('app-feedback-notice'), scroll = notice.findByType(ScrollView)
-    expect(within(scroll).getByRole('button', { name: messages.en['library.restoreRevision'] })).toBeTruthy()
-    fireEvent.press(within(notice).getByRole('button', { name: messages.en['library.restoreRevision'] }))
+    expect(within(scroll).getByRole('button', { name: messages.en['live.undo'] })).toBeTruthy()
+    fireEvent.press(within(notice).getByRole('button', { name: messages.en['live.undo'] }))
     expect(undo).toHaveBeenCalledTimes(1)
   })
   it('keeps long diagnostics and all recovery actions in one scroll region without expiring the failure', () => {

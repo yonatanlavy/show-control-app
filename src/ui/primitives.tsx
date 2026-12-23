@@ -86,7 +86,7 @@ export function IconTile({ icon, tone = 'accent' }: { icon: IconName; tone?: 'ac
 export function SectionCard({ title, caption, children, icon }: PropsWithChildren<{ title: string; caption?: string; icon?: IconName }>) {
   return <Surface><View style={[styles.cardHeading, Boolean(caption) && styles.bannerRow]}>{icon ? <IconTile icon={icon} /> : null}<View style={uiStyles.grow}><AppText accessibilityRole="header" tone="label">{title}</AppText>{caption ? <AppText tone="caption" muted>{caption}</AppText> : null}</View></View>{children}</Surface>
 }
-export function CoverTile({ title, uri, small = false, large = false, poster = false, hero = false }: { title: string; uri?: string | undefined; small?: boolean; large?: boolean; poster?: boolean; hero?: boolean }) {
+export function CoverTile({ title, uri, small = false, large = false, poster = false, hero = false, plain = false }: { title: string; uri?: string | undefined; small?: boolean; large?: boolean; poster?: boolean; hero?: boolean; /** Decoration only: no letters. */ plain?: boolean }) {
   const colors = useThemeColors()
   const [failedUri, setFailedUri] = useState<string | undefined>()
   const initials = [...title.trim()].filter((letter) => /[\p{L}\p{N}]/u.test(letter)).slice(0, 2).join('').toLocaleUpperCase() || '♪'
@@ -95,7 +95,7 @@ export function CoverTile({ title, uri, small = false, large = false, poster = f
   const palette = palettes[seed % palettes.length]!
   const extent = poster ? size.coverPoster : hero ? size.coverHero : large ? size.coverLarge : small ? size.control : size.coverRow
   const corner = poster || hero ? radius.xl : large ? radius.lg : radius.sm
-  return <View accessible={false} importantForAccessibility="no-hide-descendants" style={[styles.coverTile, { width: extent, height: extent, borderRadius: corner, backgroundColor: palette[0] }]}>{uri && uri !== failedUri ? <Image source={{ uri }} style={styles.coverImage} onError={() => setFailedUri(uri)} /> : <><View style={[styles.coverDisc, { width: extent * 1.3, height: extent * 1.3, backgroundColor: palette[1], top: -extent * 0.62, [seed % 2 ? 'left' : 'right']: -extent * 0.4 }]} /><View style={[styles.coverDisc, { width: extent, height: extent, backgroundColor: palette[2], bottom: -extent * 0.5, [seed % 2 ? 'right' : 'left']: -extent * 0.3 }]} /><AppText tone={poster || hero ? 'display' : large ? 'title' : 'label'} maxFontSizeMultiplier={font.scale.goMax} style={{ color: palette[1], textAlign: 'center' }}>{initials}</AppText></>}</View>
+  return <View accessible={false} importantForAccessibility="no-hide-descendants" style={[styles.coverTile, { width: extent, height: extent, borderRadius: corner, backgroundColor: palette[0] }]}>{uri && uri !== failedUri ? <Image source={{ uri }} style={styles.coverImage} onError={() => setFailedUri(uri)} /> : <><View style={[styles.coverDisc, { width: extent * 1.3, height: extent * 1.3, backgroundColor: palette[1], top: -extent * 0.62, [seed % 2 ? 'left' : 'right']: -extent * 0.4 }]} /><View style={[styles.coverDisc, { width: extent, height: extent, backgroundColor: palette[2], bottom: -extent * 0.5, [seed % 2 ? 'right' : 'left']: -extent * 0.3 }]} />{plain ? null : <AppText tone={poster || hero ? 'display' : large ? 'title' : 'label'} maxFontSizeMultiplier={font.scale.goMax} style={{ color: palette[1], textAlign: 'center' }}>{initials}</AppText>}</>}</View>
 }
 /** Visible keyboard/switch focus without changing layout (outline is drawn outside the box). */
 export function useFocusRing() {
@@ -179,8 +179,8 @@ export function WorkflowStep({ number, title, detail, complete = false, children
 
 type ButtonVariant = 'tool' | 'primary' | 'secondary' | 'danger' | 'go' | 'ghost'
 type AsyncState = 'idle' | 'loading' | 'error' | 'confirmed'
-export function Button({ label, onPress, onLongPress, onAccessibilityActivate, variant = 'secondary', disabled, state = 'idle', accessibilityHint, accessibilityLabel, stageSafe = false, compact = false, dimmed = false, icon, stacked = false, fit = false, expanded }:
-  { label: string; expanded?: boolean; onPress?: (() => void) | undefined; onLongPress?: (() => void) | undefined; onAccessibilityActivate?: (() => void) | undefined; variant?: ButtonVariant; disabled?: boolean; state?: AsyncState; accessibilityHint?: string | undefined; accessibilityLabel?: string; stageSafe?: boolean; compact?: boolean; dimmed?: boolean; icon?: IconName; stacked?: boolean; fit?: boolean }) {
+export function Button({ label, onPress, onLongPress, onAccessibilityActivate, variant = 'secondary', disabled, state = 'idle', accessibilityHint, accessibilityLabel, stageSafe = false, compact = false, dimmed = false, icon, stacked = false, fit = false, expanded, detail }:
+  { label: string; /** A short second line, for example a clock. */ detail?: string | undefined; expanded?: boolean; onPress?: (() => void) | undefined; onLongPress?: (() => void) | undefined; onAccessibilityActivate?: (() => void) | undefined; variant?: ButtonVariant; disabled?: boolean; state?: AsyncState; accessibilityHint?: string | undefined; accessibilityLabel?: string; stageSafe?: boolean; compact?: boolean; dimmed?: boolean; icon?: IconName; stacked?: boolean; fit?: boolean }) {
   const [focused, setFocused] = useState(false)
   const colors = useThemeColors(); const { fontScale } = useWindowDimensions()
   // Fitting is for ordinary sizes only; at large text the label wraps in full instead of shrinking.
@@ -192,6 +192,7 @@ export function Button({ label, onPress, onLongPress, onAccessibilityActivate, v
   // An unavailable GO keeps its exact box but reads as an empty key, not a washed-out live one.
   const unavailableGo = variant === 'go' && Boolean(disabled) && state === 'idle' && !dimmed
   const stateFill = state === 'error' || state === 'confirmed'
+  const caption = <AppText tone={variant === 'go' ? 'display' : stacked ? 'eyebrow' : 'label'} maxFontSizeMultiplier={variant === 'go' ? font.scale.goMax : stageSafe ? font.scale.stageMax : undefined} numberOfLines={variant === 'go' ? 2 : fitted ? 1 : undefined} adjustsFontSizeToFit={fitted} minimumFontScale={0.72} style={[styles.buttonLabel, variant === 'go' && styles.goInk, unavailableGo && { color: colors.textMuted }, variant === 'primary' && styles.primaryInk, variant === 'danger' && styles.dangerText, variant === 'ghost' && { color: colors.accent }, stateFill && styles.stateInk, dimmed && styles.dimmedInk]}>{split >= 0 ? visibleLabel.slice(0, split) : visibleLabel}</AppText>
   return <Pressable
     accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label} accessibilityHint={accessibilityHint}
     accessibilityState={{ disabled: Boolean(disabled || state === 'loading'), busy: state === 'loading', selected: state === 'confirmed', ...(expanded === undefined ? {} : { expanded }) }} disabled={disabled || state === 'loading'}
@@ -199,7 +200,7 @@ export function Button({ label, onPress, onLongPress, onAccessibilityActivate, v
     onAccessibilityAction={onLongPress ? (event) => { if (!disabled && state !== 'loading' && event.nativeEvent.actionName === 'activate') (onAccessibilityActivate ?? onLongPress)() } : undefined}
     onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onPress={onPress} onLongPress={onLongPress}
     style={({ pressed }) => [styles.button, Boolean(icon) && (stacked && !compact ? styles.buttonStacked : styles.buttonWithIcon), fit && styles.buttonFit, buttonVariants[variant], variant === 'primary' && { backgroundColor: colors.accent, borderColor: colors.accent }, variant === 'secondary' && { backgroundColor: colors.control }, variant === 'tool' && { backgroundColor: colors.surface }, stageSafe && styles.stageSafe, stageSafe && variant === 'danger' && styles.stageDanger, stageSafe && stacked && styles.stageStacked, compact && stageSafe && { height: size.control, paddingVertical: space.xxs, paddingHorizontal: space.xs }, compact && variant === 'go' && { minHeight: size.goCompact, height: size.goCompact }, dimmed && styles.dimmed, pressed && (dimmed ? styles.dimmedPressed : variant === 'go' ? styles.goPressed : styles.pressed), focused && styles.focused, unavailableGo ? { backgroundColor: colors.control, borderColor: colors.control } : (disabled || state === 'loading') && styles.disabled, state === 'error' && styles.error, state === 'confirmed' && styles.confirmed]}
-  >{icon && state === 'idle' && !(stacked && compact) ? <AppIcon name={icon} small tint={dimmed ? colors.textSubtle : variant === 'primary' ? colors.accentInk : variant === 'danger' ? colors.danger : variant === 'ghost' ? colors.accent : variant === 'tool' ? colors.textMuted : colors.text} /> : null}<AppText tone={variant === 'go' ? 'display' : stacked ? 'eyebrow' : 'label'} maxFontSizeMultiplier={variant === 'go' ? font.scale.goMax : stageSafe ? font.scale.stageMax : undefined} numberOfLines={variant === 'go' ? 2 : fitted ? 1 : undefined} adjustsFontSizeToFit={fitted} minimumFontScale={0.72} style={[styles.buttonLabel, variant === 'go' && styles.goInk, unavailableGo && { color: colors.textMuted }, variant === 'primary' && styles.primaryInk, variant === 'danger' && styles.dangerText, variant === 'ghost' && { color: colors.accent }, stateFill && styles.stateInk, dimmed && styles.dimmedInk]}>{split >= 0 ? visibleLabel.slice(0, split) : visibleLabel}</AppText>{split >= 0 ? <AppText tone="label" maxFontSizeMultiplier={font.scale.goCueMax} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} style={[styles.buttonLabel, styles.goInk, unavailableGo && { color: colors.textSubtle }, stateFill && styles.stateInk, dimmed && styles.dimmedInk]}>{visibleLabel.slice(split + 3)}</AppText> : null}</Pressable>
+  >{icon && state === 'idle' && !(stacked && compact) ? <AppIcon name={icon} small tint={dimmed ? colors.textSubtle : variant === 'primary' ? colors.accentInk : variant === 'danger' ? colors.danger : variant === 'ghost' ? colors.accent : variant === 'tool' ? colors.textMuted : colors.text} /> : null}{detail && split < 0 ? <View style={styles.buttonLines}>{caption}<AppText tone="caption" maxFontSizeMultiplier={font.scale.stageMax} numberOfLines={1} style={[styles.buttonLabel, dimmed && styles.dimmedInk]}>{detail}</AppText></View> : caption}{split >= 0 ? <AppText tone="label" maxFontSizeMultiplier={font.scale.goCueMax} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} style={[styles.buttonLabel, styles.goInk, unavailableGo && { color: colors.textSubtle }, stateFill && styles.stateInk, dimmed && styles.dimmedInk]}>{visibleLabel.slice(split + 3)}</AppText> : null}</Pressable>
 }
 
 export function Badge({ label, tone = 'neutral' }: { label: string; tone?: 'neutral' | 'accent' | 'success' | 'warning' }) {
@@ -221,10 +222,10 @@ export function SwitchRow({ title, body, value, onValueChange, disabled }: { tit
   return <Pressable accessible={false} focusable={false} disabled={disabled} onPress={() => { onValueChange(!value); haptics.selection() }} style={styles.switchRow}><View testID="switch-row-copy" style={[styles.grow, disabled && styles.disabled]}><AppText tone="label">{title}</AppText>{body ? <AppText tone="caption" muted>{body}</AppText> : null}</View><View style={styles.switchSlot}><Switch accessibilityRole="switch" accessibilityLabel={title} accessibilityHint={body} accessibilityState={{ disabled: Boolean(disabled), checked: value }} value={value} onValueChange={onValueChange} disabled={disabled} trackColor={{ false: colors.border, true: colors.accent }} ios_backgroundColor={colors.border} thumbColor={Platform.OS === 'ios' ? colors.go : value ? colors.accentInk : colors.textMuted} /></View></Pressable>
 }
 
+/** The path to a show: pick it, arrange its songs, run it. Rehearse opens from the playlist, everything else from More. */
 const nav: readonly { key: MessageKey; route: string; icon: IconName }[] = [
   { key: 'nav.library', route: '/', icon: 'library' }, { key: 'nav.builder', route: '/builder', icon: 'list' },
-  { key: 'nav.rehearsal', route: '/rehearsal', icon: 'rehearse' }, { key: 'nav.run', route: '/preflight', icon: 'play' },
-  { key: 'nav.more', route: '/more', icon: 'more' },
+  { key: 'nav.run', route: '/preflight', icon: 'play' }, { key: 'nav.more', route: '/more', icon: 'more' },
 ]
 
 export function NavBar({ current, navigationRoute = current }: { current: string; navigationRoute?: string }) {
@@ -284,7 +285,7 @@ function FeedbackToast({ maxHeight }: { maxHeight: number }) {
   if (!visible) return null
   if (failure) return <FailureNotice key={failure.detail} failure={failure} style={toastStyle} />
   if (!feedback) return null
-  return <View testID="app-feedback-notice" style={toastStyle}><ScrollView style={styles.feedbackScroll} contentContainerStyle={styles.feedbackContent} keyboardShouldPersistTaps="handled"><View style={uiStyles.row}><AppText style={uiStyles.grow} accessibilityLiveRegion="polite">✓ {t(feedback.message)}</AppText><Pressable accessibilityRole="button" accessibilityLabel={t('common.dismiss')} onPress={dismiss} {...focusHandlers} style={({ pressed }) => [styles.toastDismiss, pressed && { opacity: opacity.muted }, focused && styles.focused]}><AppIcon name="close" small /></Pressable></View>{feedback.undo ? <Button label={t('library.restoreRevision')} onPress={undo} /> : null}</ScrollView></View>
+  return <View testID="app-feedback-notice" style={toastStyle}><ScrollView style={styles.feedbackScroll} contentContainerStyle={styles.feedbackContent} keyboardShouldPersistTaps="handled"><View style={uiStyles.row}><AppText style={uiStyles.grow} accessibilityLiveRegion="polite">✓ {t(feedback.message, feedback.values)}</AppText><Pressable accessibilityRole="button" accessibilityLabel={t('common.dismiss')} onPress={dismiss} {...focusHandlers} style={({ pressed }) => [styles.toastDismiss, pressed && { opacity: opacity.muted }, focused && styles.focused]}><AppIcon name="close" small /></Pressable></View>{feedback.undo ? <Button label={t('live.undo')} onPress={undo} /> : null}</ScrollView></View>
 }
 
 function FailureNotice({ failure, style }: { failure: TaskFailure; style: StyleProp<ViewStyle> }) {
@@ -427,7 +428,7 @@ const styles = StyleSheet.create({
   // Shared-width slots: spare side padding goes to the label before it has to shrink.
   buttonFit: { paddingHorizontal: space.xs },
   buttonWithIcon: { flexDirection: 'row', gap: space.xs },
-  buttonLabel: { textAlign: 'center', flexShrink: 1 },
+  buttonLabel: { textAlign: 'center', flexShrink: 1 }, buttonLines: { flexShrink: 1, alignItems: 'center' },
   pressed: { opacity: opacity.pressed },
   focused: focusRing,
   disabled: { opacity: opacity.disabled },

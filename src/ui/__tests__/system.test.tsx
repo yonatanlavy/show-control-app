@@ -22,7 +22,7 @@ describe('performer UI system', () => {
     fireEvent.press(screen.getByRole('button', { name: messages.en['nav.builder'] }))
     expect(mockPrimaryNavigation).not.toHaveBeenCalled()
   })
-  it('keeps primary history bounded through 250 switches and 20 rapid presses using the installed stack router', () => {
+  it('keeps primary history bounded through 240 switches and 20 rapid presses using the installed stack router', () => {
     const stack = StackRouter({ initialRouteName: 'index' })
     const options = { routeNames: ['index', 'builder', 'rehearsal', 'preflight', 'more'], routeParamList: {}, routeGetIdList: {} }
     let state = stack.getInitialState(options)
@@ -33,8 +33,8 @@ describe('performer UI system', () => {
     })
     let current = '/'
     const screen = render(<I18nProvider><NavBar current={current} /></I18nProvider>)
-    const tabs = [['nav.builder', '/builder'], ['nav.rehearsal', '/rehearsal'], ['nav.run', '/preflight'], ['nav.more', '/more'], ['nav.library', '/']] as const
-    for (let cycle = 0; cycle < 50; cycle++) for (const [key, route] of tabs) {
+    const tabs = [['nav.builder', '/builder'], ['nav.run', '/preflight'], ['nav.more', '/more'], ['nav.library', '/']] as const
+    for (let cycle = 0; cycle < 60; cycle++) for (const [key, route] of tabs) {
       screen.rerender(<I18nProvider><NavBar current={current} /></I18nProvider>)
       fireEvent.press(screen.getByRole('button', { name: messages.en[key] }))
       current = route
@@ -48,7 +48,7 @@ describe('performer UI system', () => {
       expect(state.routes).toHaveLength(1)
       expect(state.routes[0]!.key).toBe(moreKey)
     }
-    expect(mockPrimaryNavigation).toHaveBeenCalledTimes(270)
+    expect(mockPrimaryNavigation).toHaveBeenCalledTimes(260)
     expect(mockNavigationPush).not.toHaveBeenCalled()
     expect(stack.getStateForAction(state, { type: 'GO_BACK' }, options)).toBeNull()
   })

@@ -18,7 +18,7 @@ if (!compiled.ok) throw new Error('The large Recovery fixture must compile')
 const snapshot = compiled.snapshot
 const mockRouter = { push: jest.fn(), replace: jest.fn(), dismissAll: jest.fn() }
 const mockApp = {
-  session: { snapshot: snapshot as RunSnapshot | null, selectedCueId: cueOrder[0]!, pendingCommandIds: [] as number[], phase: 'ready' as ShowSessionState['phase'], detail: '', sessionPurpose: 'performance', nativeGeneration: 1 },
+  session: { snapshot: snapshot as RunSnapshot | null, selectedCueId: cueOrder[0]!, pendingCommandIds: [] as number[], phase: 'ready' as ShowSessionState['phase'], detail: '', sessionPurpose: 'performance', nativeGeneration: 1, activeVoiceCount: 0 },
   liveSession: true, busy: false, error: null as string | null, clearError: jest.fn(), retryLastTask: jest.fn(),
   libraryState: { status: 'ready', error: null, saving: false },
   replay: jest.fn(), previous: jest.fn(), skip: jest.fn(), selectCue: jest.fn(), startCue: jest.fn(),

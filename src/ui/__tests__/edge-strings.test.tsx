@@ -14,7 +14,7 @@ const mockDirector = {
 const mockApp = {
   show: sampleShow as Show, set: sampleShow.sets[0]!, library: {}, busy: false, liveSession: false,
   libraryState: { status: 'ready', settings: DEFAULT_LIBRARY_SETTINGS, controllerProfiles: [], shows: [sampleShow] },
-  checks: {} as Record<string, boolean>, toggleCheck: jest.fn(), armShow: jest.fn(),
+  checks: {} as Record<string, boolean>, toggleCheck: jest.fn(), rehearsed: false, setRehearsed: jest.fn(), armShow: jest.fn(),
   session: { phase: 'idle', engineAvailable: true, detail: '', pendingCommandIds: [] },
   runTask: async (work: () => Promise<unknown>) => { await work(); return true },
 }
@@ -52,8 +52,9 @@ describe('preflight automatic check', () => {
     const screen = render(wrap(<PreflightScreen />))
     expect(screen.getByText(messages.en['edge.preflight.autoPass'])).toBeTruthy()
     // The order confirmation is honest about being manual.
-    expect(screen.getByRole('checkbox', { name: messages.en['preflight.order'] })).toBeTruthy()
-    expect(messages.en['preflight.order'].startsWith('Manual:')).toBe(true)
+    // The one answer that is the performer's own stays visibly separate from what the app checked.
+    expect(screen.getByRole('header', { name: messages.en['ready.question'] })).toBeTruthy()
+    expect(screen.getByRole('checkbox', { name: messages.en['ready.yes'] })).not.toBeChecked()
   })
   it('counts the problems Arm will refuse and keeps their details under Diagnostics', () => {
     const opening = sampleShow.cues.opening!

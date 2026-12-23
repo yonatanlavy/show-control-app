@@ -8,14 +8,18 @@ function fixture(): Show {
   return { ...original, cues: { ...original.cues, opening: { ...opening, trimInMs: 5000, trimOutMs: 21000, playbackRate: 2, preWaitMs: 4000, endBehavior: 'loop' } }, sets: [{ ...original.sets[0]!, transportMode: 'oms', cueOrder: ['opening', 'bed'] }] }
 }
 describe('playlist overview without an invented show duration', () => {
-  it('uses compact behaviour labels and keeps disabled legacy crossfade out of summaries', () => {
+  it('uses compact behaviour labels and names a transition only when it is told one', () => {
     const cue = { ...fixture().cues.opening as AudioCue, autoPlay: true, crossfadeEnabled: true, visualAssetId: 'video' }
     const asset = fixture().media[cue.mediaAssetId]
     const screen = render(<I18nProvider><SongMetadata cue={cue} asset={asset} transportMode="oms" /></I18nProvider>)
-    for (const key of ['refine.autoplay', 'refine.trim', 'refine.delay', 'refine.crossfade', 'refine.visual'] as const) expect(screen.getByText(messages.en[key])).toBeTruthy()
+    for (const key of ['refine.trim', 'refine.delay', 'refine.visual'] as const) expect(screen.getByText(messages.en[key])).toBeTruthy()
     expect(screen.queryByText(messages.en['editor.visual'])).toBeNull()
     screen.rerender(<I18nProvider><SongMetadata cue={cue} asset={asset} transportMode="legacyCueStack" /></I18nProvider>)
-    expect(screen.queryByText(messages.en['refine.crossfade'])).toBeNull(); expect(screen.queryByText(messages.en['refine.autoplay'])).toBeNull()
+    expect(screen.queryByText(messages.en['use.editor.legacyAutoEnd'])).toBeNull()
+    screen.rerender(<I18nProvider><SongMetadata cue={cue} asset={asset} transportMode="oms" transition="Crossfades into 02 (2 s)" /></I18nProvider>)
+    expect(screen.getByText('Crossfades into 02 (2 s)')).toBeTruthy()
+    screen.rerender(<I18nProvider><SongMetadata cue={{ ...cue, endBehavior: 'autoFollow' }} asset={asset} transportMode="legacyCueStack" /></I18nProvider>)
+    expect(screen.getByText(messages.en['use.editor.legacyAutoEnd'])).toBeTruthy()
   })
   it('measures one audio pass from trim and rate while keeping independent Hits out of its duration', () => {
     const show = fixture(); const before = JSON.stringify(show)

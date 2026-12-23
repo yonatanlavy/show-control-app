@@ -2,7 +2,42 @@
 
 Date: 22 December 2026. Branch: `main` after pull request 1.
 
-This is a findings document only. Nothing in the app was changed.
+The findings below describe the app as it was on 22 December, and stay as written. What was done about each one is listed first.
+
+## What was done: 23 December 2026
+
+All 20 findings are built. Automated tests and a second walkthrough of the same 10-song show in a browser passed. **Nothing here has been tried on a real phone yet**: no sound was heard, the Android code was type-checked but not run, and the iPhone code was not compiled.
+
+| Finding | Done |
+| --- | --- |
+| R1, R2 | A Back button on Run, beside the fade. It undoes the last GO: a half-second fade, then the previous song waits at the exact place where GO cut it. Back again starts that song from the top, and once more goes to the song before. Recovery now opens without stopping the sound. |
+| R3 | No double tap on GO, on purpose. The app would have to wait after every GO to see whether a second tap was coming, so every song would start late. Back, on screen or on the remote, does the job. |
+| R4 | A line under NEXT says what the end of this song does, with a countdown before a crossfade. |
+| R5, R6, R8 | "Fade out all (2 s)", "End show", and a line saying what NEXT fades and starts. |
+| R7 | The remote badge shows only when a remote is set up, and tapping a badge explains it. The count of sounds moved to Hits and to Diagnostics. |
+| R9 | A remote button can learn Back, Skip and Replay. |
+| S1 | Pick several files at once. They join in file-name order, and any file that fails is named, with a retry. |
+| S2 | "Song" everywhere, in all ten languages. |
+| S3, S4, S5, S6 | The line between two songs shows what happens there, and one choice sets both songs. The editor's summary says it too. |
+| S7 | Arrows to the previous and next song, keeping the same tab. |
+| S8 | Messages say what changed or stay away, the first playlist is "Main playlist", the welcome art is plain, and the volume row explains the quiet start. |
+| P1, P2 | One question, remembered on this phone until the songs, their order or what starts by itself change. Plain words, and "Start show mode". |
+| D1 | Four tabs: Shows, Playlist, Run, More. Hits and Voice appear on Run only when the show uses them. |
+
+Where the build differs from the suggestion below:
+
+- **R2:** the kept place doesn't expire after a few seconds. It lasts until that song ends by itself, or another song is chosen.
+- **S5:** songs that wait say "Waits for GO" too, because that line is also the button that changes it.
+- **S8:** the playlist line is hidden while a show has one playlist, and the playlist has its own name as well.
+
+The same steps, counted again in the walkthrough:
+
+| Step | Before | Now |
+| --- | --- | --- |
+| Add 10 songs | 20 or more taps | 4 |
+| Set the one crossfade | 8 | 3 |
+| Start show mode | 5 | 3 the first time, then 2 |
+| Go back after one GO too many | 3 | 1 |
 
 ## The scenario
 

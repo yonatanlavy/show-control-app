@@ -16,6 +16,9 @@ import { CategoryPicker } from './music-components'
 import { useMounted } from './navigation'
 import { AppShell, AppText, BackLink, Badge, Button, CoverTile, Disclosure, Field, IconButton, Progress, SectionCard, SectionHeader, Segments, StatusBanner, Surface, SwitchRow, TaskRow, uiStyles } from './primitives'
 import { ActionCard, SectionLabel } from './studio-components'
+import type { SongImportFailure } from '../library/types'
+import type { PickedMedia } from '../storage/contracts'
+import { importNotice, SongImportFailures, type SongImportProgress } from './SongImport'
 import { CollectionRow, WorkflowDialog } from './workflow-components'
 import { DownloadHelperSetup } from './DownloadHelperSetup'
 import { operationErrorKey, type FeedbackOptions } from './feedback'
@@ -120,6 +123,7 @@ function MusicFinderContent() {
   const [routine, setRoutine] = useState(targetSet?.routineText ?? ''); const [downloadQuery, setDownloadQuery] = useState('')
   const [suggestions, setSuggestions] = useState<MusicRecommendation | null>(null); const [sources, setSources] = useState<readonly DownloadSource[] | null>(null)
   const [working, setWorking] = useState(false); const [progress, setProgress] = useState<DownloadJob | null>(null); const [notice, setNotice] = useState<MessageKey | null>(null)
+  const [importProgress, setImportProgress] = useState<SongImportProgress | null>(null); const [importFailures, setImportFailures] = useState<readonly SongImportFailure[]>([])
   const [roleOpen, setRoleOpen] = useState(false); const [detailId, setDetailId] = useState<string | null>(null); const [auditioned, setAuditioned] = useState<string | null>(null); const [added, setAdded] = useState<ReadonlySet<string>>(new Set())
   const task = useRef<AbortController | null>(null); const taskKind = useRef<'ai' | 'search' | 'download' | 'import' | null>(null)
   const pendingAdds = useRef(new Set<string>()); const previewPending = useRef<number | null>(null); const previewIntent = useRef(0)
@@ -134,7 +138,7 @@ function MusicFinderContent() {
     const intent = ++previewIntent.current; previewPending.current = intent
     void runTask(stopPreview, { silent: true }).then((ok) => { if (ok && mounted.current && previewIntent.current === intent) setAuditioned(null) }).finally(() => { if (previewPending.current === intent) previewPending.current = null })
   }
-  async function work(kind: 'ai' | 'search' | 'download' | 'import', action: (signal: AbortSignal) => Promise<unknown>, message?: MessageKey) {
+  async function work(kind: 'ai' | 'search' | 'download' | 'import', action: (signal: AbortSignal) => Promise<unknown>, feedback: FeedbackOptions = { silent: true }) {
     if (task.current || busy) return
     // The stored retry must own a new cancellable operation too. Keeping this
     // lifecycle outside runTask left retries without progress or an abort owner.
@@ -144,7 +148,7 @@ function MusicFinderContent() {
       const controller = new AbortController(); task.current = controller; taskKind.current = kind; setWorking(true); setNotice(null); setProgress(null)
       try { return await action(controller.signal) }
       finally { if (task.current === controller) { task.current = null; taskKind.current = null; if (mounted.current) setWorking(false) } }
-    }, message ? { message } : { silent: true })
+    }, feedback)
   }
   async function searchSources(value: string) {
     setDownloadQuery(value); setSources(null); setTab('download')
@@ -166,7 +170,7 @@ function MusicFinderContent() {
       const result = await MusicDownloads.download(library, source, captured, signal, (job) => { if (mounted.current) setProgress(job) })
       if (mounted.current) setNotice(result === 'attached' ? 'download.attached' : 'download.retained')
       return result === 'attached' ? result : null
-    }, 'download.attached')
+    }, { message: 'download.attached' })
   }
   if (!targetSet || !targetShow) return <AppShell current="/builder" navigationRoute="/find-music"><SectionHeader title={t('finder.title')} /><OperationStatus /><StatusBanner title={t('common.error')} body={t('finder.targetMissing')} tone="warning" /><DownloadsPanel /><Button label={t('nav.library')} onPress={() => router.replace('/')} /></AppShell>
   const unavailable = busy || working
@@ -183,19 +187,23 @@ function MusicFinderContent() {
   }
   const detail = songs.find((song) => song.id === detailId)
   const backToPlaylist = () => { void runTask(() => library.select(targetShow.id, targetSet.id), { silent: true }).then((ok) => { if (ok && mounted.current) router.replace('/builder') }) }
-  const importLocal = () => { void work('import', async (signal) => {
-    const imported = await library.importAudio(targetShow.id, targetSet.id, undefined, signal, { category, applyPreset: true })
-    if (imported && mounted.current && !signal.aborted) setNotice('finder.added')
-    return imported
-  }, 'finder.added') }
+  const importLocal = (picked?: readonly PickedMedia[]) => { void work('import', async (signal) => {
+    setImportFailures([]); setImportProgress(null)
+    try {
+      const imported = await library.importSongs(targetShow.id, targetSet.id, { signal, song: { category, applyPreset: true }, ...(picked ? { picked } : {}), onProgress: (value) => { if (mounted.current) setImportProgress(value) } })
+      if (imported && mounted.current && !signal.aborted) { setImportFailures(imported.failures); if (imported.added.length) setNotice('finder.added') }
+      return imported
+    } finally { if (mounted.current) setImportProgress(null) }
+  }, { describe: importNotice }) }
   const findSources = () => { if (unavailable || downloadQuery.trim().length < 2) return; Keyboard.dismiss(); void searchSources(downloadQuery) }
   return <AppShell current="/builder" navigationRoute="/find-music"><BackLink label={t('workflow.backPlaylist')} disabled={unavailable} onPress={backToPlaylist} /><SectionHeader title={t('finder.title')} /><OperationStatus />
     <Surface><AppText tone="caption" muted>{t('finder.target', { section: targetShow.name })}</AppText><AppText tone="label">{targetSet.name}</AppText><Disclosure title={t('workflow.role')} summary={t(categoryKey(category))}><TaskRow label={t(categoryKey(category))} disabled={unavailable} onPress={() => setRoleOpen(true)} /><AppText tone="caption" muted>{t('finder.presetHelp')}</AppText></Disclosure></Surface>
     <Segments options={[{ value: 'local', label: t('use.import.files') }, { value: 'library', label: t('finder.libraryTab') }, { value: 'download', label: t('finder.downloadTab') }, { value: 'ai', label: t('finder.aiTab') }]} selected={tab} onChange={setTab} disabled={working} />
-    {working ? <StatusBanner title={progress ? t(stageKey(progress)) : t('common.loading')} {...(progress ? { body: progress.title } : {})} loading><Progress value={progress?.percent === null || progress?.percent === undefined ? null : progress.percent / 100} />{progress?.percent !== null && progress?.percent !== undefined ? <Badge label={percentLabel(locale, progress.percent)} /> : null}<Button label={t('common.cancel')} onPress={() => task.current?.abort()} /></StatusBanner> : null}
+    {working ? <StatusBanner title={progress ? t(stageKey(progress)) : importProgress && importProgress.total > 1 ? t('import.progress', { done: importProgress.done, total: importProgress.total }) : t('common.loading')} {...(progress ? { body: progress.title } : {})} loading><Progress value={progress?.percent === null || progress?.percent === undefined ? null : progress.percent / 100} />{progress?.percent !== null && progress?.percent !== undefined ? <Badge label={percentLabel(locale, progress.percent)} /> : null}<Button label={t('common.cancel')} onPress={() => task.current?.abort()} /></StatusBanner> : null}
     {activeAudition ? <Button label={t('editor.stopPreview')} variant="ghost" onPress={stopAudition} /> : null}
     {notice ? <StatusBanner title={notice === 'finder.added' ? t('use.import.added', { playlist: targetSet.name }) : t(notice)} tone="success"><Button label={t('workflow.backPlaylist')} onPress={backToPlaylist} disabled={unavailable} /></StatusBanner> : null}
-    {tab === 'local' ? <SectionCard title={t('use.import.files')} caption={t('use.import.localHelp')} icon="music"><ActionCard title={t('builder.import')} icon="plus" disabled={unavailable} onPress={importLocal} /></SectionCard> : null}
+    <SongImportFailures failures={importFailures} disabled={unavailable} onRetry={() => importLocal(importFailures.map(({ file }) => file))} onDismiss={() => setImportFailures([])} />
+    {tab === 'local' ? <SectionCard title={t('use.import.files')} caption={t('use.import.localHelp')} icon="music"><ActionCard title={t('builder.import')} icon="plus" disabled={unavailable} onPress={() => importLocal()} /></SectionCard> : null}
     {tab === 'library' ? <><Surface><Field label={t('finder.search')} placeholder={t('finder.search')} hideLabel icon="search" value={query} onChange={(value) => { setQuery(value); setLimit(20) }} maxLength={500} returnKeyType="search" onSubmit={Keyboard.dismiss} />{query || filter ? <Button label={t('use.clearSearch')} variant="ghost" onPress={() => { setQuery(''); setFilter(false); setLimit(20) }} /> : null}<SwitchRow title={t('finder.filter')} value={filter} onValueChange={(value) => { setFilter(value); setLimit(20) }} /><AppText tone="caption" muted>{t('use.import.matches', { count: filtered.length })}</AppText>{added.size ? <Badge label={t('workflow.addedCount', { count: added.size })} tone="success" /> : null}</Surface>{!songs.length ? <StatusBanner title={t('common.empty')} body={t('finder.empty')} /> : !filtered.length ? <StatusBanner title={t('common.empty')} body={t('finder.noMatches')} /> : <Surface>{filtered.slice(0, limit).map(songCard)}</Surface>}{filtered.length > limit ? <Button label={t('finder.more')} onPress={() => setLimit((value) => value + 20)} /> : null}</> : null}
     {tab === 'ai' ? <><SectionCard title={t('finder.routine')} caption={t('finder.privacy')}><Field label={t('finder.routine')} value={routine} onChange={setRoutine} multiline maxLength={8192} disabled={unavailable} placeholder={t('finder.routinePlaceholder')} helper={t('finder.routineLimit', { count: routine.length })} /><View style={uiStyles.wrap}><Button label={t('finder.suggest')} variant="primary" disabled={unavailable || !routine.trim()} onPress={() => recommend()} /><Button label={t('common.save')} disabled={unavailable} onPress={() => { void runTask(() => library.setRoutine(targetShow.id, targetSet.id, routine), { message: 'common.saved' }) }} /></View><TaskRow label={t('ai.keys')} onPress={() => router.push('/provider-keys' as never)} /></SectionCard>{suggestions ? <SectionCard title={t('finder.suggest')} caption={suggestions.summary}>{suggestions.clarification ? <><AppText>{suggestions.clarification}</AppText>{suggestions.choices.map((choice) => <Button key={choice} label={choice} disabled={unavailable} onPress={() => recommend(choice)} />)}</> : suggestions.suggestions.map((suggestion, index) => {
       const song = suggestion.libraryId ? songs.find((value) => value.id === suggestion.libraryId) : undefined

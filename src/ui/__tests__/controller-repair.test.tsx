@@ -1,3 +1,4 @@
+import { remoteActions } from '../../controllers'
 import { act, fireEvent, render, within } from '@testing-library/react-native'
 import { useEffect } from 'react'
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
@@ -33,7 +34,7 @@ const mockApp = {
   controllerHealth: { sdkAvailable: true, bluetoothState: 'powered_on', pairedCount: 0, readyCount: 0, diagnosticMode: 'off', diagnosticSessionId: '' }, controllerInputs: [] as NativeControllerInput[], controllerScan: null,
   pairController: jest.fn(), cancelControllerPairing: jest.fn(), refreshControllers: mockRefresh, beginControllerDiagnostics: jest.fn(), endControllerDiagnostics: mockEnd,
   assignControllerInput: jest.fn(), removeControllerBinding: mockRemove, prepareTouchSession: jest.fn().mockResolvedValue(false),
-  checks: { local: true, readable: true, order: true }, toggleCheck: jest.fn(), armShow: jest.fn(),
+  checks: {}, toggleCheck: jest.fn(), rehearsed: true, setRehearsed: jest.fn(), armShow: jest.fn(),
   session: { phase: 'idle', engineAvailable: true, snapshot: null, sessionPurpose: 'performance', nativeGeneration: 0, currentCueId: '', selectedCueId: '', pendingCommandIds: [], countdownRemainingMs: 0, activeVoiceCount: 0 },
   runTask: async (work: () => Promise<unknown>) => { try { await work(); return true } catch (error) { mockApp.error = String(error); return false } },
 }
@@ -64,7 +65,7 @@ beforeEach(() => {
 it('shows every saved nonbasic action with cue names and exact-binding removal, without adding learn actions', async () => {
   const screen = buttons(); expect(screen.getByText(messages.en['remote.otherActions'])).toBeTruthy()
   for (const binding of otherBindings) { expect(screen.getByText(actionName(binding))).toBeTruthy(); expect(screen.getByRole('button', { name: removeName(binding) })).toBeEnabled() }
-  expect(screen.getAllByRole('button', { name: /^Learn ·/ })).toHaveLength(5)
+  expect(screen.getAllByRole('button', { name: /^Learn ·/ })).toHaveLength(remoteActions.length)
   const hit = otherBindings.at(-1)!; fireEvent.press(screen.getByRole('button', { name: removeName(hit) }))
   expect(mockRemove).not.toHaveBeenCalled(); fireEvent.press(within(screen.UNSAFE_getByType(WorkflowDialog)).getByRole('button', { name: messages.en['common.delete'] }))
   await act(async () => undefined); expect(mockRemove).toHaveBeenCalledWith(hit, sampleShow.id)

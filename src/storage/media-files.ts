@@ -5,6 +5,7 @@ import ShowAudio from '../../modules/show-audio';
 import type { MediaAsset } from '../domain';
 import type { MediaCommitResult, MediaImportPort, PickedMedia, ProbedMedia } from './contracts';
 import type { ZipReader, ZipWriter } from './zip';
+import { compareFileNames } from '../library/names';
 
 let activeFileJobs = 0;
 const activeStaging = new Set<string>();
@@ -68,6 +69,16 @@ export async function pickMedia(type: string | string[]): Promise<PickedMedia | 
   if (result.canceled) return null;
   const asset = result.assets[0];
   if (!asset) throw new Error('The picker did not return a file.');
+  return pickedMedia(asset);
+}
+/** Several files in one trip through the picker, in file-name order ("2" before "10"). */
+export async function pickMediaFiles(type: string | string[]): Promise<readonly PickedMedia[] | null> {
+  const result = await DocumentPicker.getDocumentAsync({ type, multiple: true, copyToCacheDirectory: true });
+  if (result.canceled) return null;
+  if (!result.assets.length) throw new Error('The picker did not return a file.');
+  return result.assets.map(pickedMedia).sort((a, b) => compareFileNames(a.displayName, b.displayName));
+}
+function pickedMedia(asset: DocumentPicker.DocumentPickerAsset): PickedMedia {
   // Providers report an unknown size as null or 0. That declares nothing; the staged copy is still measured.
   const size: unknown = asset.size; const mimeType: unknown = asset.mimeType;
   return { sourceUri: asset.uri, displayName: asset.name, ...(typeof size === 'number' && Number.isSafeInteger(size) && size > 0 ? { declaredBytes: size } : {}), ...(typeof mimeType === 'string' && mimeType ? { mimeType } : {}) };

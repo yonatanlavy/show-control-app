@@ -3,15 +3,15 @@ import { Directory } from 'expo-file-system';
 import * as SQLite from 'expo-sqlite';
 import ShowAudio from '../../modules/show-audio';
 import ShowVisual from '../../modules/show-visual';
-import type { AudioCue, ControllerProfile, Cue, Show, VisualAsset } from '../domain';
+import { applyTransition, keepNeighbourTransitions, type AudioCue, type ControllerProfile, type Cue, type Show, type SongTransition, type VisualAsset } from '../domain';
 import { exportLibraryBackup, importLibraryBackup, shareLibraryBackup } from '../storage/backup';
 import { committedRestoreReloadError, isCommittedRestoreReloadRequired, type BackupExportOptions, type BackupOptions } from '../storage/backup-progress';
 import { MediaImportTransaction, type PickedMedia } from '../storage/contracts';
 import { inspectStagedFile } from '../storage/staged-inspection';
-import { cleanupAbandonedStaging, ensureLibraryDirectories, ExpoMediaFiles, libraryDirectory, pickMedia, requireFreeSpace } from '../storage/media-files';
+import { cleanupAbandonedStaging, ensureLibraryDirectories, ExpoMediaFiles, libraryDirectory, pickMedia, pickMediaFiles, requireFreeSpace } from '../storage/media-files';
 import { configureLibraryBusyTimeout, listProfiles, migrateLibrary, portableSettings, readSetting, retryLibraryRead, SqliteMediaRepository, SqlitePromptRepository, SqliteShowRepository, writeSetting } from '../storage/sqlite';
 import { checkedName, copyDocument, duplicateSetDocument, duplicateShowDocument, editSet, exactOrder, newAudioCue, newShow, removeCueCascade, revised } from './operations';
-import { DEFAULT_LIBRARY_SETTINGS, type AssistantPromptInput, type AssistantPromptRecord, type LibrarySettings, type LibrarySnapshot, type LibraryStore, type RevisionHistoryCursor, type RevisionHistoryPage, type SongImportOptions } from './types';
+import { DEFAULT_LIBRARY_SETTINGS, type AssistantPromptInput, type AssistantPromptRecord, type LibrarySettings, type LibrarySnapshot, type LibraryStore, type RevisionHistoryCursor, type RevisionHistoryPage, type SongImportFailure, type SongImportOptions, type SongImportResult, type SongsImportOptions } from './types';
 import { validateLocalShow } from './validate';
 import { isCriticalSessionActive } from '../runtime/critical-session-gate';
 import { categoryTags, categoryPreset, type MusicCategory } from '../music/categories';
@@ -165,7 +165,7 @@ class PersistentLibraryStore implements LibraryStore {
     this.publish({ ...this.snapshot, selectedShowId: showId, selectedSetId });
   }
   select = (showId: string | null, setId?: string): Promise<void> => this.serial(() => this.persistSelection(showId, setId));
-  createShow = (name: string): Promise<Show> => this.serial(() => { const show = newShow(name, randomUUID, now); return this.persist(show, undefined, undefined, false, { setId: show.sets[0]?.id ?? null }); });
+  createShow = (name: string, playlistName?: string): Promise<Show> => this.serial(() => { const show = newShow(name, randomUUID, now, playlistName); return this.persist(show, undefined, undefined, false, { setId: show.sets[0]?.id ?? null }); });
   renameShow = (showId: string, name: string): Promise<Show> => this.change(showId, (show) => ({ ...show, name: checkedName(name) }));
   duplicateShow = (showId: string, name?: string): Promise<Show> => this.serial(() => { const original = this.show(showId); const show = duplicateShowDocument(original, name ?? copiedLibraryName(original.name), randomUUID, now); return this.persist(show, undefined, undefined, false, { setId: show.sets[0]?.id ?? null }); });
   removeShow = (showId: string): Promise<void> => this.serial(async () => {
@@ -206,12 +206,13 @@ class PersistentLibraryStore implements LibraryStore {
     const newId = duplicate.sets.at(-1)!.cueOrder[0]!;
     // Cue documents retain their existing 256-character schema bound.
     const copied = { ...duplicate.cues[newId]!, name: copiedLibraryName(original.name, ' copy', 256) };
-    return { ...editSet({ ...duplicate, sets: show.sets }, setId, (target) => set.cueOrder.includes(cueId) ? { ...target, cueOrder: [...target.cueOrder, newId] } : { ...target, hitCueIds: [...target.hitCueIds, newId] }), cues: { ...duplicate.cues, [newId]: copied } };
+    return keepNeighbourTransitions(show, { ...editSet({ ...duplicate, sets: show.sets }, setId, (target) => set.cueOrder.includes(cueId) ? { ...target, cueOrder: [...target.cueOrder, newId] } : { ...target, hitCueIds: [...target.hitCueIds, newId] }), cues: { ...duplicate.cues, [newId]: copied } }, setId);
   });
-  removeCue = (showId: string, cueId: string): Promise<Show> => this.change(showId, (show) => removeCueCascade(show, cueId));
-  reorderCues = (showId: string, setId: string, cueIds: readonly string[], asHits = false): Promise<Show> => this.change(showId, (show) => editSet(show, setId, (set) => asHits ? { ...set, hitCueIds: exactOrder(set.hitCueIds, cueIds) } : { ...set, cueOrder: exactOrder(set.cueOrder, cueIds) }));
+  removeCue = (showId: string, cueId: string): Promise<Show> => this.change(showId, (show) => show.sets.reduce((changed, set) => keepNeighbourTransitions(show, changed, set.id), removeCueCascade(show, cueId)));
+  reorderCues = (showId: string, setId: string, cueIds: readonly string[], asHits = false): Promise<Show> => this.change(showId, (show) => keepNeighbourTransitions(show, editSet(show, setId, (set) => asHits ? { ...set, hitCueIds: exactOrder(set.hitCueIds, cueIds) } : { ...set, cueOrder: exactOrder(set.cueOrder, cueIds) }), setId));
+  setTransition = (showId: string, setId: string, fromCueId: string, transition: SongTransition): Promise<Show> => this.change(showId, (show) => applyTransition(show, setId, fromCueId, transition));
   copyLibrarySong = (sourceShowId: string, cueId: string, showId: string, setId: string, category?: MusicCategory): Promise<Show> => this.change(showId, (show) => {
-    return copySongToSection(show, this.show(sourceShowId), cueId, setId, randomUUID, category);
+    return keepNeighbourTransitions(show, copySongToSection(show, this.show(sourceShowId), cueId, setId, randomUUID, category), setId);
   });
   importAudio = async (showId: string, setId: string, picked?: PickedMedia, signal?: AbortSignal, options?: SongImportOptions): Promise<Show | null> => {
     const selected = picked ?? await pickMedia('audio/*'); if (!selected) return null;
@@ -235,6 +236,24 @@ class PersistentLibraryStore implements LibraryStore {
       const show = { ...editSet(current, setId, (set) => ({ ...set, cueOrder: [...set.cueOrder, cue.id] })), media: { ...current.media, [asset.id]: asset }, cues: { ...current.cues, [cue.id]: cue } };
       return this.persist(show, undefined, signal);
     });
+  };
+  importSongs = async (showId: string, setId: string, options: SongsImportOptions = {}): Promise<SongImportResult | null> => {
+    const files = options.picked ?? await pickMediaFiles('audio/*'); if (!files?.length) return null;
+    const added: string[] = []; const failures: SongImportFailure[] = [];
+    for (const [index, file] of files.entries()) {
+      options.onProgress?.({ done: index + 1, total: files.length });
+      try {
+        // Every song is its own saved revision, so a later bad file never loses an earlier good one.
+        await this.importAudio(showId, setId, file, options.signal, options.song); added.push(importedSongName(file.displayName));
+      } catch (error) {
+        // A lone file keeps the ordinary error and Retry. Cancelling, or arming the show, ends the whole import.
+        if (files.length === 1 || options.signal?.aborted || isCriticalSessionActive()) throw error;
+        failures.push({ file, reason: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    // The result reports every failure by name; the last one must not also stay behind as a library error.
+    if (failures.length) this.clearError();
+    return { added, failures };
   };
   importVisual = async (showId: string, picked?: PickedMedia, signal?: AbortSignal, imageOnly = false): Promise<VisualAsset | null> => {
     const selected = picked ?? await pickMedia(imageOnly ? 'image/*' : ['image/*', 'video/*']); if (!selected) return null;

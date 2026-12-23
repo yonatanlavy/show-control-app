@@ -12,7 +12,7 @@ const mockTouchPrepare = jest.fn()
 let mockSnapshot: LibrarySnapshot
 const mockApp = {
   show: sampleShow as Show, set: sampleShow.sets[0]!, libraryState: {} as LibrarySnapshot,
-  library: { getSnapshot: () => mockSnapshot }, checks: { local: true, readable: true, order: true },
+  library: { getSnapshot: () => mockSnapshot }, checks: {}, rehearsed: true, setRehearsed: jest.fn(),
   session: { phase: 'idle', engineAvailable: true, snapshot: null, sessionPurpose: 'performance', nativeGeneration: 0, currentCueId: '', selectedCueId: '', pendingCommandIds: [], countdownRemainingMs: 0, activeVoiceCount: 0 },
   busy: false, liveSession: false, error: null, toggleCheck: jest.fn(), armShow: jest.fn(), beginRehearsal: jest.fn(),
   prepareTouchSession: mockTouchPrepare, clearError: jest.fn(), retryLastTask: jest.fn(),
@@ -28,16 +28,16 @@ function profiles(values: readonly ControllerProfile[]) { mockSnapshot = { ...mo
 function deferred() { let resolve!: (value: boolean) => void; const promise = new Promise<boolean>((done) => { resolve = done }); return { promise, resolve } }
 beforeEach(() => {
   jest.clearAllMocks(); mockApp.show = sampleShow; mockApp.set = sampleShow.sets[0]!; mockApp.busy = false; mockApp.liveSession = false;
-  mockApp.checks = { local: true, readable: true, order: true };
+  mockApp.rehearsed = true;
   mockSnapshot = { status: 'ready', saving: false, shows: [sampleShow], selectedShowId: sampleShow.id, selectedSetId: mockApp.set.id, settings: DEFAULT_LIBRARY_SETTINGS, controllerProfiles: [{ ...sampleControllerProfiles[0]!, bindings: sampleControllerProfiles[0]!.bindings.filter((binding) => binding.command.type === 'GO') }] };
   mockApp.libraryState = mockSnapshot; mockTouchPrepare.mockResolvedValue(false)
 })
 
-it('requires the usual preflight checks, then deliberately prepares once with the captured identity before entering Run', async () => {
-  mockApp.checks.order = false; const screen = render(view(PreflightScreen));
+it('requires the usual rehearsal answer, then deliberately prepares once with the captured identity before entering Run', async () => {
+  mockApp.rehearsed = false; const screen = render(view(PreflightScreen));
   expect(screen.getByRole('button', { name: messages.en['remote.touchArm'] })).toBeDisabled()
   expect(screen.getByRole('button', { name: messages.en['preflight.arm'] })).toBeDisabled()
-  mockApp.checks.order = true; screen.rerender(view(PreflightScreen))
+  mockApp.rehearsed = true; screen.rerender(view(PreflightScreen))
   const before = JSON.stringify(mockSnapshot); const pending = deferred(); mockTouchPrepare.mockReturnValueOnce(pending.promise)
   fireEvent.press(screen.getByRole('button', { name: messages.en['remote.touchArm'] })); fireEvent.press(screen.getByRole('button', { name: messages.en['remote.touchArm'] }))
   expect(mockTouchPrepare).toHaveBeenCalledTimes(1); expect(mockTouchPrepare).toHaveBeenCalledWith('performance', identity()); expect(mockRouter.replace).not.toHaveBeenCalled()
