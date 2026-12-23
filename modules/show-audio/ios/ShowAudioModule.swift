@@ -426,7 +426,8 @@ public final class ShowAudioModule: Module {
           let current = epoch.map({ NativeRemoteCoordinator.isCurrentCommand($0) }) ?? true
           if hardMuted || type == "STOP_ALL" && !current { self.finishUrgentStop(hardMuted: hardMuted); return }
           guard current else { return }
-          do { try self.admitSemantic(command) } catch { self.fault("SEMANTIC_REJECTED", error.localizedDescription) }
+          // A press with nothing to do, like GO after the last song, changes nothing and must not lock the show.
+          do { try self.admitSemantic(command) } catch { if !self.isRecoverableRefusal(error) { self.fault("SEMANTIC_REJECTED", error.localizedDescription) } }
         }
       }
     }
