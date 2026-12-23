@@ -91,7 +91,7 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
     })
     return <AppShell current="/builder" navigationRoute="/rehearsal" scroll={false} footer={promotion} actionBar={<><AppText tone="caption" muted style={styles.centered}>{t('practice.silentPrepare')}</AppText><Button label={t('practice.prepare')} icon="rehearse" variant="primary" disabled={busy || liveSession || !set.cueOrder.length || needsControllerPreparationFallback(show, set, libraryState.controllerProfiles)} state={session.phase === 'preparing' ? 'loading' : 'idle'} onPress={() => { Keyboard.dismiss(); void beginRehearsal() }} /></>}>
       <CollectionViewport<RehearsalRow> sections={sections} resetKey={query} scopeKey={scope} getResetOffset={() => searchOffset.current} keyExtractor={(row) => `${row.kind}:${row.id}`}
-        header={<View style={uiStyles.gap}>
+        header={<View style={uiStyles.largeGap}>
           <BackLink label={t('workflow.backPlaylist')} disabled={busy || liveSession} onPress={() => router.dismissTo('/builder')} /><SectionHeader title={t('rehearsal.title')} subtitle={t('practice.intro')} /><OperationStatus />
           <ScreenIdentity title={set.name} subtitle={show.name} artworkUri={showArtwork(show)}><ShowIdentityContext identity={identities.get(show.id)} /></ScreenIdentity>
           <ControllerPreparationFallback purpose="rehearsal" disabled={busy || liveSession || !set.cueOrder.length} />
@@ -155,7 +155,7 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
         }}
         footer={pane === 'playback' ? <View style={styles.playback}>
           <View style={styles.now}>
-            <View style={uiStyles.row}><CoverTile title={current?.name ?? t(finished ? 'refine.finished' : 'common.ready')} uri={audio?.artworkAssetId ? snapshot!.visualAssets?.[audio.artworkAssetId]?.localUri : undefined} /><View style={uiStyles.grow}><AppText tone="eyebrow" style={{ color: ['running', 'fading'].includes(session.phase) ? colors.accent : colors.textMuted }}>{t('run.now')}</AppText><CueTitle name={current?.name ?? t(finished ? 'refine.finished' : 'common.ready')} /></View></View>
+            <View style={uiStyles.row}><CoverTile title={current?.name ?? t(finished ? 'refine.finished' : 'common.ready')} uri={audio?.artworkAssetId ? snapshot!.visualAssets?.[audio.artworkAssetId]?.localUri : undefined} /><View style={uiStyles.grow}><AppText tone="eyebrow" style={{ color: ['running', 'fading'].includes(session.phase) ? colors.accent : colors.textMuted }}>{t(['running', 'fading', 'paused'].includes(session.phase) || finished ? 'run.now' : 'live.readyNow')}</AppText><CueTitle name={current?.name ?? t(finished ? 'refine.finished' : 'common.ready')} /></View></View>
             {audio ?
               <View style={styles.songClock}><SongClock timing={timing} loop={loop} clock={compactClock ? 'time' : 'clockSmall'} /></View>
               : <Button stageSafe compact label={t('recovery.replay')} disabled={ordinaryUnavailable || finished} onPress={() => perform(replay)} />}

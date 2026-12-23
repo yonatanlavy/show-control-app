@@ -14,7 +14,7 @@ import { useApp } from './AppProvider'
 import { EmptySelection, OperationStatus } from './library-screens'
 import { CategoryPicker } from './music-components'
 import { useMounted } from './navigation'
-import { AppShell, AppText, BackLink, Badge, Button, CoverTile, Disclosure, Field, IconButton, Progress, SectionCard, SectionHeader, Segments, StatusBanner, Surface, SwitchRow, TaskRow, uiStyles } from './primitives'
+import { AppShell, AppText, BackLink, Badge, Button, CoverTile, Disclosure, Field, IconButton, Progress, SectionCard, SectionHeader, Segments, StatusBanner, Surface, SwitchRow, TaskRow, uiStyles, QuietProgress } from './primitives'
 import { ActionCard, EmptyState, SectionLabel } from './studio-components'
 import type { SongImportFailure } from '../library/types'
 import type { PickedMedia } from '../storage/contracts'
@@ -76,7 +76,7 @@ export function DownloadsPanel({ standalone = false }: { standalone?: boolean } 
       return result === 'attached' ? result : null
     }, { message: 'download.attached' })
   }
-  const contents = <>{missingTarget ? <StatusBanner title={t('common.error')} body={t('finder.targetMissing')} tone="warning" /> : null}{readFailed ? <StatusBanner title={t('common.error')} body={t('error.downloadFailed')} tone="warning"><Button label={t('common.retry')} disabled={busy || liveSession} onPress={() => { setLoading(true); setReadVersion((value) => value + 1) }} /></StatusBanner> : null}{loading && !jobs.length ? <StatusBanner title={t('common.loading')} loading /> : !readFailed && !jobs.length ? standalone ? <EmptyState title={t('download.empty')}><Button label={t('finder.title')} variant="primary" onPress={() => router.push('/find-music' as never)} /></EmptyState> : <AppText tone="caption" muted>{t('download.empty')}</AppText> : null}{jobs.slice(0, limit).map((job) => {
+  const contents = <>{missingTarget ? <StatusBanner title={t('common.error')} body={t('finder.targetMissing')} tone="warning" /> : null}{readFailed ? <StatusBanner title={t('common.error')} body={t('error.downloadFailed')} tone="warning"><Button label={t('common.retry')} disabled={busy || liveSession} onPress={() => { setLoading(true); setReadVersion((value) => value + 1) }} /></StatusBanner> : null}{loading && !jobs.length ? <QuietProgress label={t('common.loading')} /> : !readFailed && !jobs.length ? standalone ? <EmptyState title={t('download.empty')}><Button label={t('finder.title')} variant="primary" onPress={() => router.push('/find-music' as never)} /></EmptyState> : <AppText tone="caption" muted>{t('download.empty')}</AppText> : null}{jobs.slice(0, limit).map((job) => {
     const active = ['queued', 'resolving', 'downloading', 'extracting'].includes(job.stage)
     const ready = job.stage === 'ready'
     const originalAvailable = hasDownloadTarget(library, job)

@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router'
 import { Children, createContext, type PropsWithChildren, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Animated, Image, Keyboard, KeyboardAvoidingView, type LayoutChangeEvent, type NativeSyntheticEvent, Platform, Pressable, ScrollView, type StyleProp, StyleSheet, Switch, Text, TextInput, type TextInputProps, type TextLayoutEventData, type TextProps, type TextStyle, useWindowDimensions, View, type ViewStyle } from 'react-native'
 import { SafeAreaInsetsContext, SafeAreaView } from 'react-native-safe-area-context'
-import { color, font, opacity, radius, size, space, useThemeColors } from '../design'
+import { color, font, motion, opacity, radius, size, space, useThemeColors } from '../design'
 import { useBundledFontsLoaded } from '../design/FontProvider'
 import { useI18n, type MessageKey } from '../i18n'
 import { isCriticalSessionActive } from '../runtime'
@@ -109,7 +109,7 @@ export function useFocusRing() {
 }
 export function TaskRow({ label, body, glyph = '›', icon, onPress, disabled = false, accessibilityLabel = label }: { label: string; body?: string; accessibilityLabel?: string; glyph?: string; icon?: IconName; onPress: () => void; disabled?: boolean }) {
   const colors = useThemeColors(); const { isRTL } = useI18n(); const { focused, focusHandlers } = useFocusRing()
-  return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityHint={body} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} {...focusHandlers} style={({ pressed }) => [styles.taskRow, styles.pressRow, pressed && { backgroundColor: colors.surfacePressed }, focused && styles.focused, disabled && styles.disabled]}>{icon ? <LeadIcon icon={icon} /> : null}<View style={[uiStyles.grow, styles.rowCopy]}><AppText tone="label">{label}</AppText>{body ? <AppText tone="caption" muted>{body}</AppText> : null}</View>{glyph === '›' ? <AppIcon name="chevron" small rtl={isRTL} tint={colors.textSubtle} /> : <AppText tone="heading" muted>{glyph}</AppText>}</Pressable>
+  return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityHint={body} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} {...focusHandlers} style={({ pressed }) => [styles.taskRow, styles.pressRow, pressed && { backgroundColor: colors.surfacePressed }, focused && styles.focused, disabled && styles.disabled]}>{icon ? <LeadIcon icon={icon} /> : null}<View style={[uiStyles.grow, styles.rowCopy]}><AppText tone="label">{label}</AppText>{body ? <AppText tone="caption" muted>{body}</AppText> : null}</View>{glyph === '›' ? <AppIcon name="chevron" small rtl={isRTL} tint={colors.textSubtle} /> : glyph ? <AppText tone="heading" muted>{glyph}</AppText> : null}</Pressable>
 }
 /** Opens at its full height; only its ink fades in, so nothing slides away from under a finger. */
 function Revealed({ children }: { children: ReactNode }) { return <Animated.View style={[uiStyles.gap, useAppear()]}>{children}</Animated.View> }
@@ -181,8 +181,10 @@ export function StatusBanner({ title, body, tone = 'neutral', children, loading 
   return <Surface style={tone === 'warning' ? { backgroundColor: colors.warningSurface } : {}}><View style={[uiStyles.row, styles.bannerRow]}>{loading ? <ActivityIndicator size="small" color={colors.textMuted} style={styles.bannerMark} /> : tone === 'neutral' ? <View style={styles.bannerMark}><AppIcon name="info" tint={colors.textMuted} /></View> : <View style={[styles.bannerMark, { backgroundColor: ink }]}><AppText tone="eyebrow" maxFontSizeMultiplier={font.scale.goMax} style={[styles.bannerGlyph, { color: colors.canvas }]}>{tone === 'warning' ? '!' : '✓'}</AppText></View>}<View style={[uiStyles.grow, styles.stepCopy]}><AppText tone={body || children ? 'label' : 'body'} accessibilityLiveRegion="polite">{title}</AppText>{body ? <AppText tone="caption" muted>{body}</AppText> : null}</View></View>{children}</Surface>
 }
 /** Work in progress, said quietly on the page itself. The page keeps its shape around it. */
-export function QuietProgress({ label }: { label: string }) {
-  const colors = useThemeColors()
+export function QuietProgress({ label, patient = false }: { label: string; /** Wait a moment first, so quick work never makes the page jump. */ patient?: boolean }) {
+  const colors = useThemeColors(); const [waiting, setWaiting] = useState(patient)
+  useEffect(() => { if (!waiting) return undefined; const timer = setTimeout(() => setWaiting(false), motion.sheet); return () => clearTimeout(timer) }, [waiting])
+  if (waiting) return null
   return <View style={uiStyles.row}><ActivityIndicator size="small" color={colors.textMuted} /><AppText tone="caption" muted accessibilityLiveRegion="polite" style={uiStyles.grow}>{label}</AppText></View>
 }
 export function WorkflowStep({ number, title, detail, complete = false, children }: PropsWithChildren<{ number: number; title: string; detail?: string; complete?: boolean }>) {
@@ -210,7 +212,9 @@ export function Button({ label, onPress, onLongPress, onAccessibilityActivate, v
   const stage = stageSafe || variant === 'go'
   const ink = dimmed || unlit ? colors.textSubtle : light ? colors.goInk : variant === 'danger' ? colors.danger : variant === 'tool' ? colors.textMuted : colors.text
   const stateFill = state === 'error' || state === 'confirmed'
-  const caption = <AppText tone={variant === 'go' ? 'display' : stacked ? 'eyebrow' : 'label'} maxFontSizeMultiplier={variant === 'go' ? font.scale.goMax : stageSafe ? font.scale.stageMax : undefined} numberOfLines={variant === 'go' ? 2 : fitted ? 1 : undefined} adjustsFontSizeToFit={fitted} minimumFontScale={0.72} style={[styles.buttonLabel, light && styles.goInk, unlit && { color: colors.textMuted }, variant === 'danger' && styles.dangerText, stateFill && styles.stateInk, dimmed && styles.dimmedInk]}>{split >= 0 ? visibleLabel.slice(0, split) : visibleLabel}</AppText>
+  // GO, NEXT and their translations are huge. A sentence on the same key steps down, so it never breaks into two cramped lines.
+  const word = split >= 0 ? split : visibleLabel.length
+  const caption = <AppText tone={variant === 'go' ? word > 12 ? 'title' : 'display' : stacked ? 'eyebrow' : 'label'} maxFontSizeMultiplier={variant === 'go' ? font.scale.goMax : stageSafe ? font.scale.stageMax : undefined} numberOfLines={variant === 'go' ? 2 : fitted ? 1 : undefined} adjustsFontSizeToFit={fitted} minimumFontScale={0.72} style={[styles.buttonLabel, light && styles.goInk, unlit && { color: colors.textMuted }, variant === 'danger' && styles.dangerText, stateFill && styles.stateInk, dimmed && styles.dimmedInk]}>{split >= 0 ? visibleLabel.slice(0, split) : visibleLabel}</AppText>
   const key = <Pressable
     accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label} accessibilityHint={accessibilityHint}
     accessibilityState={{ disabled: Boolean(disabled || state === 'loading'), busy: state === 'loading', selected: state === 'confirmed', ...(expanded === undefined ? {} : { expanded }) }} disabled={disabled || state === 'loading'}
@@ -325,7 +329,7 @@ export function Field({ label, value, onChange, onSubmit, returnKeyType, secret 
   const bundledFontsLoaded = useBundledFontsLoaded(); const { focused, focusHandlers } = useFocusRing()
   const technical = secret || url
   const family = !bundledFontsLoaded ? technical ? font.family.monoFallback : font.family.bodyFallback : technical ? font.family.mono : neutral ? font.family.bodyLatin : locale === 'ar' ? font.family.bodyFallback : isRTL ? font.family.bodyHebrew : font.family.bodyLatin
-  return <View style={styles.fieldGroup}>{hideLabel ? null : <AppText tone="eyebrow" muted>{label}</AppText>}<View><TextInput accessibilityLabel={label} accessibilityHint={helper} accessibilityState={{ disabled }} {...focusHandlers} value={value} onChangeText={(text) => onChange(numeric ? normalizeDecimalInput(text) : text)} onSubmitEditing={() => { if (!disabled) onSubmit?.() }} returnKeyType={returnKeyType} disableFullscreenUI={disableFullscreenUI} editable={!disabled} secureTextEntry={secret} multiline={multiline} maxLength={maxLength} placeholder={placeholder} placeholderTextColor={colors.textSubtle} selectionColor={colors.accent} keyboardType={numeric ? 'decimal-pad' : url ? 'url' : 'default'} autoCapitalize={neutral ? 'none' : 'sentences'} autoCorrect={!neutral} style={[styles.field, compact && { minHeight: size.control, paddingVertical: space.xxs }, multiline && styles.multilineField, disabled && styles.disabled, icon && styles.fieldWithIcon, { backgroundColor: colors.surfaceRaised, borderColor: invalid ? colors.danger : focused && !disabled ? colors.accent : colors.transparent, textAlign: isRTL && !neutral ? 'right' : 'left', writingDirection: isRTL && !neutral ? 'rtl' : 'ltr', fontFamily: family, ...(numeric ? { fontVariant: ['tabular-nums' as const] } : {}) }]} />{icon ? <View pointerEvents="none" style={styles.fieldIcon}><AppIcon name={icon} small tint={colors.textSubtle} /></View> : null}</View>{helper ? <AppText tone="caption" style={invalid ? { color: colors.danger } : undefined} muted={!invalid}>{helper}</AppText> : null}</View>
+  return <View style={styles.fieldGroup}>{hideLabel ? null : <AppText tone="eyebrow" muted>{label}</AppText>}<View><TextInput accessibilityLabel={label} accessibilityHint={helper} accessibilityState={{ disabled }} {...focusHandlers} value={value} onChangeText={(text) => onChange(numeric ? normalizeDecimalInput(text) : text)} onSubmitEditing={() => { if (!disabled) onSubmit?.() }} returnKeyType={returnKeyType} disableFullscreenUI={disableFullscreenUI} editable={!disabled} secureTextEntry={secret} multiline={multiline} maxLength={maxLength} placeholder={placeholder} placeholderTextColor={colors.textSubtle} selectionColor={colors.accent} keyboardType={numeric ? 'decimal-pad' : url ? 'url' : 'default'} autoCapitalize={neutral ? 'none' : 'sentences'} autoCorrect={!neutral} style={[styles.field, compact && { minHeight: size.control, paddingVertical: space.xxs }, multiline && styles.multilineField, disabled && styles.disabled, icon && styles.fieldWithIcon, focused && !disabled && styles.fieldFocused, { backgroundColor: colors.surfaceRaised, borderColor: invalid ? colors.danger : focused && !disabled ? colors.accent : icon ? colors.transparent : colors.borderStrong, outlineColor: invalid ? colors.danger : colors.accent, textAlign: isRTL && !neutral ? 'right' : 'left', writingDirection: isRTL && !neutral ? 'rtl' : 'ltr', fontFamily: family, ...(numeric ? { fontVariant: ['tabular-nums' as const] } : {}) }]} />{icon ? <View pointerEvents="none" style={styles.fieldIcon}><AppIcon name={icon} small tint={colors.textSubtle} /></View> : null}</View>{helper ? <AppText tone="caption" style={invalid ? { color: colors.danger } : undefined} muted={!invalid}>{helper}</AppText> : null}</View>
 }
 
 /** Source-time slider; it never schedules playback or derives engine progress. */
@@ -400,7 +404,9 @@ export const uiStyles = StyleSheet.create({
 
 const styles = StyleSheet.create({
   shell: { flex: 1, backgroundColor: color.canvas },
-  field: { minHeight: size.control, borderColor: color.transparent, borderWidth: size.iconStroke, borderRadius: radius.md, borderCurve: 'continuous', paddingHorizontal: space.md, paddingVertical: space.sm, color: color.text, fontSize: font.size.body },
+  field: { minHeight: size.control, borderColor: color.borderStrong, borderWidth: size.iconStroke / 2, borderRadius: radius.md, borderCurve: 'continuous', paddingHorizontal: space.md, paddingVertical: space.sm, color: color.text, fontSize: font.size.body },
+  // Focus thickens the edge outside the box, so the text never shifts.
+  fieldFocused: { outlineStyle: 'solid', outlineWidth: size.iconStroke / 2, outlineOffset: 0 },
   fieldGroup: { gap: space.xs },
   fieldWithIcon: { paddingStart: space.xxl - space.xxs, borderRadius: radius.xl },
   fieldIcon: { position: 'absolute', start: space.sm + space.xxs, top: 0, bottom: 0, justifyContent: 'center' },
@@ -494,7 +500,7 @@ const styles = StyleSheet.create({
   secondary: { backgroundColor: color.control },
   danger: { backgroundColor: color.dangerSurface },
   ghost: { backgroundColor: color.transparent },
-  go: { minHeight: size.go, height: size.go, backgroundColor: color.go, borderColor: color.go, borderRadius: radius.stage },
+  go: { minHeight: size.go, height: size.go, paddingVertical: space.xs, backgroundColor: color.go, borderColor: color.go, borderRadius: radius.stage },
   stageSafe: { height: size.controlLarge, minHeight: size.control, paddingHorizontal: space.xs },
   stageStacked: { paddingHorizontal: space.xxs },
   stageCompact: { height: size.control, minHeight: size.control, paddingVertical: space.xxs, paddingHorizontal: space.xs },

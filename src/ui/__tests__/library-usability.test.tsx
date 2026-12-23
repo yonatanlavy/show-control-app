@@ -163,7 +163,7 @@ describe('library and playlist task usability', () => {
   it('opens the displayed current playlist rather than silently reverting to the first playlist', async () => {
     mockApp.libraryState.selectedSetId = mockShow.sets[1]!.id
     const screen = render(wrap(<LibraryScreen />))
-    expect(screen.getByText(text['use.library.activePlaylist'].replace('{name}', 'Second set'))).toBeTruthy()
+    expect(screen.getByText(text['use.library.activePlaylist'].replace('{name}', 'Second set'), { exact: false })).toBeTruthy()
     fireEvent.press(page(screen).getByRole('button', { name: messages.en['nav.run'] }))
     await waitFor(() => expect(mockLibrary.select).toHaveBeenCalledWith(mockShow.id, 'second-set'))
     expect(mockRouter.push).toHaveBeenCalledWith('/preflight')
@@ -278,11 +278,12 @@ describe('library and playlist task usability', () => {
     expect(mockLibrary.removeCue).not.toHaveBeenCalled()
   })
 
-  it('keeps an empty playlist importable with disabled rehearsal and Run', () => {
+  it('asks an empty playlist only for songs: nothing to rehearse, run or search yet', () => {
     mockApp.set = { ...mockSet, cueOrder: [], hitCueIds: [] }
     const screen = render(wrap(<BuilderScreen />))
-    expect(page(screen).getByRole('button', { name: messages.en['nav.rehearsal'] })).toBeDisabled()
-    expect(page(screen).getByRole('button', { name: messages.en['nav.run'] })).toBeDisabled()
+    expect(page(screen).queryByRole('button', { name: messages.en['nav.rehearsal'] })).toBeNull()
+    expect(page(screen).queryByRole('button', { name: messages.en['nav.run'] })).toBeNull()
+    expect(screen.getByRole('header', { name: messages.en['common.empty'] })).toBeTruthy()
     expect(screen.getByRole('button', { name: messages.en['builder.import'] })).toBeEnabled()
     expect(screen.queryByLabelText(text['use.library.findCue'])).toBeNull()
   })

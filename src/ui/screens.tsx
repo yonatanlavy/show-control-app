@@ -340,7 +340,7 @@ export function OnboardingScreen() {
 }
 export { HelpScreen } from './help-screen'
 export function MoreScreen() {
-  const router = useRouter(); const { t } = useI18n()
+  const router = useRouter(); const { t } = useI18n(); const colors = useThemeColors()
   return <AppShell current="/more"><SectionHeader title={t('refine.backstage')} subtitle={t('workflow.moreHelp')} />
     <SectionLabel title={t('more.showTools')} /><ToolGrid items={[
       { id: 'rehearsal', title: t('nav.rehearsal'), icon: 'rehearse', onPress: () => router.push('/rehearsal') },
@@ -354,11 +354,11 @@ export function MoreScreen() {
       { id: 'assistant', title: t('ai.title'), icon: 'sparkle', onPress: () => router.push('/assistant' as never) },
       { id: 'music', title: t('music.title'), icon: 'waveform', onPress: () => router.push('/music' as never) },
     ]} />
-    <Surface><TaskRow icon="sliders" label={t('more.settings')} onPress={() => router.push('/settings' as never)} /><TaskRow icon="help" label={t('help.title')} onPress={() => router.push('/help' as never)} /></Surface>
+    <View style={[styles.moreRows, { borderTopColor: colors.borderSubtle }]}><TaskRow icon="sliders" label={t('more.settings')} onPress={() => router.push('/settings' as never)} /><TaskRow icon="help" label={t('help.title')} onPress={() => router.push('/help' as never)} /></View>
   </AppShell>
 }
 const styles = StyleSheet.create({
-  statusChip: { flexShrink: 1 }, badgeButton: { minWidth: space.xl, minHeight: space.xl, justifyContent: 'center', borderRadius: radius.round },
+  moreRows: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.xs }, statusChip: { flexShrink: 1 }, badgeButton: { minWidth: space.xl, minHeight: space.xl, justifyContent: 'center', borderRadius: radius.round },
   checkMark: { width: size.icon, height: size.icon, borderRadius: radius.round, borderWidth: size.iconStroke, alignItems: 'center', justifyContent: 'center' }, centered: { textAlign: 'center' },
   rowNumber: { minWidth: size.icon, fontVariant: ['tabular-nums'] }, exits: { gap: space.sm }, recoveryTransport: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, direction: 'ltr' }, transportSlot: { flexGrow: 1, flexShrink: 1, flexBasis: size.controlLarge + space.lg },
   hitViewport: { flex: 1, minHeight: 0 }, hitList: { gap: space.xs, paddingVertical: space.xxs },

@@ -610,6 +610,8 @@ describe('quiet protection rechecks', () => {
       expect(jest.getTimerCount()).toBe(1)
     }
     screen.unmount()
+    // Keys detach their press animation on the next turn. No periodic timer may outlive the screen.
+    await tick(0)
     expect(jest.getTimerCount()).toBe(0)
   })
 

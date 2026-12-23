@@ -42,7 +42,7 @@ describe('remote hub and silent workflows', () => {
     await act(async () => undefined)
   })
   it('includes all four media actions, separates panic, and exposes custom remote guidance', () => {
-    const screen = render(wrap()); expect(screen.getByText(messages.en['remote.headline'])).toBeTruthy()
+    const screen = render(wrap()); expect(screen.getByText(messages.en['use.remote.summary'])).toBeTruthy()
     fireEvent.press(screen.getByRole('button', { name: messages.en['use.remote.check'] }))
     const guide = screen.getByRole('button', { name: messages.en['remote.controls'] })
     expect(guide.props.accessibilityState.expanded).toBe(false)
@@ -76,10 +76,10 @@ describe('remote hub and silent workflows', () => {
     fireEvent.press(screen.getByRole('button', { name: mode === 'learn' ? learnGo() : messages.en['remote.test'] }))
     await waitFor(() => expect(mockBegin).toHaveBeenCalledWith(mode))
     expect(screen.UNSAFE_queryByType(Modal)).toBeNull()
-    expect(screen.queryByText(messages.en['remote.headline'])).toBeNull()
+    expect(screen.queryByText(messages.en['use.remote.summary'])).toBeNull()
     const calls = mockEnd.mock.calls.length
     fireEvent.press(screen.getByRole('button', { name: messages.en['common.close'] }))
-    await waitFor(() => expect(screen.getByText(messages.en['remote.headline'])).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(messages.en['use.remote.summary'])).toBeTruthy())
     expect(mockEnd.mock.calls.length).toBeGreaterThan(calls)
   })
   it('consumes Android Back to end a silent diagnostic session before returning to the hub', async () => {
@@ -92,7 +92,7 @@ describe('remote hub and silent workflows', () => {
       expect(handler).toBeTruthy()
       const calls = mockEnd.mock.calls.length
       act(() => { expect(handler?.({ type: 'hardwareBackPress', timeStamp: 1 })).toBe(true) })
-      await waitFor(() => expect(screen.getByText(messages.en['remote.headline'])).toBeTruthy())
+      await waitFor(() => expect(screen.getByText(messages.en['use.remote.summary'])).toBeTruthy())
       expect(mockEnd.mock.calls.length).toBeGreaterThan(calls)
     } finally { add.mockRestore() }
   })

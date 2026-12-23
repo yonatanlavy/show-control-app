@@ -10,7 +10,7 @@ import { useApp } from './AppProvider'
 import { AppIcon, type IconName } from './icons'
 import { operationErrorKey, OperationStatus } from './library-screens'
 import { useMounted } from './navigation'
-import { AppShell, AppText, Badge, Button, ChoiceChip, Disclosure, IconButton, LeadIcon, Progress, SectionHeader, Segments, StatusBanner, Surface, uiStyles, WorkflowStep } from './primitives'
+import { AppShell, AppText, Badge, Button, ChoiceChip, Disclosure, IconButton, LeadIcon, Progress, SectionHeader, Segments, StatusBanner, Surface, uiStyles, WorkflowStep, QuietProgress } from './primitives'
 import { CollectionRow, WorkflowDialog } from './workflow-components'
 import { controllerInputLabel, controllerRemovalLabel } from './controller-input-label'
 import { ShowIdentityContext, useShowIdentities } from './ShowIdentityContext'
@@ -124,7 +124,7 @@ export function ControllersScreen({ promotion }: { promotion?: ReactNode } = {})
   // Keep HID diagnostics in the Activity window. Android's native Modal owns a
   // different window and does not forward key-down through our capture adapter.
   if (dialog && dialog.kind !== 'remove') return <AppShell key="remote-diagnostics" current="/more" navigationRoute="/controllers" hideNavigation><SectionHeader title={dialog.kind === 'learn' ? t('remote.learn', { action: t(actionKey(dialog.action)) }) : t('remote.test')} action={<IconButton label={t('common.close')} icon="close" onPress={dismiss} disabled={busy} />} /><Surface raised>
-    <Badge label={t('remote.silent')} tone="accent" />{ended || dialog.failed ? <StatusBanner title={t(ended ? 'remote.expired' : error ? operationErrorKey(error) : 'common.errorHelp')} tone="warning"><Button label={t('common.retry')} disabled={busy} onPress={() => start(dialog.kind, dialog.action)} /></StatusBanner> : !dialog.sessionId ? <StatusBanner title={t('common.loading')} loading /> : dialog.kind === 'learn' ? <>
+    <Badge label={t('remote.silent')} tone="accent" />{ended || dialog.failed ? <StatusBanner title={t(ended ? 'remote.expired' : error ? operationErrorKey(error) : 'common.errorHelp')} tone="warning"><Button label={t('common.retry')} disabled={busy} onPress={() => start(dialog.kind, dialog.action)} /></StatusBanner> : !dialog.sessionId ? <QuietProgress label={t('common.loading')} /> : dialog.kind === 'learn' ? <>
       <View style={[styles.inputPanel, { backgroundColor: colors.surfaceRaised }]}><AppIcon name={captured ? 'check' : 'remote'} tint={colors.accent} /><AppText tone="title" accessibilityLiveRegion="polite">{captured ? inputLabel(captured).button : t('remote.waiting')}</AppText>{captured ? <AppText tone="caption" muted>{inputLabel(captured).source}</AppText> : null}</View>
       {matching && matching.command.type !== dialog.action ? <StatusBanner title={t('remote.replace', { action: t(actionKey(matching.command.type)) })} tone="warning" /> : null}{captured?.adapterId === 'system-media' ? <AppText muted>{t('remote.sharedMedia')}</AppText> : null}
       <Button label={t('remote.save')} variant="primary" disabled={!captured || busy || !show || show.id !== dialog.showId} onPress={() => { if (captured) void runTask(() => assignControllerInput({ type: dialog.action }, captured, dialog.showId), { message: 'remote.saved' }).then((success) => { if (success && mounted.current) setDialog(null) }) }} />

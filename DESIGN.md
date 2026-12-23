@@ -229,6 +229,9 @@ Use these. If a screen needs something they cannot do, extend the component, not
 | A fact about state | `Badge` | primitives |
 | A focused choice or form | `WorkflowDialog` | workflow-components |
 | Nothing here yet | `EmptyState` | studio-components |
+| Which show or playlist this is about | `ScreenIdentity` | studio-components |
+| Time left in a song | `SongClock` | CueDeck |
+| Short work under way | `QuietProgress` | primitives |
 | What happens between two songs | `TransitionGap`, `TransitionPicker` | SongTransition |
 | A song, playlist or show picture | `CoverTile` | primitives |
 
@@ -265,8 +268,10 @@ A row that opens something ends in a chevron. A row that is chosen ends in a che
 
 ### Fields, switches and sliders
 
-- A field is a filled 48 dp box (`surfaceRaised`) with a 14 dp corner. Focus gives it an accent edge, a mistake a red edge and a sentence. A search field is a pill with a magnifier.
+- A field is a filled 48 dp box (`surfaceRaised`) with a 14 dp corner and a fine `borderStrong` edge, because an empty box has to be found before it can be filled. Focus turns the edge to the accent, a mistake turns it red and adds a sentence. A search field is a pill with a magnifier and its own words, so it needs no edge.
+- Numbers in a field, a clock or a list are Geist with figures of one width.
 - A switch or check that is on uses the accent. Off is an empty outline in `borderStrong`.
+- A waveform fills the width of its group. What was heard is `text`, what is still to come is the accent, and what was cut away is `border`. A fine accent outline marks the part the show will play.
 - A slider has a 4 dp track, a 24 dp light thumb inside a 48 dp target, a minus and a plus, and its value in words beside its name.
 
 ### Sheets
@@ -275,8 +280,8 @@ A `surface` from the bottom edge, 28 dp top corners, a small handle, a `heading`
 
 ### Empty, loading and failed
 
-- **Empty:** a cover-lit picture or nothing, one `heading`, one sentence, one main key. No box.
-- **Loading:** the page keeps its shape. One quiet line with a small spinner says what is happening. Anything over a few seconds shows real progress and a Cancel.
+- **Empty:** a cover-lit picture or nothing, one `heading`, one sentence at most, one main key. No box. Keys that need something to work on wait until there is something.
+- **Loading:** the page keeps its shape. One quiet line with a small spinner says what is happening, and only once it has taken a moment, so an ordinary save never flickers. Anything over a few seconds shows real progress and a Cancel.
 - **Failed:** say what did not happen and what is safe, in plain words, with the key that fixes it. Technical detail stays behind "Diagnostics".
 
 ### The bar at the bottom
@@ -288,13 +293,14 @@ Shows, Playlist, Run, More. The current one is `text`, the others `textSubtle`, 
 Run is the reason for everything else. It has its own rules, and they win.
 
 1. **Status line:** badges only. Quiet when all is well.
-2. **The song:** cover, position in the show, and name at the top. The time left in `clock`, centered in the free space, readable from two meters. A 6 dp line shows where the song is. All of this sits straight on the dark room, with no box.
+2. **The song:** cover, position in the show, and name at the top. The time left centered in the free space, readable from two meters. A 6 dp line shows where the song is. All of this sits straight on the dark room, with no box.
 3. **What comes next:** the name, and what the end of this song will do. If it will happen by itself, that line is in the accent color.
 4. **Back** and **Fade out all**, side by side, above GO.
 5. **GO:** the one light, across the full width.
 6. **Tools:** quiet keys below.
 
-- Heights are fixed (`runReadout`, `runControlStage`). A long name, a warning or another language cannot move a key.
+- The keys have fixed heights and sit at the bottom. The song and the clock take the room above them, and their own lines have fixed heights too. A long name, a warning or another language cannot move a key.
+- The clock comes in three sizes: `clock`, `clockSmall` and `time`. `stageClock` picks the biggest one that fits whole, from the size of the screen alone, so it never changes size during a song.
 - Nothing decorative: no covers as backdrops, meters, pulses or animated numbers.
 - Stage blackout paints true black and dims every key in place, except Fade and the way out.
 - Clocks and progress run left to right in every language.

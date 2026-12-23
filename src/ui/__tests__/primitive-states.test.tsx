@@ -27,7 +27,7 @@ describe('button state ink', () => {
   })
   it('keeps the primary ink on a loading primary action', () => {
     const screen = render(wrap(<Button label="Save" variant="primary" state="loading" onPress={jest.fn()} />))
-    expect(flat(screen.getByText('Save…').props.style).color).toBe(color.accentInk)
+    expect(flat(screen.getByText('Save…').props.style).color).toBe(color.goInk)
   })
   it('switches both GO label lines to light ink when error/confirmed replaces the fill', () => {
     for (const state of ['error', 'confirmed'] as const) {

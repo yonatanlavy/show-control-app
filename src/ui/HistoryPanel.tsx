@@ -6,7 +6,7 @@ import type { RevisionHistoryCursor, RevisionHistoryPage, ShowRevisionSummary } 
 import { isCriticalSessionActive } from '../runtime/critical-session-gate'
 import { useApp } from './AppProvider'
 import { useMounted } from './navigation'
-import { AppText, Badge, Button, StatusBanner, Surface, uiStyles } from './primitives'
+import { AppText, Badge, Button, StatusBanner, Surface, uiStyles, QuietProgress } from './primitives'
 import { PanelFrame, WorkflowDialog } from './workflow-components'
 
 export function HistoryPanel({ hosted = false }: { hosted?: boolean } = {}) {
@@ -51,7 +51,7 @@ function RevisionHistory({ show, hosted }: { show: Show; hosted: boolean }) {
   }
   return <PanelFrame hosted={hosted} title={t('library.history')} icon="list">
     <AppText tone="caption" muted accessibilityLiveRegion="polite">{t('history.page', { page: cursors.length.toLocaleString(locale) })}</AppText>
-    {loading ? <StatusBanner title={t('common.loading')} loading /> : null}
+    {loading ? <QuietProgress label={t('common.loading')} /> : null}
     {readFailed ? <StatusBanner title={t('common.error')} body={t('common.errorHelp')} tone="warning"><Button label={t('common.retry')} disabled={unavailable} onPress={() => { if (mounted.current && !unavailable) { beginRead(); setReadVersion((value) => value + 1) } }} /></StatusBanner> : null}
     {page && !page.revisions.length ? <AppText muted>{t('history.empty')}</AppText> : null}
     {page?.revisions.map((revision) => <Surface key={revision.id} raised={revision.id === show.revisionId}>
