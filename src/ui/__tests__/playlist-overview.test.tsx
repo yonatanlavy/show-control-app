@@ -26,7 +26,7 @@ describe('playlist overview without an invented show duration', () => {
     expect(playlistOverview(show, show.sets[0]!)).toEqual({ cues: 2, hits: 1, audioMs: 120000, loops: true })
     expect(JSON.stringify(show)).toBe(before)
     const screen = render(<I18nProvider><PlaylistSummary show={show} set={show.sets[0]!} /></I18nProvider>)
-    expect(screen.getByLabelText(messages.en['refine.audioPass'] + ': 2:00.000')).toBeTruthy()
+    expect(screen.getByLabelText(messages.en['refine.audioPass'] + ': 2:00')).toBeTruthy()
     expect(screen.getByText(messages.en['refine.loopTiming'])).toBeTruthy()
   })
   it('does not invent a duration for legacy groups, wait/fade cues, or missing audio', () => {
