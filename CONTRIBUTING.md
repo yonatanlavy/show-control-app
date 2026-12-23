@@ -5,7 +5,7 @@ Thank you for helping build a dependable free show instrument. A feature-rich de
 ## Before starting
 
 1. Read `AGENTS.md` completely and follow its task-routing table.
-2. Read `docs/v1-prd.md`, `docs/architecture.md`, and `docs/reliability-protocol.md` for behavioral changes; read `docs/design-system.md` for UI changes.
+2. Read `docs/v1-prd.md`, `docs/architecture.md`, and `docs/reliability-protocol.md` for behavioral changes; read `DESIGN.md` and `docs/design-system.md` for UI changes.
 3. For a future capability, read its complete `later-stages/<stage>.md` and dependencies. A roadmap PRD does not authorize bypassing its rollout gates.
 4. Search existing issues/changes and propose a narrow change. Discuss schema, native dependency, networking, permissions, paid boundaries, or a new package before investing in implementation.
 5. Never use real customer shows/media, private controller identifiers, secrets, or proprietary app files in fixtures without documented permission.
