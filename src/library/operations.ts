@@ -8,9 +8,9 @@ export const copyDocument = <T>(value: T): T => JSON.parse(JSON.stringify(value)
 export function revised(show: Show, id: IdFactory, now: () => string): Show {
   return { ...copyDocument(show), schemaVersion: 2, revisionId: id(), updatedAt: now() };
 }
-export function newShow(name: string, id: IdFactory, now: () => string): Show {
+export function newShow(name: string, id: IdFactory, now: () => string, playlistName = name): Show {
   return { id: id(), revisionId: id(), name: checkedName(name), updatedAt: now(), schemaVersion: 2,
-    sets: [{ id: id(), name: checkedName(name), cueOrder: [], hitCueIds: [], transportMode: 'oms' }],
+    sets: [{ id: id(), name: checkedName(playlistName), cueOrder: [], hitCueIds: [], transportMode: 'oms' }],
     cues: {}, media: {}, visualAssets: {}, voiceRules: [], panicFadeMs: 2000 };
 }
 export function newAudioCue(assetId: string, name: string, id: IdFactory): AudioCue {

@@ -246,7 +246,7 @@ describe('connected OMS UI', () => {
     fireEvent.press(screen.getByRole('button', { name: messages.en['library.create'] }))
     fireEvent.changeText(screen.getByLabelText(messages.en['common.name']), 'Evening magic')
     fireEvent.press(within(screen.UNSAFE_getByType(Modal)).getByRole('button', { name: messages.en['library.create'] }))
-    await waitFor(() => expect(mockLibrary.createShow).toHaveBeenCalledWith('Evening magic'))
+    await waitFor(() => expect(mockLibrary.createShow).toHaveBeenCalledWith('Evening magic', messages.en['library.newPlaylistName']))
     fireEvent.press(screen.getByRole('button', { name: messages.en['settings.backup'] }))
     fireEvent.press(screen.getByRole('button', { name: messages.en['library.backup'] }))
     await waitFor(() => expect(mockLibrary.exportBackup).toHaveBeenCalledWith(expect.objectContaining({ share: false, signal: expect.any(AbortSignal) })))

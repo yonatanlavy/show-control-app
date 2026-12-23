@@ -2,12 +2,13 @@ import { useRouter } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, AppState, BackHandler, Keyboard, ScrollView, useWindowDimensions, View } from 'react-native'
 import { font, size, space, useThemeColors } from '../design'
-import { canonicalColor, type AudioCue, type Show, type ShowSet } from '../domain'
+import { canonicalColor, type AudioCue, type Show, type ShowSet, type SongTransition } from '../domain'
 import { useI18n, type MessageKey } from '../i18n'
-import { categoryPreset, categoryTags, songCategories } from '../music/categories'
+import { categoryPreset, categoryTags, SONG_DEFAULTS, songCategories } from '../music/categories'
 import { useApp } from './AppProvider'
 import { CategoryPicker } from './music-components'
 import { useMounted } from './navigation'
+import { TransitionPicker, useTransitionCopy } from './SongTransition'
 import { MetricGrid } from './MetricGrid'
 import { tagInk } from './song-metadata'
 import { parseSeconds, sourceClock } from './timing'
@@ -23,7 +24,7 @@ export function auditionPosition(cue: AudioCue, duration: number, ending = false
 
 type TimingKey = 'trimInMs' | 'trimOutMs' | 'fadeInMs' | 'fadeOutMs' | 'preWaitMs' | 'crossfadeMs'
 type TimingDrafts = Partial<Record<TimingKey, string>>
-type EditorSection = 'audio' | 'playback' | 'details'
+export type EditorSection = 'audio' | 'playback' | 'details'
 function timingMs(cue: AudioCue, key: TimingKey, duration: number) { return cue[key] ?? (key === 'trimOutMs' ? duration : key === 'crossfadeMs' ? 2000 : 0) }
 function timingChanges(cue: AudioCue, duration: number, drafts: TimingDrafts): Partial<AudioCue> | null {
   const changes: Partial<Record<TimingKey, number>> = {}
@@ -42,13 +43,13 @@ function ExactTiming({ label, milliseconds, seconds, onChange, min = 0, max, dis
   return <View style={uiStyles.gap}><Field label={label} value={seconds} numeric disabled={disabled} onChange={onChange} invalid={!valid} helper={valid ? t('common.range', { min: min / 1000, max: max / 1000 }) : t('common.invalidValue')} /><Button label={t('common.saveField', { name: label })} disabled={disabled || !valid || value === milliseconds} onPress={() => { if (valid) onSave(value) }} /></View>
 }
 
-export function SongEditor({ cue, show, set, onClose }: { cue: AudioCue; show: Show; set: ShowSet; onClose: () => void }) {
-  const { t, locale } = useI18n(); const router = useRouter(); const colors = useThemeColors(); const viewport = useWindowDimensions()
+/** The playlist owns the open tab, so moving to the next song keeps it. */
+export function SongEditor({ cue, show, set, section, onSection, onOpenSong, onClose }: { cue: AudioCue; show: Show; set: ShowSet; section: EditorSection; onSection: (section: EditorSection) => void; onOpenSong: (cueId: string) => void; onClose: () => void }) {
+  const { t, locale } = useI18n(); const router = useRouter(); const colors = useThemeColors(); const transitions = useTransitionCopy(show, set); const viewport = useWindowDimensions()
   const { library, libraryState, runTask, clearError, busy, preview, previewState, pausePreview, resumePreview, scrub: scrubPreview, stopPreview } = useApp()
   const mounted = useMounted()
   const [draft, setDraft] = useState(cue); const [peaks, setPeaks] = useState<readonly number[]>([])
   const [timingDrafts, setTimingDrafts] = useState<TimingDrafts>({})
-  const [section, setSection] = useState<EditorSection>('audio')
   const scroll = useRef<ScrollView>(null)
   const [keyboardVisible, setKeyboardVisible] = useState(() => Keyboard.isVisible() === true)
   useEffect(() => {
@@ -77,12 +78,15 @@ export function SongEditor({ cue, show, set, onClose }: { cue: AudioCue; show: S
   const pendingTiming = timingChanges(savedCue, duration, timingDrafts)
   const validDraft = Boolean(draft.name.trim()) && pendingTiming !== null
   const nextCue = orderedSong ? show.cues[set.cueOrder[set.cueOrder.indexOf(cue.id) + 1] ?? ''] : undefined
-  const followsNext = legacy ? Boolean(nextCue && savedCue.endBehavior === 'autoFollow') : nextCue?.type === 'audio' && nextCue.autoPlay === true
+  const editable = (orderedSong ? set.cueOrder : set.hitCueIds).filter((id) => show.cues[id]?.type === 'audio')
+  const neighbour = (step: number) => editable[editable.indexOf(cue.id) + step]
+  const contextual = !legacy && orderedSong
   const unavailable = busy || saving || libraryState.saving
   const compact = viewport.width < size.contentMax || viewport.fontScale > font.scale.stageMax
   const stackedIdentity = viewport.fontScale > font.scale.stageMax
-  const startBehavior = !legacy && orderedSong ? t(savedCue.autoPlay ? 'use.editor.autoStart' : 'use.editor.manualStart') : null
-  const endBehavior = t(savedCue.endBehavior === 'loop' ? orderedSong ? 'use.editor.loopEnd' : 'use.editor.hitLoopEnd' : followsNext ? 'use.editor.legacyAutoEnd' : 'use.editor.manualEnd')
+  const startBehavior = contextual ? transitions.starting(cue.id) : null
+  const endBehavior = contextual ? transitions.ending(cue.id, t('use.editor.manualEnd'))
+    : t(savedCue.endBehavior === 'loop' ? orderedSong ? 'use.editor.loopEnd' : 'use.editor.hitLoopEnd' : nextCue && savedCue.endBehavior === 'autoFollow' ? 'use.editor.legacyAutoEnd' : 'use.editor.manualEnd')
   const number = (value: number) => new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(value)
   const time = (value: number) => `${number(value)} s`
   const activePosition = previewing ? Math.max(draft.trimInMs, Math.min(trimEnd - 1, previewState!.positionMs)) : Math.max(draft.trimInMs, Math.min(Math.max(draft.trimInMs, trimEnd - 1), position))
@@ -184,13 +188,21 @@ export function SongEditor({ cue, show, set, onClose }: { cue: AudioCue; show: S
   }
   const seconds = (key: TimingKey, label: MessageKey, max: number) => {
     const ms = draft[key] ?? (key === 'trimOutMs' ? duration : key === 'crossfadeMs' ? 2000 : 0)
-    const min = key === 'trimOutMs' ? draft.trimInMs + 1 : 0
+    // A crossfade of no length would be "play straight after", which is its own choice.
+    const min = key === 'trimOutMs' ? draft.trimInMs + 1 : key === 'crossfadeMs' ? 100 : 0
     const limit = key === 'trimInMs' ? Math.max(0, trimEnd - 1) : max
     const change = (value: number) => { const next = Math.round(value * 1000); if (key === 'trimInMs' || key === 'trimOutMs') setPosition(key === 'trimInMs' ? next : draft.trimInMs); save({ [key]: next }) }
     const locked = unavailable || !playable || key === 'crossfadeMs' && (legacy || !orderedSong)
     const isolated = key !== 'preWaitMs' && key !== 'crossfadeMs'
 return <View style={uiStyles.gap}><ValueSlider label={t(label)} value={ms / 1000} min={min / 1000} max={Math.max(min, limit) / 1000} disabled={locked} step={0.001} adjustmentStep={0.1} formatValue={time} onChange={(value) => { setTimingDrafts((current) => { const { [key]: removed, ...rest } = current; void removed; return rest }); change(value) }} {...(isolated ? { onPreview: () => audition(key === 'fadeOutMs' || key === 'trimOutMs') } : {})} /><Disclosure title={t('workflow.exactTiming', { name: t(label) })}><ExactTiming label={t(label)} milliseconds={ms} seconds={timingDrafts[key] ?? String(ms / 1000)} onChange={(value) => setTimingDrafts((current) => ({ ...current, [key]: value }))} min={min} max={Math.max(min, limit)} disabled={locked} onSave={(value) => change(value / 1000)} /></Disclosure></View>
   }
+  // Both songs of a pair change together, and the saved show is what the picker reads back, so a failed
+  // write needs no draft here: the ordinary error and Retry repeat the same choice.
+  const saveTransition = (fromCueId: string, transition: SongTransition) => {
+    if (unavailable || pending.current > 0) return
+    void runTask(() => library.setTransition(show.id, set.id, fromCueId, transition), { silent: true })
+  }
+  const previousSongId = contextual ? transitions.previousId(cue.id) : ''
   const attach = (key: 'artworkAssetId' | 'visualAssetId') => {
     void runTask(async () => {
       await stopPreview()
@@ -222,8 +234,8 @@ return <View style={uiStyles.gap}><ValueSlider label={t(label)} value={ms / 1000
 
   return <ScrollView ref={scroll} testID="song-editor-scroll" style={uiStyles.grow} contentContainerStyle={[uiStyles.gap, { paddingBottom: space.md }]} stickyHeaderIndices={[0]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
     <View style={{ gap: space.xs, backgroundColor: colors.canvas, paddingBottom: space.xs }}>
-    <View style={uiStyles.row}><View style={{ marginStart: -space.sm, marginEnd: -space.xs }}><IconButton label={t('workflow.backPlaylist')} icon="back" disabled={unavailable} onPress={() => requestLeave(onClose)} /></View><View style={uiStyles.grow}><AppText tone="caption" muted numberOfLines={1}>{set.name}</AppText><AppText tone="label">{t('editor.title')}</AppText></View><View><Badge label={t(saveFailed ? 'studio.notSaved' : saving || libraryState.saving ? 'studio.saving' : dirty ? 'studio.unsaved' : 'studio.saved')} tone={saveFailed || dirty ? 'warning' : saving ? 'neutral' : 'success'} /></View></View>
-    {!keyboardVisible ? <Segments keepInline={viewport.width > viewport.height} options={(['audio', 'playback', 'details'] as const).map((value) => ({ value, label: t(`use.editor.${value}`) }))} selected={section} onChange={(value) => { setSection(value); scroll.current?.scrollTo({ y: 0, animated: false }) }} /> : null}
+    <View style={uiStyles.row}><View style={{ marginStart: -space.sm, marginEnd: -space.xs }}><IconButton label={t('workflow.backPlaylist')} icon="back" disabled={unavailable} onPress={() => requestLeave(onClose)} /></View><View style={uiStyles.grow}><AppText tone="caption" muted numberOfLines={1}>{set.name}</AppText><AppText tone="label">{t('editor.title')}</AppText></View>{editable.length > 1 ? ([['previous', -1], ['next', 1]] as const).map(([direction, step]) => { const id = neighbour(step); return <IconButton key={direction} label={t(direction === 'next' ? 'editor.nextSong' : 'editor.previousSong') + (id ? ` · ${show.cues[id]!.name}` : '')} icon={direction === 'next' ? 'down' : 'up'} disabled={!id || unavailable} onPress={() => { if (id) requestLeave(() => onOpenSong(id)) }} /> }) : null}<View><Badge label={t(saveFailed ? 'studio.notSaved' : saving || libraryState.saving ? 'studio.saving' : dirty ? 'studio.unsaved' : 'studio.saved')} tone={saveFailed || dirty ? 'warning' : saving ? 'neutral' : 'success'} /></View></View>
+    {!keyboardVisible ? <Segments keepInline={viewport.width > viewport.height} options={(['audio', 'playback', 'details'] as const).map((value) => ({ value, label: t(`use.editor.${value}`) }))} selected={section} onChange={(value) => { onSection(value); scroll.current?.scrollTo({ y: 0, animated: false }) }} /> : null}
     </View>
     <Surface>
       <View style={[uiStyles.row, stackedIdentity && { flexDirection: 'column', alignItems: 'center' }]}><CoverTile title={draft.name} uri={artwork?.localUri} hero={!compact} large={compact} /><View style={[uiStyles.grow, stackedIdentity && { alignItems: 'center', gap: space.xxs }]}><AppText accessibilityRole="header" accessibilityLabel={draft.name || cue.name} tone="title" numberOfLines={2} adjustsFontSizeToFit maxFontSizeMultiplier={font.scale.stageMax} style={stackedIdentity ? { textAlign: 'center' } : undefined}>{draft.name || cue.name}</AppText><AppText tone="caption" muted>{asset ? `${asset.codec.toUpperCase()} · ${number(asset.sampleRate / 1000)} kHz` : t('studio.missingAudio')}</AppText></View></View>
@@ -249,22 +261,27 @@ return <View style={uiStyles.gap}><ValueSlider label={t(label)} value={ms / 1000
     </SectionCard>
     <SectionCard icon="sliders" title={t('editor.sound')} caption={t('studio.soundHelp')}>
       <ValueSlider label={t('editor.volume')} value={draft.gainDb} min={-96} max={Math.max(6, cue.gainDb)} step={0.5} formatValue={(value) => `${number(value)} dB`} disabled={unavailable || !playable} onChange={(gainDb) => save({ gainDb })} onPreview={() => audition()} />
+      {draft.gainDb === SONG_DEFAULTS.gainDb ? <AppText tone="caption" muted>{t('import.levelNote', { level: number(SONG_DEFAULTS.gainDb) })}</AppText> : null}
       <ValueSlider label={t('editor.speed')} value={draft.playbackRate ?? 1} min={0.7} max={2} step={0.05} formatValue={(value) => `${number(value)}×`} disabled={unavailable || !playable} onChange={(playbackRate) => save({ playbackRate })} onPreview={() => audition()} />
     </SectionCard>
     </> : null}
     {section === 'playback' ? <SectionCard icon="clock" title={t('editor.timing')} caption={t('studio.timingHelp')}>
       {legacy ? <AppText tone="caption" muted>{t('studio.legacy')}</AppText> : null}
       {!orderedSong ? <AppText tone="caption" muted>{t('use.editor.hitPlaybackHelp')}</AppText> : null}
+      {contextual ? <View style={uiStyles.gap}>
+        <AppText tone="label" accessibilityRole="header">{t('transition.next')}</AppText>
+        <TransitionPicker show={show} set={set} cueId={cue.id} disabled={unavailable} onChange={(transition) => saveTransition(cue.id, transition)} duration={seconds('crossfadeMs', 'editor.crossfadeDuration', 30000)} />
+      </View> : null}
+      <SwitchRow title={t('builder.loop')} body={t(orderedSong ? 'studio.loopHelp' : 'use.editor.hitLoopEnd')} disabled={unavailable} value={draft.endBehavior === 'loop'} onValueChange={(value) => save({ endBehavior: value ? 'loop' : 'stopAndReadyNext' })} />
+      {legacy && orderedSong ? <SwitchRow title={t('editor.autoplay')} disabled={unavailable} value={draft.endBehavior === 'autoFollow'} onValueChange={(value) => save({ endBehavior: value ? 'autoFollow' : 'stopAndReadyNext' })} /> : null}
       <Disclosure title={t('studio.fades')} summary={`${time(draft.fadeInMs / 1000)} / ${time(draft.fadeOutMs / 1000)}`}>
         {seconds('fadeInMs', 'editor.fadeIn', 30000)}{seconds('fadeOutMs', 'editor.fadeOut', 30000)}
         <AppText tone="caption" muted>{t('editor.curve')}</AppText><View style={uiStyles.wrap}>{(['linear', 'smooth', 'equalPower'] as const).map((curve) => <ChoiceChip key={curve} disabled={unavailable} label={t(`editor.${curve}`)} selected={draft.fadeCurve === curve} onPress={() => save({ fadeCurve: curve })} />)}</View>
       </Disclosure>
-      <SwitchRow title={t('builder.loop')} body={t(orderedSong ? 'studio.loopHelp' : 'use.editor.hitLoopEnd')} disabled={unavailable} value={draft.endBehavior === 'loop'} onValueChange={(value) => save({ endBehavior: value ? 'loop' : 'stopAndReadyNext' })} />
-      <SwitchRow title={t('editor.autoplay')} {...(!legacy ? { body: t('studio.autoplayHelp') } : {})} disabled={unavailable || !orderedSong} value={legacy ? draft.endBehavior === 'autoFollow' : draft.autoPlay ?? false} onValueChange={(value) => save(legacy ? { endBehavior: value ? 'autoFollow' : 'stopAndReadyNext' } : { autoPlay: value })} />
-      <Disclosure title={t('editor.delay')} summary={time(draft.preWaitMs / 1000)}>{seconds('preWaitMs', 'editor.delay', 60000)}</Disclosure>
-      <SwitchRow title={t('editor.crossfade')} body={t('studio.crossfadeHelp')} disabled={unavailable || legacy || !orderedSong} value={draft.crossfadeEnabled ?? false} onValueChange={(value) => save({ crossfadeEnabled: value })} />
-      {draft.crossfadeEnabled ? seconds('crossfadeMs', 'editor.crossfadeDuration', 30000) : null}
-      {draft.crossfadeEnabled && !legacy && (!orderedSong || nextCue?.type !== 'audio' || !nextCue.autoPlay) ? <AppText tone="caption" style={{ color: colors.warning }}>{t('studio.crossfadeInactive')}</AppText> : draft.crossfadeEnabled && !legacy && draft.endBehavior === 'loop' ? <AppText tone="caption" muted>{t('refine.loopCrossfade')}</AppText> : null}
+      <Disclosure title={contextual ? t('transition.previous') : t('editor.delay')} summary={contextual ? [startBehavior, ...(draft.preWaitMs ? [`${t('editor.delay')} ${time(draft.preWaitMs / 1000)}`] : [])].join(' · ') : time(draft.preWaitMs / 1000)}>
+        {previousSongId ? <><AppText tone="label">{t('transition.title', { name: show.cues[previousSongId]!.name })}</AppText><TransitionPicker show={show} set={set} cueId={previousSongId} disabled={unavailable} onChange={(transition) => saveTransition(previousSongId, transition)} /></> : null}
+        {seconds('preWaitMs', 'editor.delay', 60000)}
+      </Disclosure>
       <TaskRow icon="rehearse" label={t('nav.rehearsal')} body={t('studio.rehearseHelp')} disabled={unavailable} onPress={() => requestLeave(() => router.push('/rehearsal'))} />
     </SectionCard> : null}
     {section === 'details' ? <>

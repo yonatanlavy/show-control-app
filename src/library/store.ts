@@ -165,7 +165,7 @@ class PersistentLibraryStore implements LibraryStore {
     this.publish({ ...this.snapshot, selectedShowId: showId, selectedSetId });
   }
   select = (showId: string | null, setId?: string): Promise<void> => this.serial(() => this.persistSelection(showId, setId));
-  createShow = (name: string): Promise<Show> => this.serial(() => { const show = newShow(name, randomUUID, now); return this.persist(show, undefined, undefined, false, { setId: show.sets[0]?.id ?? null }); });
+  createShow = (name: string, playlistName?: string): Promise<Show> => this.serial(() => { const show = newShow(name, randomUUID, now, playlistName); return this.persist(show, undefined, undefined, false, { setId: show.sets[0]?.id ?? null }); });
   renameShow = (showId: string, name: string): Promise<Show> => this.change(showId, (show) => ({ ...show, name: checkedName(name) }));
   duplicateShow = (showId: string, name?: string): Promise<Show> => this.serial(() => { const original = this.show(showId); const show = duplicateShowDocument(original, name ?? copiedLibraryName(original.name), randomUUID, now); return this.persist(show, undefined, undefined, false, { setId: show.sets[0]?.id ?? null }); });
   removeShow = (showId: string): Promise<void> => this.serial(async () => {
@@ -244,7 +244,7 @@ class PersistentLibraryStore implements LibraryStore {
       options.onProgress?.({ done: index + 1, total: files.length });
       try {
         // Every song is its own saved revision, so a later bad file never loses an earlier good one.
-        await this.importAudio(showId, setId, file, options.signal); added.push(importedSongName(file.displayName));
+        await this.importAudio(showId, setId, file, options.signal, options.song); added.push(importedSongName(file.displayName));
       } catch (error) {
         // A lone file keeps the ordinary error and Retry. Cancelling, or arming the show, ends the whole import.
         if (files.length === 1 || options.signal?.aborted || isCriticalSessionActive()) throw error;

@@ -3,10 +3,11 @@ import { Alert } from 'react-native'
 import type { NativePreviewState } from '../../audio/contracts'
 import { sampleShow, type AudioCue, type Show } from '../../domain'
 import { I18nProvider, messages } from '../../i18n'
-import { SongEditor } from '../song-editor'
+import { useState } from 'react'
+import { SongEditor, type EditorSection } from '../song-editor'
 
 let mockShow: Show
-const mockLibrary = { getSnapshot: () => ({ shows: [mockShow] }), updateCue: jest.fn(), saveShow: jest.fn(), importVisual: jest.fn(), waveform: jest.fn() }
+const mockLibrary = { getSnapshot: () => ({ shows: [mockShow] }), updateCue: jest.fn(), saveShow: jest.fn(), setTransition: jest.fn(), importVisual: jest.fn(), waveform: jest.fn() }
 const mockApp = {
   library: mockLibrary, libraryState: { saving: false }, busy: false, previewState: null as NativePreviewState | null,
   preview: jest.fn(), pausePreview: jest.fn(), resumePreview: jest.fn(), scrub: jest.fn(), stopPreview: jest.fn(), clearError: jest.fn(),
@@ -16,7 +17,10 @@ jest.mock('../AppProvider', () => ({ useApp: () => mockApp }))
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }))
 
 function opening(): AudioCue { const cue = mockShow.cues.opening; if (cue?.type !== 'audio') throw Error('Fixture'); return cue }
-function mount(onClose = jest.fn()) { return render(<I18nProvider><SongEditor cue={opening()} show={mockShow} set={mockShow.sets[0]!} onClose={onClose} /></I18nProvider>) }
+const openSong = jest.fn()
+/** The playlist owns the open tab in the app; this stands in for it. */
+function Editor({ onClose }: { onClose: () => void }) { const [section, setSection] = useState<EditorSection>('audio'); return <SongEditor cue={opening()} show={mockShow} set={mockShow.sets[0]!} section={section} onSection={setSection} onOpenSong={openSong} onClose={onClose} /> }
+function mount(onClose = jest.fn()) { return render(<I18nProvider><Editor onClose={onClose} /></I18nProvider>) }
 type Screen = ReturnType<typeof mount>
 function select(screen: Screen, section: 'audio' | 'playback' | 'details') { fireEvent.press(screen.getByRole('button', { name: messages.en[`use.editor.${section}`] })) }
 function editFade(screen: Screen, value: string) {
@@ -38,10 +42,10 @@ describe('focused song settings workflow', () => {
     const screen = mount()
     expect(screen.getByRole('button', { name: messages.en['use.editor.audio'] }).props.accessibilityState.selected).toBe(true)
     expect(screen.getByRole('adjustable', { name: messages.en['editor.volume'] })).toBeTruthy()
-    expect(screen.queryByRole('switch', { name: messages.en['editor.crossfade'] })).toBeNull()
+    expect(screen.queryByRole('switch', { name: messages.en['builder.loop'] })).toBeNull()
     select(screen, 'playback')
     expect(screen.getByRole('button', { name: messages.en['use.editor.playback'] }).props.accessibilityState.selected).toBe(true)
-    expect(screen.getByRole('switch', { name: messages.en['editor.crossfade'] })).toBeTruthy()
+    expect(screen.getByRole('switch', { name: messages.en['builder.loop'] })).toBeTruthy()
     select(screen, 'details')
     expect(screen.getByLabelText(messages.en['common.name'])).toBeTruthy()
     expect(screen.getByRole('switch', { name: messages.en['editor.hit'] })).toBeTruthy()
@@ -333,16 +337,14 @@ describe('focused song settings workflow', () => {
     expect(screen.queryByText(messages.en['use.editor.legacyAutoEnd'])).toBeNull()
   })
 
-  it('explains independent Hit behavior without applying the first main song as its crossfade destination', () => {
+  it('explains independent Hit behavior and offers no transition into the first main song', () => {
     mockShow = { ...mockShow, cues: { ...mockShow.cues, opening: { ...opening(), endBehavior: 'loop', autoPlay: true, crossfadeEnabled: true } }, sets: [{ ...mockShow.sets[0]!, transportMode: 'oms', cueOrder: ['bed'], hitCueIds: ['opening'] }] }
     const screen = mount()
     expect(screen.getByText(messages.en['use.editor.hitLoopEnd'])).toBeTruthy()
     select(screen, 'playback')
     expect(screen.getByText(messages.en['use.editor.hitPlaybackHelp'])).toBeTruthy()
-    expect(screen.getByRole('switch', { name: messages.en['editor.autoplay'] })).toBeDisabled()
-    expect(screen.getByRole('switch', { name: messages.en['editor.crossfade'] })).toBeDisabled()
-    expect(screen.getByRole('adjustable', { name: messages.en['editor.crossfadeDuration'] })).toBeDisabled()
-    expect(screen.getByText(messages.en['studio.crossfadeInactive'])).toBeTruthy()
+    expect(screen.queryByText(messages.en['transition.next'])).toBeNull(); expect(screen.queryAllByRole('radio')).toHaveLength(0)
+    expect(screen.queryByRole('switch', { name: messages.en['editor.autoplay'] })).toBeNull()
     expect(mockLibrary.updateCue).not.toHaveBeenCalled()
   })
 

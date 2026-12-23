@@ -206,7 +206,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     if (!preserveFeedback) { setError(null); setFeedback(null) }
     // Foreground download recovery may finish after a picker/import fails.
     // Only the failed operation itself can clear its stored retry callback.
-    try { const result = await work(); if (!mountedRef.current) return false; if (failedTaskRef.current === work) failedTaskRef.current = null; if (!preserveFeedback && !options?.silent && result !== null) setFeedback({ id: ++feedbackId.current, message: options?.message ?? 'common.complete', ...(options?.undo ? { undo: options.undo } : {}) }); return true }
+    try { const result = await work(); if (!mountedRef.current) return false; if (failedTaskRef.current === work) failedTaskRef.current = null; const notice = options?.silent || result === null ? null : options?.describe?.(result) ?? (options?.message ? { message: options.message, values: options.values } : null); if (!preserveFeedback && notice) setFeedback({ id: ++feedbackId.current, ...notice, ...(options?.undo ? { undo: options.undo } : {}) }); return true }
     catch (failure) { if (mountedRef.current) { const cancelled = failure instanceof Error && failure.name === 'AbortError'; if (!cancelled && (!preserveFeedback || (!failedTaskRef.current && errorRef.current === null))) { failedTaskRef.current = work; setError(failure instanceof Error ? failure.message : String(failure)) } else if (cancelled && failedTaskRef.current === work) failedTaskRef.current = null }; return false }
     finally { pendingWorkRef.current -= 1; if (mountedRef.current) setPendingTaskCount((count) => Math.max(0, count - 1)) }
   }, [setError])

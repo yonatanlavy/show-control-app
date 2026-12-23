@@ -3,10 +3,11 @@ import { Alert } from 'react-native'
 import type { NativePreviewState } from '../../audio/contracts'
 import { sampleShow, type AudioCue, type Show } from '../../domain'
 import { I18nProvider, messages } from '../../i18n'
-import { SongEditor, auditionPosition, sourceClock } from '../song-editor'
+import { useState } from 'react'
+import { SongEditor, type EditorSection, auditionPosition, sourceClock } from '../song-editor'
 
 const mockRouter = { push: jest.fn() }
-const mockLibrary = { getSnapshot: () => ({ shows: [mockShow] }), updateCue: jest.fn(), saveShow: jest.fn(), importVisual: jest.fn(), waveform: jest.fn() }
+const mockLibrary = { getSnapshot: () => ({ shows: [mockShow] }), updateCue: jest.fn(), saveShow: jest.fn(), setTransition: jest.fn(), importVisual: jest.fn(), waveform: jest.fn() }
 let mockShow: Show
 const mockApp = { library: mockLibrary, libraryState: { saving: false }, busy: false, previewState: null as NativePreviewState | null,
   preview: jest.fn(), pausePreview: jest.fn(), resumePreview: jest.fn(), scrub: jest.fn(), stopPreview: jest.fn(), clearError: jest.fn(),
@@ -15,7 +16,10 @@ const mockApp = { library: mockLibrary, libraryState: { saving: false }, busy: f
 jest.mock('../AppProvider', () => ({ useApp: () => mockApp }))
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter }))
 function cue(): AudioCue { const value = mockShow.cues.opening; if (value?.type !== 'audio') throw Error('Fixture'); return value }
-function mount(onClose = jest.fn()) { return render(<I18nProvider><SongEditor cue={cue()} show={mockShow} set={mockShow.sets[0]!} onClose={onClose} /></I18nProvider>) }
+const openSong = jest.fn()
+/** The playlist owns the open tab in the app; this stands in for it. */
+function Editor({ onClose }: { onClose: () => void }) { const [section, setSection] = useState<EditorSection>('audio'); return <SongEditor cue={cue()} show={mockShow} set={mockShow.sets[0]!} section={section} onSection={setSection} onOpenSong={openSong} onClose={onClose} /> }
+function mount(onClose = jest.fn()) { return render(<I18nProvider><Editor onClose={onClose} /></I18nProvider>) }
 beforeEach(() => {
   jest.clearAllMocks(); mockShow = structuredClone(sampleShow); mockApp.previewState = null; mockApp.busy = false
   mockLibrary.waveform.mockResolvedValue([0.1, 0.9, 0.4]); mockLibrary.updateCue.mockResolvedValue(undefined)
@@ -129,7 +133,7 @@ describe('song studio editing and isolated audition', () => {
     fireEvent.press(screen.getByRole('button', { name: messages.en['common.increase'] + ' · ' + label }))
     await waitFor(() => expect(mockApp.scrub).toHaveBeenCalledWith(expect.any(Object), 11999, false))
     mockApp.previewState = { ...mockApp.previewState, positionMs: 11999 }
-    screen.rerender(<I18nProvider><SongEditor cue={cue()} show={mockShow} set={mockShow.sets[0]!} onClose={jest.fn()} /></I18nProvider>)
+    screen.rerender(<I18nProvider><Editor onClose={jest.fn()} /></I18nProvider>)
     expect(screen.getByRole('button', { name: messages.en['common.increase'] + ' · ' + label })).toBeDisabled()
     fireEvent(screen.getByRole('adjustable', { name: label }), 'accessibilityAction', { nativeEvent: { actionName: 'increment' } })
     expect(mockApp.scrub).toHaveBeenCalledTimes(1)
@@ -184,10 +188,39 @@ describe('song studio editing and isolated audition', () => {
     expect(screen.getByRole('adjustable', { name: messages.en['editor.waveform'] })).toBeDisabled()
     expect(screen.getByRole('adjustable', { name: messages.en['editor.speed'] })).toBeDisabled()
   })
-  it('warns when crossfade has no eligible incoming song', () => {
+  it('reads half a crossfade as waiting, and one choice sets both songs', async () => {
     mockShow = { ...mockShow, sets: mockShow.sets.map((set) => ({ ...set, transportMode: 'oms' as const, cueOrder: ['opening', 'bed'] })) }
-    const source = cue(); mockShow = { ...mockShow, cues: { ...mockShow.cues, opening: { ...source, crossfadeEnabled: true, endBehavior: 'loop' } } }
-    const screen = mount(); fireEvent.press(screen.getByRole('button', { name: messages.en['use.editor.playback'] })); expect(screen.getByText(messages.en['studio.crossfadeInactive'])).toBeTruthy()
+    mockShow = { ...mockShow, cues: { ...mockShow.cues, opening: { ...cue(), crossfadeEnabled: true, crossfadeMs: 2500 } } }
+    mockLibrary.setTransition.mockResolvedValue(undefined)
+    const screen = mount(); fireEvent.press(screen.getByRole('button', { name: messages.en['use.editor.playback'] }))
+    expect(screen.getByRole('radio', { name: messages.en['transition.wait'] }).props.accessibilityState.checked).toBe(true)
+    expect(screen.queryByRole('adjustable', { name: messages.en['editor.crossfadeDuration'] })).toBeNull()
+    fireEvent.press(screen.getByRole('radio', { name: messages.en['transition.crossfade'] }))
+    await waitFor(() => expect(mockLibrary.setTransition).toHaveBeenCalledWith(mockShow.id, mockShow.sets[0]!.id, 'opening', { kind: 'crossfade', ms: 2500 }))
+    expect(mockLibrary.updateCue).not.toHaveBeenCalled()
+  })
+  it('says in the summary what starts and ends the song, and lets the gap before it be changed here', async () => {
+    mockShow = { ...mockShow, sets: mockShow.sets.map((set) => ({ ...set, transportMode: 'oms' as const, cueOrder: ['bed', 'opening', 'reveal'] })),
+      cues: { ...mockShow.cues, opening: { ...cue(), autoPlay: true, crossfadeEnabled: true, crossfadeMs: 2000 }, bed: { ...mockShow.cues.bed as AudioCue, endBehavior: 'stopAndReadyNext', crossfadeEnabled: false }, reveal: { ...mockShow.cues.reveal as AudioCue, autoPlay: true } } }
+    mockLibrary.setTransition.mockResolvedValue(undefined)
+    const screen = mount()
+    expect(screen.getByText('Starts by itself after 01 · Crossfades into 03 (2 s)')).toBeTruthy()
+    fireEvent.press(screen.getByRole('button', { name: messages.en['use.editor.playback'] }))
+    expect(screen.getByRole('adjustable', { name: messages.en['editor.crossfadeDuration'] })).toBeEnabled()
+    fireEvent.press(screen.getByRole('button', { name: messages.en['transition.previous'] }))
+    fireEvent.press(screen.getAllByRole('radio', { name: messages.en['transition.wait'] })[1]!)
+    await waitFor(() => expect(mockLibrary.setTransition).toHaveBeenCalledWith(mockShow.id, mockShow.sets[0]!.id, 'bed', { kind: 'wait' }))
+  })
+  it('steps to the next and previous song on the same tab, and never past the ends', async () => {
+    mockShow = { ...mockShow, sets: mockShow.sets.map((set) => ({ ...set, transportMode: 'oms' as const, cueOrder: ['opening', 'bed'] })) }
+    const screen = mount(); const next = `${messages.en['editor.nextSong']} · ${mockShow.cues.bed!.name}`
+    expect(screen.getByRole('button', { name: messages.en['editor.previousSong'] })).toBeDisabled()
+    fireEvent.press(screen.getByRole('button', { name: next }))
+    await waitFor(() => expect(openSong).toHaveBeenCalledWith('bed')); expect(mockApp.stopPreview).toHaveBeenCalled()
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined); openSong.mockClear()
+    fireEvent.press(screen.getByRole('button', { name: messages.en['use.editor.details'] })); fireEvent.changeText(screen.getByLabelText(messages.en['common.name']), 'Unsaved name')
+    fireEvent.press(screen.getByRole('button', { name: next }))
+    expect(alert).toHaveBeenCalledWith(messages.en['workflow.unsaved'], expect.any(String), expect.any(Array)); expect(openSong).not.toHaveBeenCalled(); alert.mockRestore()
   })
   it('shows only this song’s local voice rules', () => {
     mockShow = { ...mockShow, voiceRules: [
@@ -200,7 +233,7 @@ describe('song studio editing and isolated audition', () => {
     mockShow = { ...mockShow, sets: mockShow.sets.map((set) => ({ ...set, transportMode: 'legacyCueStack' })) }
     const screen = mount(); fireEvent.press(screen.getByRole('button', { name: messages.en['use.editor.playback'] })); fireEvent(screen.getByRole('switch', { name: messages.en['editor.autoplay'] }), 'valueChange', true)
     await waitFor(() => expect(mockLibrary.updateCue).toHaveBeenCalledWith(mockShow.id, 'opening', { endBehavior: 'autoFollow' }))
-    expect(screen.getByRole('switch', { name: messages.en['editor.crossfade'] })).toBeDisabled()
+    expect(screen.queryByText(messages.en['transition.next'])).toBeNull()
   })
   it('keeps saved independent volume settings outside the normal positive range readable', () => {
     mockShow = { ...mockShow, cues: { ...mockShow.cues, opening: { ...cue(), gainDb: 9 } } }
@@ -213,18 +246,18 @@ describe('song studio editing and isolated audition', () => {
     const screen = mount()
     fireEvent.press(screen.getByRole('button', { name: messages.en['use.editor.playback'] }))
     expect(screen.getByText(messages.en['refine.loopCrossfade'])).toBeTruthy()
-    expect(screen.queryByText(messages.en['studio.crossfadeInactive'])).toBeNull()
-    fireEvent.press(screen.getByRole('button', { name: messages.en['editor.delay'] }))
+    fireEvent.press(screen.getByRole('button', { name: messages.en['transition.previous'] }))
+    expect(screen.getByRole('adjustable', { name: messages.en['editor.delay'] })).toBeTruthy()
     expect(screen.queryByRole('button', { name: messages.en['common.preview'] + ' · ' + messages.en['editor.delay'] })).toBeNull()
     expect(screen.queryByRole('button', { name: messages.en['common.preview'] + ' · ' + messages.en['editor.crossfadeDuration'] })).toBeNull()
     expect(mockApp.preview).not.toHaveBeenCalled()
   })
-  it('keeps a legacy overlap duration disabled and cannot mark a fractional zero-length trim', () => {
+  it('offers no overlap in a playlist from before contextual transport and cannot mark a fractional zero-length trim', () => {
     mockShow = { ...mockShow, cues: { ...mockShow.cues, opening: { ...cue(), crossfadeEnabled: true } } }
     mockApp.previewState = { type: 'PREVIEW_STATE', generation: 2, cueId: 'opening', phase: 'paused', positionMs: 0.4, trimInMs: 0, trimOutMs: 78000 }
     const screen = mount()
     fireEvent.press(screen.getByRole('button', { name: messages.en['use.editor.playback'] }))
-    expect(screen.getByRole('adjustable', { name: messages.en['editor.crossfadeDuration'] })).toBeDisabled()
+    expect(screen.queryByRole('adjustable', { name: messages.en['editor.crossfadeDuration'] })).toBeNull()
     fireEvent.press(screen.getByRole('button', { name: messages.en['use.editor.audio'] }))
     fireEvent.press(screen.getByRole('button', { name: messages.en['studio.trim'] }))
     expect(screen.getByRole('button', { name: messages.en['studio.markEnd'] })).toBeDisabled()

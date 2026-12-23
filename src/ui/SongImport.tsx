@@ -1,0 +1,51 @@
+import { useRef, useState } from 'react'
+import { View } from 'react-native'
+import type { PickedMedia } from '../storage/contracts'
+import type { SongImportFailure, SongImportOptions, SongImportResult } from '../library/types'
+import { useI18n } from '../i18n'
+import { useApp } from './AppProvider'
+import { operationErrorKey, type TaskMessage } from './feedback'
+import { useMounted } from './navigation'
+import { AppText, Button, StatusBanner, uiStyles } from './primitives'
+
+export interface SongImportProgress { readonly done: number; readonly total: number }
+
+/** "Added 01 Walk-in music" for one song, "Added 10 songs" for several, nothing when none was added. */
+export function importNotice(result: unknown): TaskMessage | null {
+  const added = (result as SongImportResult | null)?.added ?? []
+  return added.length === 1 ? { message: 'import.added', values: { name: added[0]! } } : added.length ? { message: 'import.addedCount', values: { count: added.length } } : null
+}
+
+/** One import for one playlist: its progress line, the files that failed, and a retry of only those files. */
+export function useSongImport(target: { readonly showId: string; readonly setId: string } | null, song?: SongImportOptions) {
+  const { library, runTask } = useApp(); const mounted = useMounted()
+  const [progress, setProgress] = useState<SongImportProgress | null>(null); const [failures, setFailures] = useState<readonly SongImportFailure[]>([])
+  const operation = useRef<AbortController | null>(null)
+  const start = (picked?: readonly PickedMedia[]) => {
+    if (!target || operation.current) return
+    const { showId, setId } = target
+    // The stored Retry runs this same work again, so it must own a new cancellable operation each time.
+    void runTask(async () => {
+      if (operation.current) return null
+      const controller = new AbortController(); operation.current = controller
+      if (mounted.current) setFailures([])
+      try {
+        const result = await library.importSongs(showId, setId, { signal: controller.signal, ...(picked ? { picked } : {}), ...(song ? { song } : {}), onProgress: (value) => { if (mounted.current) setProgress(value) } })
+        if (result && mounted.current) setFailures(result.failures)
+        return result
+      } finally { operation.current = null; if (mounted.current) setProgress(null) }
+    }, { describe: importNotice })
+  }
+  return { start, cancel: () => operation.current?.abort(), progress, failures, retry: () => start(failures.map(({ file }) => file)), dismiss: () => setFailures([]) }
+}
+
+/** Progress for several songs, then every file that could not be added, by name. */
+export function SongImportStatus({ task }: { task: ReturnType<typeof useSongImport> }) {
+  const { t } = useI18n(); const { busy } = useApp()
+  if (task.progress && task.progress.total > 1) return <StatusBanner title={t('import.progress', { done: task.progress.done, total: task.progress.total })} loading><Button label={t('common.cancel')} onPress={task.cancel} /></StatusBanner>
+  if (!task.failures.length) return null
+  return <StatusBanner title={t('import.failed', { count: task.failures.length })} tone="warning">
+    <View style={uiStyles.gap}>{task.failures.map(({ file, reason }) => <View key={file.sourceUri}><AppText tone="label">{file.displayName}</AppText><AppText tone="caption" muted>{t(operationErrorKey(reason))}</AppText></View>)}</View>
+    <View style={uiStyles.wrap}><Button label={t('common.retry')} disabled={busy} onPress={task.retry} /><Button label={t('common.dismiss')} variant="ghost" onPress={task.dismiss} /></View>
+  </StatusBanner>
+}

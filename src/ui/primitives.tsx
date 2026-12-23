@@ -86,7 +86,7 @@ export function IconTile({ icon, tone = 'accent' }: { icon: IconName; tone?: 'ac
 export function SectionCard({ title, caption, children, icon }: PropsWithChildren<{ title: string; caption?: string; icon?: IconName }>) {
   return <Surface><View style={[styles.cardHeading, Boolean(caption) && styles.bannerRow]}>{icon ? <IconTile icon={icon} /> : null}<View style={uiStyles.grow}><AppText accessibilityRole="header" tone="label">{title}</AppText>{caption ? <AppText tone="caption" muted>{caption}</AppText> : null}</View></View>{children}</Surface>
 }
-export function CoverTile({ title, uri, small = false, large = false, poster = false, hero = false }: { title: string; uri?: string | undefined; small?: boolean; large?: boolean; poster?: boolean; hero?: boolean }) {
+export function CoverTile({ title, uri, small = false, large = false, poster = false, hero = false, plain = false }: { title: string; uri?: string | undefined; small?: boolean; large?: boolean; poster?: boolean; hero?: boolean; /** Decoration only: no letters. */ plain?: boolean }) {
   const colors = useThemeColors()
   const [failedUri, setFailedUri] = useState<string | undefined>()
   const initials = [...title.trim()].filter((letter) => /[\p{L}\p{N}]/u.test(letter)).slice(0, 2).join('').toLocaleUpperCase() || '♪'
@@ -95,7 +95,7 @@ export function CoverTile({ title, uri, small = false, large = false, poster = f
   const palette = palettes[seed % palettes.length]!
   const extent = poster ? size.coverPoster : hero ? size.coverHero : large ? size.coverLarge : small ? size.control : size.coverRow
   const corner = poster || hero ? radius.xl : large ? radius.lg : radius.sm
-  return <View accessible={false} importantForAccessibility="no-hide-descendants" style={[styles.coverTile, { width: extent, height: extent, borderRadius: corner, backgroundColor: palette[0] }]}>{uri && uri !== failedUri ? <Image source={{ uri }} style={styles.coverImage} onError={() => setFailedUri(uri)} /> : <><View style={[styles.coverDisc, { width: extent * 1.3, height: extent * 1.3, backgroundColor: palette[1], top: -extent * 0.62, [seed % 2 ? 'left' : 'right']: -extent * 0.4 }]} /><View style={[styles.coverDisc, { width: extent, height: extent, backgroundColor: palette[2], bottom: -extent * 0.5, [seed % 2 ? 'right' : 'left']: -extent * 0.3 }]} /><AppText tone={poster || hero ? 'display' : large ? 'title' : 'label'} maxFontSizeMultiplier={font.scale.goMax} style={{ color: palette[1], textAlign: 'center' }}>{initials}</AppText></>}</View>
+  return <View accessible={false} importantForAccessibility="no-hide-descendants" style={[styles.coverTile, { width: extent, height: extent, borderRadius: corner, backgroundColor: palette[0] }]}>{uri && uri !== failedUri ? <Image source={{ uri }} style={styles.coverImage} onError={() => setFailedUri(uri)} /> : <><View style={[styles.coverDisc, { width: extent * 1.3, height: extent * 1.3, backgroundColor: palette[1], top: -extent * 0.62, [seed % 2 ? 'left' : 'right']: -extent * 0.4 }]} /><View style={[styles.coverDisc, { width: extent, height: extent, backgroundColor: palette[2], bottom: -extent * 0.5, [seed % 2 ? 'right' : 'left']: -extent * 0.3 }]} />{plain ? null : <AppText tone={poster || hero ? 'display' : large ? 'title' : 'label'} maxFontSizeMultiplier={font.scale.goMax} style={{ color: palette[1], textAlign: 'center' }}>{initials}</AppText>}</>}</View>
 }
 /** Visible keyboard/switch focus without changing layout (outline is drawn outside the box). */
 export function useFocusRing() {
@@ -284,7 +284,7 @@ function FeedbackToast({ maxHeight }: { maxHeight: number }) {
   if (!visible) return null
   if (failure) return <FailureNotice key={failure.detail} failure={failure} style={toastStyle} />
   if (!feedback) return null
-  return <View testID="app-feedback-notice" style={toastStyle}><ScrollView style={styles.feedbackScroll} contentContainerStyle={styles.feedbackContent} keyboardShouldPersistTaps="handled"><View style={uiStyles.row}><AppText style={uiStyles.grow} accessibilityLiveRegion="polite">✓ {t(feedback.message)}</AppText><Pressable accessibilityRole="button" accessibilityLabel={t('common.dismiss')} onPress={dismiss} {...focusHandlers} style={({ pressed }) => [styles.toastDismiss, pressed && { opacity: opacity.muted }, focused && styles.focused]}><AppIcon name="close" small /></Pressable></View>{feedback.undo ? <Button label={t('library.restoreRevision')} onPress={undo} /> : null}</ScrollView></View>
+  return <View testID="app-feedback-notice" style={toastStyle}><ScrollView style={styles.feedbackScroll} contentContainerStyle={styles.feedbackContent} keyboardShouldPersistTaps="handled"><View style={uiStyles.row}><AppText style={uiStyles.grow} accessibilityLiveRegion="polite">✓ {t(feedback.message, feedback.values)}</AppText><Pressable accessibilityRole="button" accessibilityLabel={t('common.dismiss')} onPress={dismiss} {...focusHandlers} style={({ pressed }) => [styles.toastDismiss, pressed && { opacity: opacity.muted }, focused && styles.focused]}><AppIcon name="close" small /></Pressable></View>{feedback.undo ? <Button label={t('live.undo')} onPress={undo} /> : null}</ScrollView></View>
 }
 
 function FailureNotice({ failure, style }: { failure: TaskFailure; style: StyleProp<ViewStyle> }) {

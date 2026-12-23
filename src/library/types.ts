@@ -14,6 +14,8 @@ export interface SongsImportOptions {
   /** `done` counts the file being added now, from 1. */
   readonly onProgress?: (progress: { readonly done: number; readonly total: number }) => void;
   readonly signal?: AbortSignal;
+  /** Applied to every song in this import. */
+  readonly song?: SongImportOptions;
 }
 
 export interface LibrarySettings {
@@ -76,7 +78,8 @@ export interface LibraryStore {
   clearError(): void;
   saveShow(show: Show, prompt?: string, signal?: AbortSignal): Promise<Show>;
   select(showId: string | null, setId?: string): Promise<void>;
-  createShow(name: string): Promise<Show>;
+  /** A show starts with one playlist. Give it a name of its own, or the show's name is used for both. */
+  createShow(name: string, playlistName?: string): Promise<Show>;
   renameShow(showId: string, name: string): Promise<Show>;
   duplicateShow(showId: string, name?: string): Promise<Show>;
   removeShow(showId: string): Promise<void>;

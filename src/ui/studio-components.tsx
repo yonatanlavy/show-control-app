@@ -46,8 +46,8 @@ export function ActionCard({ title, detail, icon, onPress, disabled = false, ton
 }
 
 export function StudioWelcome({ title, body, action }: { title: string; body: string; action?: ReactNode }) {
-  const { t } = useI18n()
-  return <View style={styles.welcome}><View accessible={false} importantForAccessibility="no-hide-descendants" style={styles.welcomeArt}><View style={styles.welcomeBack}><CoverTile title={t('nav.library')} large /></View><View style={styles.welcomeSide}><CoverTile title={t('nav.rehearsal')} large /></View><BrandMark large /></View><View style={styles.welcomeCopy}><AppText tone="display" accessibilityRole="header" style={styles.welcomeText}>{title}</AppText><AppText muted style={styles.welcomeText}>{body}</AppText></View>{action}</View>
+  // Two covers peek out behind the mark. Letters on them would only read as cut-off words.
+  return <View style={styles.welcome}><View accessible={false} importantForAccessibility="no-hide-descendants" style={styles.welcomeArt}><View style={styles.welcomeBack}><CoverTile title="left" large plain /></View><View style={styles.welcomeSide}><CoverTile title="right" large plain /></View><BrandMark large /></View><View style={styles.welcomeCopy}><AppText tone="display" accessibilityRole="header" style={styles.welcomeText}>{title}</AppText><AppText muted style={styles.welcomeText}>{body}</AppText></View>{action}</View>
 }
 
 /** The current show. Its own artwork, softened, sets the mood behind the same readable card. */

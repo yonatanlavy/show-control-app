@@ -75,7 +75,7 @@ it('applies the authoring bound before creating a show', async () => {
   expect(mockLibrary.createShow).not.toHaveBeenCalled()
   fireEvent.changeText(dialog.getByLabelText(messages.en['common.name']), 'x'.repeat(200))
   fireEvent.press(dialog.getByRole('button', { name: messages.en['library.create'] }))
-  await waitFor(() => expect(mockLibrary.createShow).toHaveBeenCalledWith('x'.repeat(200)))
+  await waitFor(() => expect(mockLibrary.createShow).toHaveBeenCalledWith('x'.repeat(200), messages.en['library.newPlaylistName']))
 })
 
 it('keeps an existing imported playlist name editable and blocks invalid rename/create submissions', async () => {

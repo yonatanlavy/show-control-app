@@ -110,7 +110,7 @@ describe('whole-workflow usability protections without provider requests', () =>
     const screen = render(wrap(<RecoveryScreen />))
     expect(screen.getByText(messages.en['interrupt.body'])).toBeTruthy()
     expect(screen.queryByRole('button', { name: messages.en['recovery.armed'] })).toBeNull()
-    for (const key of ['recovery.replay', 'recovery.previous', 'recovery.skip', 'recovery.select'] as const) {
+    for (const key of ['recovery.replay', 'command.PREVIOUS', 'recovery.skip', 'recovery.select'] as const) {
       expect(screen.getByRole('button', { name: messages.en[key] })).toBeDisabled()
       fireEvent.press(screen.getByRole('button', { name: messages.en[key] }))
     }

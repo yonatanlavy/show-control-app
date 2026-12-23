@@ -24,10 +24,12 @@ import { CueTitle } from './CueTitle'
 import { interruptionHint, operationErrorKey } from './feedback'
 import { canGetReadyAgain, getReadyLabel, goContinuesAt } from './resume-place'
 import { RehearsalWaveform } from './RehearsalWaveform'
+import { useTransitionCopy } from './SongTransition'
 import { ControllerPreparationFallback, needsControllerPreparationFallback } from './ControllerPreparationFallback'
 
 type RehearsalPane = 'playback' | 'songs' | 'hits'
 interface RehearsalRow { readonly id: string; readonly index: number; readonly kind: 'songs' | 'hits' }
+const emptyDocument = { cues: {}, cueOrder: [] } as const
 const cueRows = (ids: readonly string[], kind: RehearsalRow['kind']): RehearsalRow[] => ids.map((id, index) => ({ id, index, kind }))
 
 export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
@@ -74,6 +76,7 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
     try { if (await exitShow() && mounted.current) router.replace('/builder') }
     finally { exitingRef.current = false; if (mounted.current) setExiting(false) }
   }
+  const preparationCopy = useTransitionCopy(show ?? emptyDocument, set ?? emptyDocument)
   const recoveryRequired = ['fault', 'interrupted'].includes(session.phase)
   const resumable = canGetReadyAgain(session)
   const ordinaryUnavailable = exiting || busy || recoveryRequired || session.phase === 'unavailable'
@@ -103,7 +106,7 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
           const last = index === sections.find((section) => section.key === sectionKey)!.data.length - 1
           return <View style={[styles.previewRow, { borderColor: colors.borderSubtle }, last && styles.lastPreview]}>
             <View style={uiStyles.row}><AppText tone="caption" muted style={styles.ordinal}>{String(row.index + 1).padStart(2, '0')}</AppText><AppText tone="label" style={uiStyles.grow}>{cue.name}</AppText>{cue.type === 'audio' ? <AppText tone="caption" muted style={styles.ordinal}>{listClock(playableDuration(cue, media))}</AppText> : null}</View>
-            {cue.type === 'audio' ? <SongMetadata cue={cue} asset={media} transportMode={set.transportMode} /> : null}
+            {cue.type === 'audio' ? <SongMetadata cue={cue} asset={media} transportMode={set.transportMode} transition={row.kind === 'songs' && !preparationCopy.loops(row.id) && ['crossfade', 'follow'].includes(preparationCopy.after(row.id)?.kind ?? '') ? preparationCopy.ending(row.id) : undefined} /> : null}
           </View>
         }} />
     </AppShell>

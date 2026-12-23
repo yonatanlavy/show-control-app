@@ -165,8 +165,14 @@ describe('complete arm flow', () => {
     } finally { jest.replaceProperty(AppState, 'currentState', original) }
   })
   it('does not announce a completed import when the system picker is cancelled', async () => {
-    mount(); await act(async () => { await app.runTask(async () => undefined) }); expect(feedback.feedback?.message).toBe('common.complete')
+    mount(); const describeImport = (result: unknown) => result === undefined ? { message: 'import.added', values: { name: 'Walk-in' } } as const : null
+    await act(async () => { await app.runTask(async () => undefined, { describe: describeImport }) }); expect(feedback.feedback).toMatchObject({ message: 'import.added', values: { name: 'Walk-in' } })
     await act(async () => { expect(await app.runTask(async () => null)).toBe(true) }); expect(feedback.feedback).toBeNull(); expect(app.busy).toBe(false); expect(app.error).toBeNull()
+  })
+  it('says nothing after a routine task, and nothing when the result has nothing to report', async () => {
+    mount(); await act(async () => { expect(await app.runTask(async () => 'saved')).toBe(true) }); expect(feedback.feedback).toBeNull()
+    await act(async () => { expect(await app.runTask(async () => 'saved', { describe: () => null })).toBe(true) }); expect(feedback.feedback).toBeNull()
+    await act(async () => { expect(await app.runTask(async () => 'saved', { message: 'common.saved' })).toBe(true) }); expect(feedback.feedback?.message).toBe('common.saved')
   })
   it('rejects an editor preview or scrub admitted before the preparation render updates', async () => {
     mount(); await confirm(); const stop = deferred(); mockStopPreview.mockReturnValueOnce(stop.promise); let pending!: Promise<boolean>
