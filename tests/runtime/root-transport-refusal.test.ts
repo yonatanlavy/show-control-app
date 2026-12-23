@@ -62,6 +62,19 @@ describe('recoverable native root admission', () => {
     expect(session.go()).toBeNull()
     expect(session.stopAll()).not.toBeNull()
   })
+  it.each(['oms', 'legacyCueStack'] as const)('keeps a %s show usable when panic overtakes the GO pressed just before it', async (transportMode) => {
+    const engine = new RootEvents(); const session = new ShowSession({ engine })
+    await session.prepareShow({ ...sampleShow, schemaVersion: 2, sets: sampleShow.sets.map((set) => set.id === 'set-main' ? { ...set, transportMode } : set) }, 'set-main', sampleControllerProfiles)
+    engine.emit({ ...engine.state, transportMode, phase: 'ready', selectedCueId: 'opening', currentCueId: '', activeVoiceCount: 0, mainSequenceVoiceCount: 0, hasPendingActions: false })
+    // Native ran panic first and dropped the waiting GO without playing it.
+    engine.rejection = Object.assign(new Error('A stop or fade pressed after this command ran first, so the command was not used.'), { code: 'RECOVERABLE_REFUSAL' })
+    expect(session.go()).toBe(1); expect(session.panic()).toBe(2)
+    await settle(); await settle()
+    expect(session.getState().phase).not.toBe('fault'); expect(session.getState().pendingCommandIds).toEqual([])
+    engine.emit({ ...engine.state, transportMode, phase: 'ready', selectedCueId: 'opening', currentCueId: '', activeVoiceCount: 0, mainSequenceVoiceCount: 0, hasPendingActions: false, generation: 5 })
+    expect(session.go()).toBe(3); await settle()
+    expect(engine.commands.map((command) => command.type)).toEqual(['GO', 'PANIC_FADE', 'GO'])
+  })
   it('does not let stale or post-interruption refusal events clear a required recovery', async () => {
     const { engine, session } = await grouped()
     engine.emit({ type: 'TRANSITION_REFUSED', code: 'DECODE_FAILED', message: 'Old root', generation: 3 })

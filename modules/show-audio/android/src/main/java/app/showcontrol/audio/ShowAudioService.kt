@@ -142,10 +142,16 @@ class ShowAudioService : MediaSessionService() {
     val startIncoming: Boolean,
     val undo: BackTarget,
   ) { var timeout: Runnable? = null; var exitDelayElapsed = false }
-  private class NativeCommandException(
+  private open class NativeCommandException(
     val code: String,
     override val message: String,
   ) : IllegalStateException(message)
+
+  /** Panic or a stop was pressed after this command and ran first. The show goes on; only this press is dropped. */
+  private class OvertakenByStopException : NativeCommandException(
+    "RECOVERABLE_REFUSAL",
+    "A stop or fade pressed after this command ran first, so the command was not used.",
+  )
   private sealed interface Selector {
     data object All : Selector
     data class CueIds(val values: Set<String>) : Selector
@@ -274,6 +280,8 @@ class ShowAudioService : MediaSessionService() {
   @Volatile private var prepared: PreparedShow? = null
   private val voices = LinkedHashMap<String, Voice>()
   private var lastCommandId = -1L
+  /** The newest command that kept its place in the queue. Safety commands overtake, so they don't count here. */
+  private var lastOrderedCommandId = -1L
   private var triggerGeneration = ShowAudioRuntime.nextGeneration()
   @Volatile private var shutdownRequested = false
   // Accessed on the Android main looper, and fulfilled only after owner destruction.
@@ -611,6 +619,7 @@ class ShowAudioService : MediaSessionService() {
         transitioning = false
         seenSemanticEvents.clear()
         lastCommandId = -1
+        lastOrderedCommandId = -1
         triggerGeneration = ShowAudioRuntime.nextGeneration()
         goIndex = selectedIndex
         enginePaused = false
@@ -662,8 +671,10 @@ class ShowAudioService : MediaSessionService() {
       return
     }
     val type = command.optString("type")
-    val work = Runnable { executeCommand(command, resolve, reject) }
-    if (type in listOf("PANIC_FADE", "STOP_ALL", "STOP")) NativeRemoteCoordinator.commandEpoch("STOP_ALL")
+    // Panic or a stop from any source (screen, remote, lock screen, a call) ends this epoch, then runs
+    // from the front of the queue. A press that was still waiting is then recognized as overtaken.
+    val epoch = NativeRemoteCoordinator.commandEpoch(if (isSafetyCommand(type)) "STOP_ALL" else type)
+    val work = Runnable { executeCommand(command, epoch, resolve, reject) }
     if (type == "PANIC_FADE" || type == "STOP_ALL") {
       commands.postAtFrontOfQueue(work)
     } else {
@@ -683,16 +694,16 @@ class ShowAudioService : MediaSessionService() {
       return
     }
     val type = command.optString("type")
-    if (type != "PANIC_FADE" && type != "STOP_ALL" && type != "STOP") {
+    if (!isSafetyCommand(type)) {
       reject("INVALID_URGENT_COMMAND", "Only panic or stop commands may use the urgent native path.")
       return
     }
     // STOP_ALL must mute before any older queued command can run. PANIC_FADE
     // instead enters at the queue front so its native PCM envelope can begin
     // without an abrupt mute/unmute edge that would defeat the fade curve.
-    NativeRemoteCoordinator.commandEpoch("STOP_ALL")
+    val epoch = NativeRemoteCoordinator.commandEpoch("STOP_ALL")
     if (type == "STOP_ALL") emergencyMuteAll()
-    commands.postAtFrontOfQueue { executeCommand(command, resolve, reject) }
+    commands.postAtFrontOfQueue { executeCommand(command, epoch, resolve, reject) }
   }
 
   internal fun shutdownEngine(resolve: () -> Unit, reject: (String, String) -> Unit) {
@@ -717,6 +728,7 @@ class ShowAudioService : MediaSessionService() {
       safeStopInternal("shutdown", emitInterruption = false)
       undoTarget = null
       lastCommandId = -1
+      lastOrderedCommandId = -1
       recoveryRequired = false
       finishShutdownOnMain(resolve)
     } catch (error: Exception) {
@@ -738,6 +750,7 @@ class ShowAudioService : MediaSessionService() {
 
   private fun executeCommand(
     command: JSONObject,
+    epoch: Long?,
     resolve: () -> Unit,
     reject: (String, String) -> Unit,
   ) {
@@ -747,7 +760,15 @@ class ShowAudioService : MediaSessionService() {
       main.post { reject("INVALID_COMMAND_ID", "Engine commands require a non-negative monotonic ID.") }
       return
     }
-    if (id <= lastCommandId) {
+    val safety = isSafetyCommand(type)
+    if (!safety && epoch != null && !NativeRemoteCoordinator.isCurrentCommand(epoch)) {
+      // GO, then panic: panic ran first. Starting the song now would break the silence that was just
+      // asked for, and calling it a fault would lock the show. The press is dropped, and the next one works.
+      val overtaken = OvertakenByStopException()
+      main.post { reject(overtaken.code, overtaken.message) }
+      return
+    }
+    if (isStaleCommand(id, safety, lastCommandId, lastOrderedCommandId)) {
       emitFault("STALE_COMMAND", "A duplicate or stale engine command was suppressed.")
       main.post {
         reject("STALE_COMMAND", "A duplicate or stale engine command was suppressed.")
@@ -800,7 +821,7 @@ class ShowAudioService : MediaSessionService() {
         }
         else -> throw IllegalArgumentException("Unknown engine command: $type")
       }
-      lastCommandId = id
+      markCommandRun(id, safety)
       nativeSequence += 1
       emit(
         mapOf(
@@ -815,10 +836,15 @@ class ShowAudioService : MediaSessionService() {
     } catch (error: Exception) {
       val message = error.message ?: "The native engine rejected the command."
       val code = (error as? NativeCommandException)?.code ?: "COMMAND_REJECTED"
-      if (code == "RECOVERABLE_REFUSAL") lastCommandId = maxOf(lastCommandId, id)
+      if (code == "RECOVERABLE_REFUSAL") markCommandRun(id, safety)
       if (code != "RECOVERABLE_REFUSAL") emitFault(code, message)
       main.post { reject(code, message) }
     }
+  }
+
+  private fun markCommandRun(id: Long, safety: Boolean) {
+    lastCommandId = maxOf(lastCommandId, id)
+    if (!safety) lastOrderedCommandId = id
   }
 
   internal fun getRunState(resolve: (Map<String, Any?>) -> Unit) {
@@ -941,8 +967,25 @@ class ShowAudioService : MediaSessionService() {
 
   internal fun dispatchSemantic(json: String, resolve: () -> Unit, reject: (String, String) -> Unit) {
     val command = try { JSONObject(json) } catch (_: Exception) { reject("INVALID_COMMAND", "Invalid semantic command."); return }
+    val type = command.optString("type")
+    val overtakes = type == "PANIC_FADE" || type == "STOP_ALL"
+    val immediate = command.optLong("delayMs", 0) == 0L
+    // This stop mutes the song right now, so nothing may keep it from running: a muted song left
+    // behind would play on unheard, and a panic that overtook it could never finish its fade.
+    val stopNow = type == "STOP_ALL" && immediate && (!command.has("controllerEpoch") || NativeRemoteCoordinator.isCurrentCommand(command.optLong("controllerEpoch", -1)))
+    // Remotes and the lock screen already ended the epoch. A spoken stop does it here.
+    if (overtakes && immediate && !command.has("controllerEpoch")) NativeRemoteCoordinator.commandEpoch("STOP_ALL")
     val work = Runnable {
       try {
+        if (stopNow) {
+          command.optString("eventId").takeIf(String::isNotBlank)?.let(seenSemanticEvents::add)
+          executeSemantic(JSONObject().put("type", type))
+          nativeSequence += 1
+          emitSemanticReceipt(command, "accepted")
+          emitRunState()
+          main.post(resolve)
+          return@Runnable
+        }
         if (command.has("controllerEpoch") && !NativeRemoteCoordinator.isCurrentCommand(command.optLong("controllerEpoch", -1))) { main.post(resolve); return@Runnable }
         requireTransportCommand(command.optString("type"))
         validateSemanticContext(command)
@@ -968,8 +1011,8 @@ class ShowAudioService : MediaSessionService() {
         main.post { reject(code, error.message ?: "Semantic command rejected.") }
       }
     }
-    if (command.optString("type") == "STOP_ALL" && (!command.has("controllerEpoch") || NativeRemoteCoordinator.isCurrentCommand(command.optLong("controllerEpoch", -1)))) emergencyMuteAll()
-    if (command.optString("type") in listOf("PANIC_FADE", "STOP_ALL")) commands.postAtFrontOfQueue(work)
+    if (stopNow) emergencyMuteAll()
+    if (overtakes) commands.postAtFrontOfQueue(work)
     else commands.post(work)
   }
 
@@ -1777,8 +1820,9 @@ class ShowAudioService : MediaSessionService() {
   private fun adoptVoice(voice: Voice, generation: Long, alreadyPrepared: Boolean, controllerEpoch: Long? = null, onStarted: (() -> Unit)? = null) {
     requireSystemAudioAvailable()
     val epoch = interruptionGate.epoch
+    // Panic or a stop landed while this audio was being prepared. Staying silent is what was asked for.
+    if (controllerEpoch != null && !NativeRemoteCoordinator.isCurrentCommand(controllerEpoch)) throw OvertakenByStopException()
     if (generation != triggerGeneration || recoveryRequired || !interruptionGate.admits(epoch, explicitRecoveryEpoch == epoch) ||
-      controllerEpoch != null && !NativeRemoteCoordinator.isCurrentCommand(controllerEpoch) ||
       voice.rootEpoch != null && voice.rootEpoch != mainRootEpoch) throw NativeCommandException("STALE_TRIGGER", "Incoming audio belongs to a cancelled run.")
     if (voices.size >= VOICE_LIMIT) throw NativeCommandException("CAPACITY_REFUSAL", "The reserved voice slot is unavailable.")
     if (!alreadyPrepared) voice.player.prepare()
@@ -1791,7 +1835,7 @@ class ShowAudioService : MediaSessionService() {
       if (!enginePaused) voice.player.play()
     }
     if (controllerEpoch == null) register()
-    else if (!NativeRemoteCoordinator.whileCurrentCommand(controllerEpoch, register)) throw NativeCommandException("STALE_TRIGGER", "Audio was cancelled before admission.")
+    else if (!NativeRemoteCoordinator.whileCurrentCommand(controllerEpoch, register)) throw OvertakenByStopException()
     updateTransportPlayback()
     emit(mapOf("type" to "STATE", "state" to "playing"))
     scheduleProgress()
@@ -1832,6 +1876,8 @@ class ShowAudioService : MediaSessionService() {
             "reason" to "audio-auto-follow",
           ),
         )
+      } catch (_: OvertakenByStopException) {
+        // The panic or stop is next in the queue; the song it overtook simply never starts.
       } catch (error: Exception) {
         val code = (error as? NativeCommandException)?.code ?: "AUTO_FOLLOW_REJECTED"
         emitFault(code, error.message ?: "The next automatic cue was rejected.")
@@ -1897,6 +1943,8 @@ class ShowAudioService : MediaSessionService() {
           "reason" to "wait-auto-follow",
         ),
       )
+    } catch (_: OvertakenByStopException) {
+      emitAuthoritativeState()
     } catch (error: Exception) {
       val code = (error as? NativeCommandException)?.code ?: "AUTO_FOLLOW_REJECTED"
       emitFault(code, error.message ?: "The next automatic cue was rejected.")

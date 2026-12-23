@@ -423,8 +423,9 @@ public final class ShowAudioModule: Module {
         if urgent { self.armUrgentMute(commandId: urgentId, type: type) }
         self.commandQueue.async {
           let hardMuted = urgent && self.consumeUrgentMute(commandId: urgentId)
-          guard epoch.map({ NativeRemoteCoordinator.isCurrentCommand($0) }) ?? true else { if hardMuted { self.restoreEmergencyOutputIfSafe() }; return }
-          if hardMuted { self.stopAll(); self.mainCueId = nil; self.transitioning = false; self.restoreEmergencyOutputIfSafe(); self.emitRunState(); return }
+          let current = epoch.map({ NativeRemoteCoordinator.isCurrentCommand($0) }) ?? true
+          if hardMuted || type == "STOP_ALL" && !current { self.finishUrgentStop(hardMuted: hardMuted); return }
+          guard current else { return }
           do { try self.admitSemantic(command) } catch { self.fault("SEMANTIC_REJECTED", error.localizedDescription) }
         }
       }
@@ -2492,8 +2493,13 @@ public final class ShowAudioModule: Module {
       guard let self else { return .commandFailed }
       if NativeRemoteCoordinator.mediaInput("MEDIA_STOP") { return .success }
       guard let epoch = NativeRemoteCoordinator.commandEpoch("STOP_ALL") else { return .commandFailed }
-      self.emergencyMuteNow()
-      self.commandQueue.async { guard NativeRemoteCoordinator.isCurrentCommand(epoch) else { return }; self.stopAll(); self.mainCueId = nil; self.transitioning = false; self.emitRunState() }
+      // Same path as every other Stop: the mute lasts only until this stop has run. Without the
+      // release, the next GO would play into a muted output.
+      let urgentId = -Int(epoch) - 1
+      self.armUrgentMute(commandId: urgentId, type: "STOP_ALL")
+      self.commandQueue.async {
+        self.finishUrgentStop(hardMuted: self.consumeUrgentMute(commandId: urgentId))
+      }
       return .success
     }
   }
@@ -2679,8 +2685,10 @@ public final class ShowAudioModule: Module {
       }
       self.urgentTokens.removeValue(forKey: commandId)
       self.hardMutedUrgentCommands.insert(commandId)
-      self.emergencyLock.unlock()
+      // Mute before the lock opens. A stop that finishes in between would otherwise lift
+      // the mute first, and this line would then leave the output silent for good.
       self.emergencyMuteNow()
+      self.emergencyLock.unlock()
     }
   }
 
@@ -2690,6 +2698,18 @@ public final class ShowAudioModule: Module {
     let hardMuted = hardMutedUrgentCommands.remove(commandId) != nil
     emergencyLock.unlock()
     return hardMuted
+  }
+
+  /// A stop always stops, also when a newer panic or stop has replaced it. Only lifting its mute
+  /// would bring back the song that it had just silenced. After an interruption the mute stays
+  /// until the next preparation.
+  private func finishUrgentStop(hardMuted: Bool) {
+    guard prepared else { return }
+    stopAll()
+    mainCueId = nil
+    transitioning = false
+    if hardMuted { restoreEmergencyOutputIfSafe() }
+    emitRunState()
   }
 
   private func clearUrgentMutes() {
