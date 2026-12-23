@@ -91,6 +91,7 @@ Two weights: 400 for sentences, 600 for names, headings and keys. There is no bo
 | `title` | 28 / 34 | -0.7 | The song, playlist or show in front of you |
 | `display` | 40 / 44 | -1.4 | Screen titles and the word GO |
 | `time` | 34 / 40 | 0 | Paired clocks |
+| `clockSmall` | 72 / 76 | -2.5 | Time left on a small phone |
 | `clock` | 104 / 108 | -4 | Time left on stage |
 <!-- /tokens:type -->
 

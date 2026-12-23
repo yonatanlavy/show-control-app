@@ -86,17 +86,16 @@ export const size = {
   contentMax: 720,
   runReadout: 264,
   runReadoutCompact: 176,
-  runRoomy: 696,
 } as const
 
 export const radius = { sm: 10, md: 14, lg: 20, xl: 28, stage: 36, round: 999 } as const
 
 export const font = {
   family: { bodyLatin: "Geist", bodyLatinStrong: "GeistMedium", bodyHebrew: "Heebo", bodyHebrewStrong: "HeeboMedium", mono: "GeistMono", bodyFallback: "System", monoFallback: "monospace" },
-  size: { micro: 12, caption: 14, body: 16, label: 17, heading: 22, title: 28, display: 40, time: 34, clock: 104 },
-  lineHeight: { micro: 16, caption: 20, body: 24, label: 22, heading: 28, title: 34, display: 44, time: 40, clock: 108 },
+  size: { micro: 12, caption: 14, body: 16, label: 17, heading: 22, title: 28, display: 40, time: 34, clockSmall: 72, clock: 104 },
+  lineHeight: { micro: 16, caption: 20, body: 24, label: 22, heading: 28, title: 34, display: 44, time: 40, clockSmall: 76, clock: 108 },
   scale: { stageMax: 1.3, goMax: 1, goCueMax: 1.2 },
-  tracking: { label: -0.2, heading: -0.4, title: -0.7, display: -1.4, clock: -4 },
+  tracking: { label: -0.2, heading: -0.4, title: -0.7, display: -1.4, clockSmall: -2.5, clock: -4 },
   weight: { regular: "400", semibold: "600" },
 } as const
 

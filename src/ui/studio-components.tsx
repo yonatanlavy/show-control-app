@@ -34,6 +34,11 @@ export function SectionLabel({ title, trailing }: { title: string; trailing?: Re
   return <View style={uiStyles.row}><AppText accessibilityRole="header" tone="heading" style={uiStyles.grow}>{title}</AppText>{trailing}</View>
 }
 
+/** Which show or playlist this screen is about: its cover and its name, straight on the page. */
+export function ScreenIdentity({ title, subtitle, artworkUri, children }: { title: string; subtitle?: string | undefined; artworkUri?: string | undefined; children?: ReactNode }) {
+  return <View style={[uiStyles.row, styles.identity]}><CoverTile title={title} uri={artworkUri} /><View style={[uiStyles.grow, styles.toolCopy]}><AppText tone="heading" numberOfLines={2}>{title}</AppText>{subtitle ? <AppText tone="caption" muted>{subtitle}</AppText> : null}{children}</View></View>
+}
+
 /** Shared preparation introduction. Reading content grows; live controls never use it. */
 export function WorkflowHero({ title, body, icon, eyebrow, children }: { title: string; body?: string; icon: IconName; eyebrow?: string; children?: ReactNode }) {
   return <View style={styles.workflowHero}><View style={[uiStyles.row, styles.topAligned]}><LeadIcon icon={icon} /><View style={[uiStyles.grow, styles.toolCopy]}>{eyebrow ? <AppText tone="eyebrow" muted>{eyebrow}</AppText> : null}<AppText tone="label" accessibilityRole="header">{title}</AppText>{body ? <AppText tone="caption" muted>{body}</AppText> : null}</View></View>{children}</View>
@@ -80,7 +85,7 @@ export function PrimaryAction({ label, icon, onPress, disabled = false, accessib
 
 const styles = StyleSheet.create({
   topAligned: { alignItems: 'flex-start' },
-  workflowHero: { gap: space.md },
+  workflowHero: { gap: space.md }, identity: { gap: space.md },
   actionCard: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.md, borderCurve: 'continuous', minHeight: size.controlLarge },
   masthead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
   welcome: { paddingTop: space.xl, paddingBottom: space.lg, gap: space.xl }, welcomeText: { textAlign: 'center' }, welcomeCopy: { gap: space.sm, paddingHorizontal: space.xs },
@@ -97,6 +102,6 @@ const styles = StyleSheet.create({
   heroHeading: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
   heroCopy: { flex: 1, minWidth: 0, gap: space.xxs },
   heroAccessory: { marginTop: -space.xs, marginEnd: -space.xs },
-  toolGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: space.sm }, toolHalf: { width: '48.4%' }, toolFull: { width: '100%' },
+  toolGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }, toolHalf: { flexGrow: 1, flexBasis: '45%' }, toolFull: { width: '100%' },
   tool: { flexGrow: 1, borderRadius: radius.lg, borderCurve: 'continuous', padding: space.md, gap: space.lg, minHeight: size.go, justifyContent: 'space-between' }, toolRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: size.controlLarge }, toolCopy: { gap: space.xxs },
 })

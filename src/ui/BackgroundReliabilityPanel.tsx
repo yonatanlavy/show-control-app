@@ -169,13 +169,13 @@ export function BackgroundReliabilityPanel({ compact = false }: { compact?: bool
     }
     const repair = issues.map((candidate) => repairs[candidate]).find((candidate) => candidate !== undefined)
     // Nothing to fix: one quiet row. Anything uncertain or wrong keeps the full card and its repair.
-    if (status && !checking && !critical && !readFailed && !issues.length) return <Surface><TaskRow icon="shield" label={t('background.title')} body={t('background.checked')} accessibilityLabel={`${t('background.title')} · ${t('background.reviewProtection')}`} onPress={() => setExpanded(true)} /></Surface>
-    return <SectionCard title={t('background.title')} icon="shield">
-      {checking ? <StatusBanner title={t('background.checking')} loading /> : <StatusBanner title={t(summary)} body={t(readFailed ? 'background.readFailed' : 'background.body')} tone={readFailed || issues.length ? 'warning' : 'neutral'} />}
+    if (status && !checking && !critical && !readFailed && !issues.length) return <TaskRow icon="shield" label={t('background.title')} body={t('background.checked')} accessibilityLabel={`${t('background.title')} · ${t('background.reviewProtection')}`} onPress={() => setExpanded(true)} />
+    const warn = readFailed || issues.length > 0
+    return <StatusBanner title={checking ? t('background.checking') : t(summary)} body={checking ? t('background.title') : t(readFailed ? 'background.readFailed' : 'background.body')} tone={!checking && warn ? 'warning' : 'neutral'} loading={checking}>
       {!loading ? issues.slice(1).map((remaining) => <AppText key={remaining} tone="caption">{`• ${t(issueTitles[remaining])}`}</AppText>) : null}
-      {!loading && !readFailed && repair ? <Button label={t(repair.label)} disabled={disabled} onPress={() => { if (!mounted.current) return; setExpanded(true); void runAction(repair.target) }} /> : null}
-      <Button label={t('background.reviewProtection')} onPress={() => setExpanded(true)} />
-    </SectionCard>
+      <View style={uiStyles.wrap}>{!loading && !readFailed && repair ? <Button label={t(repair.label)} disabled={disabled} onPress={() => { if (!mounted.current) return; setExpanded(true); void runAction(repair.target) }} /> : null}
+        <Button label={t('background.reviewProtection')} variant={repair ? 'ghost' : 'secondary'} onPress={() => setExpanded(true)} /></View>
+    </StatusBanner>
   }
 
   return <SectionCard title={t('background.title')} caption={t('background.body')} icon="shield">
