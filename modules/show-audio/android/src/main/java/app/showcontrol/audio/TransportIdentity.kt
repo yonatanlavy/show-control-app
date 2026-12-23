@@ -11,6 +11,17 @@ internal fun shouldStartIncomingAfterAdvance(manualAdvance: Boolean, incomingAut
 /** Main selection cancels main audio and scheduled transport commands, preserving independent audio. */
 internal fun survivesMainSelection(mainTransport: Boolean): Boolean = !mainTransport
 
+/** Panic and stops go to the front of the command queue, ahead of anything pressed before them. */
+internal fun isSafetyCommand(type: String): Boolean = type == "PANIC_FADE" || type == "STOP_ALL" || type == "STOP"
+
+/**
+ * Command IDs follow the order of the presses, so an ordinary command never runs behind a later one.
+ * Two quick safety commands do arrive newest first. The older one still runs: silencing twice is
+ * harmless, and it may be the full stop behind a gentler fade.
+ */
+internal fun isStaleCommand(id: Long, safety: Boolean, lastId: Long, lastOrderedId: Long): Boolean =
+  if (safety) id == lastId || id < lastOrderedId else id <= lastId
+
 internal fun isSemanticContextCurrent(
   commandGeneration: Long?,
   runGeneration: Long,

@@ -5,6 +5,8 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 
+internal object ShowQuietMode { fun deactivate(service: ShowAudioService) = Unit }
+
 /** Hardware dependencies only. The runner inserts actual service teardown methods. */
 class ShowAudioService {
   val commands = Handler(Looper())
@@ -16,6 +18,9 @@ class ShowAudioService {
   var snapshotJson: String? = null
   var triggerGeneration = 1L
   var lastCommandId = -1L
+  var lastOrderedCommandId = -1L
+  var resumePoint: Any? = null
+  var undoTarget: Any? = null
   var recoveryRequired = false
   val shutdownCompletions = mutableListOf<() -> Unit>()
   var releasedSessions = 0
