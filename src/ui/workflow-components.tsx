@@ -57,6 +57,6 @@ const styles = StyleSheet.create({
   // The sheet extends below the frame so its entrance never shows a gap at the screen edge.
   dialog: { width: '100%', borderTopStartRadius: radius.xl, borderTopEndRadius: radius.xl, borderCurve: 'continuous', flexShrink: 1, marginBottom: -space.xxl, paddingBottom: space.xxl },
   handle: { width: space.xl + space.xxs, height: space.xxs, borderRadius: radius.round, alignSelf: 'center', marginTop: space.xs },
-  dialogHeader: { paddingStart: space.lg, paddingEnd: space.md, paddingTop: space.sm, paddingBottom: space.xs },
+  dialogHeader: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.xs },
   dialogContent: { paddingHorizontal: space.lg, paddingTop: space.xs, paddingBottom: space.lg, gap: space.sm },
 })
