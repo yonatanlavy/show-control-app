@@ -28,7 +28,8 @@ function digest(text: string): string {
 
 /**
  * What a rehearsal actually heard: which audio, in which order, which part of it, and what starts by
- * itself. Names, notes, colors, artwork, volume and the length of fades can change without asking again.
+ * itself. Names, notes, colors, artwork, volume, speed, delays and the length of fades can change without
+ * asking again.
  */
 export function rehearsedContent(show: Show, setId: string): string | null {
   const set = show.sets.find((candidate) => candidate.id === setId)
