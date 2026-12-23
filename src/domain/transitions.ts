@@ -24,6 +24,9 @@ const audioCue = (cues: Cues, id: Id | undefined): AudioCue | null => {
 export function transitionBetween(cues: Cues, fromId: Id | undefined, toId: Id | undefined): SongTransition | null {
   const incoming = audioCue(cues, toId);
   if (fromId === undefined || !Object.prototype.hasOwnProperty.call(cues, fromId) || !incoming) return null;
+  // A wait step carries its own answer, whatever the next song says.
+  const step = cues[fromId];
+  if (step?.type === 'wait') return { kind: step.continue === 'auto' ? 'follow' : 'wait' };
   if (!incoming.autoPlay) return { kind: 'wait' };
   const outgoing = audioCue(cues, fromId);
   const ms = outgoing?.crossfadeMs ?? DEFAULT_CROSSFADE_MS;
@@ -47,6 +50,7 @@ export function applyTransition(show: Show, setId: Id, fromCueId: Id, transition
   if (!outgoing || !incoming) throw new Error('There is no following song for this transition.');
   if (transition.kind === 'crossfade' && (outgoing.type !== 'audio' || !Number.isSafeInteger(transition.ms) || transition.ms <= 0)) throw new Error('This crossfade is not valid.');
   return { ...show, cues: { ...show.cues,
+    ...(outgoing.type === 'wait' ? { [outgoing.id]: { ...outgoing, continue: transition.kind === 'wait' ? 'manual' as const : 'auto' as const } } : {}),
     ...(outgoing.type === 'audio' ? { [outgoing.id]: { ...outgoing, crossfadeEnabled: transition.kind === 'crossfade', ...(transition.kind === 'crossfade' ? { crossfadeMs: transition.ms } : {}) } } : {}),
     [incoming.id]: { ...incoming, autoPlay: transition.kind !== 'wait' } } };
 }

@@ -40,6 +40,8 @@ The system provides canvas/surface/border/text roles; restrained accent plus suc
 
 Primary bottom navigation returns to an existing target or replaces the current screen when absent. It must not accumulate duplicate primary screens through repeated tab use. Child-page Back keeps its own history; the highlighted primary item can return from a child page. Focused song drafts continue to hide primary navigation. [Navigation reliability evidence](native-robustness-2026-10-24.md) records real-router and installed checks; Run's motor map is unaffected.
 
+The bar has four items: Shows, Playlist, Run and More. Rehearse opens from the playlist, from a show card and from More, and keeps Playlist highlighted. More groups its tools into Show tools and Music, with Settings and Help last.
+
 ### Library
 
 Shows dominate; last edited/backup/preflight state is secondary. One clear create/import action. Empty state teaches the first action. Destructive actions use confirmation and recovery. One reserved fixed-size first-party promo may appear, clearly labelled and visually subordinate.
@@ -60,7 +62,7 @@ The [Rehearsal workspace](rehearsal-workspace-2026-10-24.md) places Playback, si
 
 ### Preflight
 
-Group blocking failures, warnings, passed observations, and unobservable operator checks. Avoid a wall of green checks. Each failure names the object and repair. Arm deliberately. Its fixed promo uses only bundled/verified cache and cannot move checks/actions or start network work.
+Group blocking failures, warnings, passed observations, and unobservable operator checks. Avoid a wall of green checks. Ask one question that only the performer can answer: whether this show was rehearsed on this phone. The answer is remembered on the phone and asked again only when the songs, their order, their trims or what starts by itself change. Each failure names the object and repair. Arm deliberately. Its fixed promo uses only bundled/verified cache and cannot move checks/actions or start network work.
 
 ### Run / Armed
 
@@ -68,16 +70,18 @@ The motor map is fixed and bottom weighted:
 
 1. compact run/output/controller status;
 2. dominant NOW card with state/progress;
-3. quieter NEXT card naming what `GO` will do;
-4. Recovery access;
-5. panic fade physically/visually separated from `GO`;
-6. near-white `GO`, at least 96 dp high (104 dp token), across the thumb zone.
+3. quieter NEXT card naming the next song and, on its own line, what the end of this song does: it waits for GO, crossfades or starts the next song (with a countdown), loops, or is the last one;
+4. Back beside the panic fade, both above `GO` and separated from it. Back undoes the last GO; it never starts anything;
+5. near-white `GO`, at least 96 dp high (104 dp token), across the thumb zone. On the last song it reads End show;
+6. tools below: Pause, Timer and Recovery always, Hits and Voice only when this show uses them.
+
+There is no double tap on `GO`: a single press would have to wait for a possible second one, so every GO would feel late.
 
 Cue names, language, progress, controller state, lock/background state, and warnings cannot move `GO` or panic. Bound text regions with accessible full labels. No promotions, promotional fetches, decorative meters, particles, pulsing ornaments, gradients, or scrolling text.
 
 ### Recovery
 
-Prioritize fade/stop, replay, previous, skip, choose cue, controller reconnect test, preflight, and no-audio continuation. A selected cue is not triggered until a separate deliberate action. Recovery never contains a promotion.
+Prioritize fade/stop, replay, previous, skip, choose cue, controller reconnect test, preflight, and no-audio continuation. A selected cue is not triggered until a separate deliberate action. Opening it changes nothing: what is playing goes on until the performer chooses. The count of active sounds is in Diagnostics here and in the Hits panel. Recovery never contains a promotion.
 
 ### Controllers and Settings
 
@@ -204,3 +208,12 @@ All of this is automated evidence only; installed and physical-device verificati
 - **Page headings** carry the explanation as a subtitle. Do not add an introductory card that repeats the title.
 - **Haptics** go through `haptics`, after the action. **Motion** lasts 150 ms at most (sheets rise, subpages fade), is instant with reduced motion, and is absent from Run and Recovery.
 - **Song colours** come from `tagInk`, not theme roles.
+
+## Live playlist, 23 December
+
+[The usability critique](../CRITIQUE.md) led to these rules:
+- **Song, not cue:** every string a performer reads says song. Cue stays in code, and for the advanced cue types.
+- **One transition, one choice:** what happens between two songs is set and shown on the line between them, with `TransitionPicker` and `useTransitionCopy`. It writes both songs together through `library.setTransition`. Do not add a separate autoplay or crossfade switch.
+- **Songs that are separated wait:** moving, removing, copying or duplicating a song clears an automatic transition whose two songs are no longer neighbours.
+- **Several files, one trip:** `library.importSongs` adds them in file-name order, with one progress line and a list of the files that failed.
+- **Notices say what changed**, or do not appear. A routine save that is already visible on screen is silent.

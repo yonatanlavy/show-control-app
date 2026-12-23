@@ -30,6 +30,8 @@ export function songOutlook(state: ShowSessionState): SongOutlook | null {
   const remaining = state.phase === 'running' ? playbackReadout(state) : null
   const left = remaining?.kind === 'measured' ? remaining.remainingMs : null
   if (!oms) return cue.type === 'audio' && cue.endBehavior === 'autoFollow' ? { kind: 'follows', nextCueId, inMs: left } : { kind: 'waits' }
+  // An automatic wait step starts whatever comes next, a song or another step.
+  if (cue.type === 'wait' && cue.continue === 'auto') return { kind: 'follows', nextCueId, inMs: left }
   const transition = transitionBetween(snapshot.cues, cueId, nextCueId)
   if (!transition || transition.kind === 'wait') return { kind: 'waits' }
   const next = snapshot.cues[nextCueId]

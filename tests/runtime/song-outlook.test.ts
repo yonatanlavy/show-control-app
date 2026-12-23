@@ -30,6 +30,11 @@ it('adds the next song’s own delay when it plays straight after', () => {
   const snapshot = { ...state.snapshot!, cues: { ...state.snapshot!.cues, 'song-5': { ...next, autoPlay: true, preWaitMs: 3000 } } }
   expect(songOutlook({ ...state, snapshot })).toEqual({ kind: 'follows', nextCueId: 'song-5', inMs: 11_000 })
 })
+it('says that an automatic wait step starts what comes next, even when that song would wait after another song', () => {
+  const state = at(4); const step = (next: 'manual' | 'auto') => ({ ...state, snapshot: { ...state.snapshot!, cues: { ...state.snapshot!.cues, 'song-5': { id: 'song-5', type: 'wait' as const, name: 'Pause', notes: '', tags: [], durationMs: 60_000, continue: next } } } } as ShowSessionState)
+  expect(songOutlook(step('auto'))).toMatchObject({ kind: 'follows', nextCueId: 'song-6' })
+  expect(songOutlook(step('manual'))).toEqual({ kind: 'waits' })
+})
 it('describes a loop and the last song', () => {
   expect(songOutlook(at(2, {}, { endBehavior: 'loop' }))).toEqual({ kind: 'loops' })
   expect(songOutlook(at(9))).toEqual({ kind: 'last' })

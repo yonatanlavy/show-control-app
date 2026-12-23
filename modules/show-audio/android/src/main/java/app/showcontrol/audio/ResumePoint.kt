@@ -41,6 +41,9 @@ internal fun requestedResumePoint(cueId: String, positionMs: Long?, durationMs: 
 /** Length of the fade when the performer steps back, or chooses another song, while one plays. */
 internal const val SELECTION_FADE_MS = 500L
 
+/** About the least audio Media3's default output holds ahead of what is heard. */
+internal const val OUTPUT_BUFFER_MS = 250L
+
 /** Where Back goes. No measured position means the cue starts from its own beginning. */
 internal data class BackTarget(val index: Int, val place: ResumePoint? = null) {
   val hasPosition: Boolean get() = place?.positionMs != null

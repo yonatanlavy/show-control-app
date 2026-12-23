@@ -9,7 +9,7 @@ export const omsEnglish = {
   'library.emptyTitle': 'Your stage starts here', 'library.emptyBody': 'Create a show, then add your music. Everything stays on this device.',
   'common.close': 'Close', 'common.dismiss': 'Dismiss', 'common.range': 'Range: {min}–{max}', 'common.invalidValue': 'Enter a value in the allowed range.', 'common.optional': 'Optional',
   'editor.open': 'Edit song', 'editor.sound': 'Sound', 'editor.timing': 'Timing', 'editor.media': 'Artwork & visuals', 'editor.savedError': 'This change was not saved. Review the value and try again.', 'editor.reset': 'Reset to saved settings',
-  'voice.setup': 'Voice setup', 'music.details': 'Tempo & length', 'settings.backup': 'Library backups', 'setup.optional': 'Optional tools', 'preflight.checksDone': '{done} of {total} required checks complete',
+  'voice.setup': 'Voice setup', 'music.details': 'Tempo & length', 'settings.backup': 'Library backups', 'setup.optional': 'Optional tools', 
   'library.deletedShows': 'Deleted shows',
   'voice.off': 'Voice off', 'controllers.touchFallback': 'Controller unavailable. Use touch controls.', 'controllers.incomplete': 'Assign distinct GO and panic inputs before using this profile.',
   'run.capacityWarning': '8-voice limit. Sound not played.', 'run.playbackWarning': 'Playback needs attention. Open Recovery.', 'run.routeWarning': 'Output changed. Open Recovery.',

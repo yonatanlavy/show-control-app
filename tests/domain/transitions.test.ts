@@ -1,4 +1,4 @@
-import { applyTransition, keepNeighbourTransitions, sampleShow, transitionAfter, transitionBetween, type AudioCue, type Show } from '../../src/domain'
+import { applyTransition, keepNeighbourTransitions, sampleShow, transitionAfter, transitionBetween, type AudioCue, type Show, type WaitCue } from '../../src/domain'
 
 const opening = sampleShow.cues.opening as AudioCue
 const song = (id: string, changes: Partial<AudioCue> = {}): AudioCue => ({ ...opening, id, name: id, playbackRate: 1, autoPlay: false, crossfadeEnabled: false, crossfadeMs: 2000, ...changes })
@@ -36,6 +36,16 @@ it('writes and clears both songs together and leaves the others alone', () => {
   // The chosen length survives, so turning the crossfade back on does not lose it.
   expect(audio(waiting, 'a')).toMatchObject({ crossfadeEnabled: false, crossfadeMs: 2500 })
   expect(kinds(applyTransition(crossfade, 'set', 'a', { kind: 'follow' }))).toEqual(['follow', 'wait', 'end'])
+})
+
+it('reads and writes a wait step by its own answer, whatever the next song says', () => {
+  const step = (next: 'manual' | 'auto'): WaitCue => ({ id: 'pause', type: 'wait', name: 'Pause', notes: '', tags: [], durationMs: 5000, continue: next })
+  const value = (next: 'manual' | 'auto', autoPlay: boolean): Show => { const base = show(song('b', { autoPlay })); return { ...reorder(base, ['pause', 'b']), cues: { ...base.cues, pause: step(next) } } }
+  expect(kinds(value('auto', false))).toEqual(['follow', 'end']); expect(kinds(value('manual', true))).toEqual(['wait', 'end'])
+  const held = applyTransition(value('auto', true), 'set', 'pause', { kind: 'wait' })
+  expect(held.cues.pause).toMatchObject({ continue: 'manual' }); expect(audio(held, 'b').autoPlay).toBe(false)
+  expect(applyTransition(held, 'set', 'pause', { kind: 'follow' }).cues.pause).toMatchObject({ continue: 'auto' })
+  expect(() => applyTransition(held, 'set', 'pause', { kind: 'crossfade', ms: 2000 })).toThrow('not valid')
 })
 
 it('refuses a transition that native could not perform', () => {

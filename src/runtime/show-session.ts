@@ -873,7 +873,8 @@ export class ShowSession {
 
   /**
    * A song that ends by itself leaves the native generation unchanged and the next song selected.
-   * GO, Back, Skip and a chosen song all start a new generation or another current song.
+   * Back, Skip and a chosen song start a new generation, and GO makes another song current. After the
+   * last song GO leaves nothing selected, so there is no waiting song to say this beside.
    */
   private endedCue(event: NativeRunState, snapshot: RunSnapshot): Id {
     if (snapshot.transportMode !== 'oms' || event.currentCueId || !['ready', 'stopped'].includes(event.phase) || event.generation !== this.state.nativeGeneration) return '';
