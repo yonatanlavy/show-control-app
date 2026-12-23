@@ -44,7 +44,7 @@ export function TransitionGap({ show, set, cueId, disabled, onPress }: { show: D
   const text = copy.ending(cueId)
   const ink = automatic ? colors.accent : colors.textMuted
   return <Pressable testID={`transition-${cueId}`} accessibilityRole="button" accessibilityLabel={`${t('transition.title', { name: show.cues[cueId]?.name ?? cueId })}: ${text}`} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} {...focusHandlers}
-    style={({ pressed }) => [styles.gap, pressed && { opacity: opacity.muted }, focused && uiStyles.focusRing, disabled && { opacity: opacity.disabled }]}>
+    style={({ pressed }) => [styles.gap, pressed && { opacity: opacity.muted }, focused && [uiStyles.focusRing, styles.innerRing], disabled && { opacity: opacity.disabled }]}>
     <View style={styles.rail}><View style={[styles.line, { backgroundColor: automatic ? colors.accent : colors.border }]} /></View>
     <AppText tone={automatic ? 'eyebrow' : 'caption'} style={{ color: ink, flexShrink: 1 }}>{text}</AppText><AppIcon name="chevron-down" small tint={ink} />
   </Pressable>
@@ -65,7 +65,8 @@ export function TransitionPicker({ show, set, cueId, disabled, onChange, duratio
   const transition = copy.after(cueId)
   if (!transition) return <AppText muted>{copy.nextId(cueId) ? t('live.endWaits') : t('live.endLast')}</AppText>
   const outgoing = show.cues[cueId]
-  const label = (id: string) => `${songNumber(set.cueOrder, id)} ${isolateName(show.cues[id]?.name ?? id, isRTL)}`
+  // Names only: performers often number their files, and "04 04 Drawing duplication" reads like a mistake.
+  const label = (id: string) => isolateName(show.cues[id]?.name ?? id, isRTL)
   const names = { current: label(cueId), next: label(copy.nextId(cueId)) }
   const savedMs = outgoing?.type === 'audio' && outgoing.crossfadeMs ? outgoing.crossfadeMs : DEFAULT_CROSSFADE_MS
   const loops = copy.loops(cueId)
@@ -79,8 +80,10 @@ export function TransitionPicker({ show, set, cueId, disabled, onChange, duratio
 }
 
 const styles = StyleSheet.create({
-  // A full 48-dp target that overlaps the rows' own padding, so the playlist stays compact.
-  gap: { minHeight: size.control, marginVertical: -space.xs, flexDirection: 'row', alignItems: 'center', gap: space.xs, borderRadius: radius.md },
+  // A full 48-dp target that takes over the padding of the song above it, so the playlist stays compact.
+  gap: { minHeight: size.control, marginTop: -space.sm, flexDirection: 'row', alignItems: 'center', gap: space.xs, borderRadius: radius.md },
+  // The next song's own background starts right below, so the ring is drawn inside.
+  innerRing: { outlineOffset: -space.xxs },
   // Same column as the song numbers: the rail visibly joins one number to the next.
   rail: { width: size.icon, alignSelf: 'stretch', alignItems: 'center', paddingVertical: space.sm }, line: { width: size.iconStroke, flex: 1, borderRadius: radius.round, backgroundColor: color.border },
   choices: { gap: space.xs },

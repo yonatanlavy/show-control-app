@@ -21,14 +21,17 @@ export function useRunCopy(session: ShowSessionState) {
   const target = session.backTarget ?? null
   const place = target?.positionMs ?? null
   const targetCue = target ? snapshot?.cues[target.cueId] : undefined
-  const clock = place === null ? null : listClock(place / (targetCue?.type === 'audio' ? targetCue.playbackRate ?? 1 : 1))
-  // Already on this song: one more Back only gives up its kept place.
-  const sameSong = target !== null && !session.currentCueId && target.cueId === session.selectedCueId
-  const backLabel = !target ? t('command.PREVIOUS') : sameSong ? t('live.fromTop', { number: number(target.cueId) })
-    : [t('live.backTo', { number: number(target.cueId) }), ...(clock ? [clock] : [])].join(' · ')
+  // A song cut in its first second has no place worth reading.
+  const heardMs = place === null ? 0 : place / (targetCue?.type === 'audio' ? targetCue.playbackRate ?? 1 : 1)
+  const clock = heardMs < 1000 ? null : listClock(heardMs)
+  // Already on this song: Back only takes it to its beginning.
+  const sameSong = target !== null && clock === null && target.cueId === (session.currentCueId || session.selectedCueId)
+  const backLabel = !target ? t('command.PREVIOUS') : t(sameSong ? 'live.fromTop' : 'live.backTo', { number: number(target.cueId) })
   const back = {
     label: backLabel,
-    accessibilityLabel: target ? [backLabel, nameOf(target.cueId)].join(' · ') : backLabel,
+    /** The place that is kept, on its own line so the clock is never cut short. */
+    detail: clock ?? undefined,
+    accessibilityLabel: target ? [backLabel, ...(clock ? [clock] : []), nameOf(target.cueId)].join(' · ') : backLabel,
     hint: target ? t('live.backHint', { name: nameOf(target.cueId) }) : undefined,
     // A playlist from before contextual transport has no undo; its plain Previous still works.
     available: ['ready', 'running', 'paused', 'fading', 'stopped'].includes(session.phase) && !session.pendingCommandIds.length &&

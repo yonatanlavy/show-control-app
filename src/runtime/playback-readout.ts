@@ -33,7 +33,9 @@ export function playbackReadout(state: ShowSessionState): PlaybackReadout {
 
   // A retained legacy current cue may have finished. Do not invent its final
   // position, or present a queued command/countdown as a fresh selected start.
-  if (!['ready', 'stopped'].includes(state.phase) || state.currentCueId || state.selectedCueId !== cueId || state.countdownRemainingMs !== 0 || state.pendingCommandIds.length) return unknown
+  // While Back fades the old song out, the song it selected is already the one that waits.
+  const waiting = ['ready', 'stopped'].includes(state.phase) || state.phase === 'fading' && state.snapshot.transportMode === 'oms'
+  if (!waiting || state.currentCueId || state.selectedCueId !== cueId || state.countdownRemainingMs !== 0 || state.pendingCommandIds.length) return unknown
   const sourceDuration = cue.mediaAsset?.durationMs
   const trimEnd = cue.trimOutMs ?? sourceDuration
   if (sourceDuration === undefined || !Number.isFinite(sourceDuration) || sourceDuration <= 0 || !Number.isFinite(cue.trimInMs) || cue.trimInMs < 0 ||
