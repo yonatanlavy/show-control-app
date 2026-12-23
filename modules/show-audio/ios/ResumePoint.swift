@@ -37,3 +37,32 @@ func requestedResumePoint(cueId: String, positionMs: Double?, durationMs: Double
   }
   return ResumePoint(cueId: cueId, positionMs: positionMs, durationMs: durationMs)
 }
+
+/// Length of the fade when the performer steps back, or chooses another song, while one plays.
+let selectionFadeMs = 500.0
+
+/// Where Back goes. No measured position means the cue starts from its own beginning.
+struct BackTarget: Equatable {
+  let index: Int
+  var place: ResumePoint? = nil
+  var hasPosition: Bool { place?.positionMs != nil }
+}
+
+/// The place a GO is about to cut, kept so that one Back can undo it. A song in
+/// its last moment has been heard, so going back means its beginning.
+func cutPlace(cueId: String, positionMs: Double?, durationMs: Double?, loops: Bool) -> ResumePoint? {
+  guard let positionMs, let durationMs, positionMs.isFinite, durationMs.isFinite, positionMs > 0, durationMs > 0, positionMs < durationMs else { return nil }
+  if !loops, durationMs - positionMs <= resumeTailMs { return nil }
+  return ResumePoint(cueId: cueId, positionMs: positionMs, durationMs: durationMs)
+}
+
+/// Back restores what was ready or playing before the current cue started, then
+/// walks back: a kept place first becomes the beginning of the same cue, and after
+/// that the previous cue. It only selects; nil means there is nothing further back.
+func backTarget(selectedIndex: Int, mainActive: Bool, undo: BackTarget?, placeArmed: Bool) -> BackTarget? {
+  if mainActive { return undo ?? BackTarget(index: max(0, selectedIndex - 1)) }
+  // After Stop or a panic fade the last start can still be undone, unless that would change nothing.
+  if let undo, !placeArmed, undo.index != selectedIndex || undo.hasPosition { return undo }
+  if placeArmed { return BackTarget(index: selectedIndex) }
+  return selectedIndex > 0 ? BackTarget(index: selectedIndex - 1) : nil
+}
