@@ -98,9 +98,11 @@ export function CoverTile({ title, uri, small = false, large = false, band = fal
   const colors = useThemeColors()
   const [failedUri, setFailedUri] = useState<string | undefined>()
   const own = uri && uri !== failedUri ? uri : undefined
-  const extent = large ? size.coverLarge : small ? size.coverStage : size.coverRow
+  // A short screen gives its room to the songs, not to the cover above them.
+  const short = useWindowDimensions().height < size.contentMax
+  const extent = large ? short ? size.coverMedium : size.coverLarge : small ? size.coverStage : size.coverRow
   const corner = band ? 0 : large ? radius.lg : radius.sm
-  return <View accessible={false} importantForAccessibility="no-hide-descendants" style={[styles.coverTile, { borderRadius: corner, backgroundColor: colors.surfaceRaised }, band ? styles.coverBand : { width: extent, height: extent }]}><Image source={own ? { uri: own } : coverFor(title)} resizeMode="cover" fadeDuration={0} style={styles.coverImage} {...(own ? { onError: () => setFailedUri(own) } : {})} />{band ? null : <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.coverEdge, { borderRadius: corner, borderColor: colors.coverEdge }]} />}</View>
+  return <View accessible={false} importantForAccessibility="no-hide-descendants" style={[styles.coverTile, { borderRadius: corner, backgroundColor: colors.surfaceRaised }, band ? [styles.coverBand, short && styles.coverBandShort] : { width: extent, height: extent }]}><Image source={own ? { uri: own } : coverFor(title)} resizeMode="cover" fadeDuration={0} style={styles.coverImage} {...(own ? { onError: () => setFailedUri(own) } : {})} />{band ? null : <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.coverEdge, { borderRadius: corner, borderColor: colors.coverEdge }]} />}</View>
 }
 /** Visible keyboard/switch focus without changing layout (outline is drawn outside the box). */
 export function useFocusRing() {
@@ -413,7 +415,7 @@ const styles = StyleSheet.create({
   fieldIcon: { position: 'absolute', start: space.sm + space.xxs, top: 0, bottom: 0, justifyContent: 'center' },
   multilineField: { minHeight: size.control * 2, textAlignVertical: 'top' },
   coverTile: { overflow: 'hidden', flexShrink: 0, borderCurve: 'continuous' },
-  coverBand: { width: '100%', height: size.coverHero },
+  coverBand: { width: '100%', height: size.coverHero }, coverBandShort: { height: size.coverLarge },
   cardHeading: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   leadIcon: { width: size.icon, height: size.icon, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   coverImage: { width: '100%', height: '100%' },

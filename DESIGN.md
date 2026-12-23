@@ -133,6 +133,7 @@ Two weights: 400 for sentences, 600 for names, headings and keys. There is no bo
 | `iconTile` | 36 | Step numbers and the small brand mark |
 | `coverStage` | 48 | Cover beside the song on stage |
 | `coverRow` | 56 | Cover in a list |
+| `coverMedium` | 80 | The same cover on a short or sideways screen |
 | `coverLarge` | 120 | Cover beside a playlist or song title |
 | `coverHero` | 200 | Cover band of the current show |
 | `coverPoster` | 232 | Welcome art |
@@ -301,6 +302,8 @@ Run is the reason for everything else. It has its own rules, and they win.
 
 - The keys have fixed heights and sit at the bottom. The song and the clock take the room above them, and their own lines have fixed heights too. A long name, a warning or another language cannot move a key.
 - The clock comes in three sizes: `clock`, `clockSmall` and `time`. `stageClock` picks the biggest one that fits whole, from the size of the screen alone, so it never changes size during a song.
+- In the last ten seconds of a song that ends, the clock turns amber. Only its color changes. Loops, paused songs and sounds under twenty seconds stay white.
+- The stopwatch is one slim row under the status. Opening it gives it a place of its own above the song, so it covers nothing. It can still be dragged by its time to another place.
 - Nothing decorative: no covers as backdrops, meters, pulses or animated numbers.
 - Stage blackout paints true black and dims every key in place, except Fade and the way out.
 - Clocks and progress run left to right in every language.

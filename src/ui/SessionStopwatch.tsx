@@ -1,9 +1,9 @@
 import { createContext, type PropsWithChildren, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { space } from '../design'
 
-interface StopwatchState { readonly running: boolean; readonly elapsedMs: number; readonly visible: boolean; readonly position: { readonly x: number; readonly y: number } }
+interface StopwatchState { readonly running: boolean; readonly elapsedMs: number; readonly visible: boolean; /** In its own row on the deck, until it is dragged somewhere else. */ readonly docked: boolean; readonly position: { readonly x: number; readonly y: number } }
 export function createSessionStopwatch(clock: () => number = () => performance.now()) {
-  let state: StopwatchState = { running: false, elapsedMs: 0, visible: false, position: { x: space.md, y: space.lg } }
+  let state: StopwatchState = { running: false, elapsedMs: 0, visible: false, docked: true, position: { x: space.md, y: space.lg } }
   let startedAt = 0; let retained = 0; const listeners = new Set<() => void>()
   const elapsed = () => retained + (state.running ? Math.max(0, clock() - startedAt) : 0)
   const publish = (next: StopwatchState) => { state = next; listeners.forEach((listener) => listener()) }
@@ -15,7 +15,7 @@ export function createSessionStopwatch(clock: () => number = () => performance.n
     pause: () => { if (!state.running) return; retained = elapsed(); publish({ ...state, running: false, elapsedMs: retained }) },
     reset: () => { retained = 0; startedAt = clock(); publish({ ...state, elapsedMs: 0 }) },
     setVisible: (visible: boolean) => { const elapsedMs = elapsed(); if (visible !== state.visible || elapsedMs !== state.elapsedMs) publish({ ...state, visible, elapsedMs }) },
-    setPosition: (position: StopwatchState['position']) => { if (Number.isFinite(position.x) && Number.isFinite(position.y) && (position.x !== state.position.x || position.y !== state.position.y)) publish({ ...state, position: { x: Math.max(0, position.x), y: Math.max(0, position.y) } }) },
+    setPosition: (position: StopwatchState['position']) => { if (Number.isFinite(position.x) && Number.isFinite(position.y) && (position.x !== state.position.x || position.y !== state.position.y)) publish({ ...state, docked: false, position: { x: Math.max(0, position.x), y: Math.max(0, position.y) } }) },
   }
 }
 type Stopwatch = ReturnType<typeof createSessionStopwatch>

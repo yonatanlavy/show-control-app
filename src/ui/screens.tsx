@@ -5,7 +5,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { color, font, opacity, radius, size, space, themeColors, useThemeColors } from '../design'
 import { useI18n, type MessageKey } from '../i18n'
 import { useApp } from './AppProvider'
-import { FloatingStopwatch } from './FloatingStopwatch'
+import { FloatingStopwatch, stopwatchRoom } from './FloatingStopwatch'
 import { haptics } from './haptics'
 import { AppIcon } from './icons'
 import { ScreenIdentity, SectionLabel, showArtwork, StudioMasthead, StudioWelcome, ToolGrid } from './studio-components'
@@ -140,7 +140,7 @@ export function RunScreen() {
   const overlayHeight = Math.max((compact ? space.xs : space.md) + runStatusHeight + deckHeight - space.lg, compact ? size.runReadoutCompact + size.control : size.runReadout + size.controlLarge)
   const deckWidth = landscape ? paneWidth : contentWidth - (compact ? space.xs : space.gutter) * 2
   const landscapePane = landscape ? { flex: 0, flexBasis: 'auto' as const, width: paneWidth, minWidth: paneWidth, maxWidth: paneWidth } : undefined
-  const { session, error, touchGuard, blackout, setTouchGuard, setBlackout, go, panic, previous, pauseResume, voiceStatus, disarmVoice, runTask, triggerHit, recoverShow, busy } = useApp(); const { visible: timer, setVisible: setTimer } = useSessionStopwatch(); const [hitsOpen, setHitsOpen] = useState(false)
+  const { session, error, touchGuard, blackout, setTouchGuard, setBlackout, go, panic, previous, pauseResume, voiceStatus, disarmVoice, runTask, triggerHit, recoverShow, busy } = useApp(); const { visible: timer, docked, setVisible: setTimer } = useSessionStopwatch(); const [hitsOpen, setHitsOpen] = useState(false)
   const copy = useRunCopy(session)
   // Hits and Voice appear only when this prepared show uses them. The count is fixed for the whole run.
   const hasHits = Boolean(session.snapshot?.hitCueIds.length); const hasVoice = Boolean(session.snapshot?.voiceRules?.length) || voiceStatus?.armed === true
@@ -177,7 +177,7 @@ export function RunScreen() {
   return <SafeAreaView style={[styles.runShell, { backgroundColor: blackout ? color.blackout : colors.canvas, direction: isRTL ? 'rtl' : 'ltr' }]}><View style={[styles.runContent, { width: contentWidth }, compact && styles.compactRunContent, landscape && styles.landscapeRun]}>
     <View accessibilityElementsHidden={hitsOpen} importantForAccessibility={hitsOpen ? 'no-hide-descendants' : 'auto'} style={[styles.statusPane, { direction: isRTL ? 'rtl' : 'ltr' }, landscapePane]}><View style={[styles.stageStatus, dim && styles.statusDimmed]}><View style={styles.statusChip}><Badge label={finished ? t('common.complete') : t(`state.${session.phase}` as MessageKey)} tone={finished || canGo ? 'success' : 'warning'} /></View>{hasRemote ? <BadgeButton label={t('run.remoteUnverified')} hint={t('live.remoteHelp')} onPress={() => explain('remote')} /> : null}<BadgeButton label={t('run.outputUnverified')} hint={t('live.outputHelp')} onPress={() => explain('output')} /></View>
       {blackout && !recoveryRequired ? <View style={styles.blackoutPanel}><Badge label={t('run.blackoutOn')} tone="warning" /><AppText tone="title" numberOfLines={1} adjustsFontSizeToFit style={styles.blackoutTitle}>{names[session.currentCueId]?.name ?? t('common.ready')}</AppText></View>
-        : <CueDeck height={deckHeight} width={deckWidth} fontScale={viewport.fontScale} feedback={compactFeedback} finished={finished} outlook={copy.outlookLine} automatic={copy.automatic} />}
+        : <>{timer && docked ? <View style={{ height: stopwatchRoom(compact) }} /> : null}<CueDeck height={deckHeight - (timer && docked ? stopwatchRoom(compact) + space.xs : 0)} width={deckWidth} fontScale={viewport.fontScale} feedback={compactFeedback} finished={finished} outlook={copy.outlookLine} automatic={copy.automatic} /></>}
     </View>
     <View style={[styles.controlsPane, landscapePane]}><View style={[styles.controlStage, compact && styles.controlStageCompact]}><View style={styles.buttonRow}><View style={uiStyles.grow}><Button label={copy.back.label} detail={copy.back.detail} accessibilityLabel={copy.back.accessibilityLabel} accessibilityHint={copy.back.hint} compact={compact} stageSafe icon="previous" dimmed={dim} disabled={touchGuard || !copy.back.available} onPress={() => { previous(); haptics.stage() }} /></View><View style={uiStyles.grow}><Button label={t('run.fade', { seconds: copy.duration(session.snapshot?.panicFadeMs ?? 2000) })} compact={compact} stageSafe variant="danger" onPress={() => { panic(); router.push('/recovery'); haptics.stage() }} /></View></View>
       <Button label={goLabel} compact={compact} variant="go" dimmed={dim} disabled={resumable ? busy : touchGuard || !canGo || (!goTarget && !['running', 'paused'].includes(session.phase))} onPress={() => { if (resumable) void recoverShow(); else go(); haptics.stage() }} />
@@ -195,7 +195,7 @@ export function RunScreen() {
       <FlatList testID="run-hit-list" style={styles.hitViewport} contentContainerStyle={styles.hitList} data={session.snapshot?.hitCueIds ?? []} keyExtractor={(id) => id}
         initialNumToRender={8} maxToRenderPerBatch={8} windowSize={7} removeClippedSubviews={false}
         renderItem={({ item: id }) => <Button label={names[id]?.name ?? id} disabled={touchGuard || recoveryRequired || session.phase === 'paused'} accessibilityHint={session.phase === 'paused' ? t('use.run.resume') : undefined} onPress={() => triggerHit(id)} />} />
-      <Button label={t('common.cancel')} onPress={() => setHitsOpen(false)} /></Surface></View> : null}<View pointerEvents={timer ? 'box-none' : 'none'} style={[styles.timerSafeArea, { height: overlayHeight }, landscape && { width: '48%' }, !timer && styles.hiddenTimer]}><FloatingStopwatch visible={timer} availableWidth={contentWidth * (landscape ? 0.48 : 1)} availableHeight={overlayHeight} onHide={() => setTimer(false)} /></View>
+      <Button label={t('common.cancel')} onPress={() => setHitsOpen(false)} /></Surface></View> : null}<View pointerEvents={timer ? 'box-none' : 'none'} style={[styles.timerSafeArea, { height: overlayHeight }, landscape && { width: '48%' }, !timer && styles.hiddenTimer]}><FloatingStopwatch visible={timer} compact={compact} dimmed={dim} availableWidth={contentWidth * (landscape ? 0.48 : 1)} availableHeight={overlayHeight} dockTop={(compact ? space.xs - space.xxs : space.md) + runStatusHeight - space.lg} onHide={() => setTimer(false)} /></View>
   </View></SafeAreaView>
 }
 

@@ -77,6 +77,7 @@ export const size = {
   segment: 40,
   coverStage: 48,
   coverRow: 56,
+  coverMedium: 80,
   coverLarge: 120,
   coverHero: 200,
   coverPoster: 232,

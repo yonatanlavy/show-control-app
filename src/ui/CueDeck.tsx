@@ -32,10 +32,17 @@ export function stageClock({ height, width, figures, fontScale = 1 }: { height: 
     width >= font.size[name] * (figures * figureWidth + colonWidth)) ?? 'time'
 }
 
+/** The last seconds of a song that ends turn the clock amber, so the end is seen without reading. */
+const endingMs = 10_000
+export function isEnding({ phase, loop, elapsedMs, remainingMs }: { phase: ShowSessionState['phase']; loop: boolean; elapsedMs: number | null; remainingMs: number | null }) {
+  // A short sound would be amber from its start, which says nothing.
+  return phase === 'running' && !loop && elapsedMs !== null && remainingMs !== null && remainingMs <= endingMs && elapsedMs + remainingMs > endingMs * 2
+}
+
 const small = { maxFontSizeMultiplier: font.scale.stageMax, numberOfLines: 1 } as const
 
 /** Time left as the one big number, and a line with elapsed and the whole length at its ends. */
-export function SongClock({ timing, loop, clock }: { timing: PlaybackReadout; loop: boolean; clock: ClockSize }) {
+export function SongClock({ timing, loop, clock, ending = false }: { timing: PlaybackReadout; loop: boolean; clock: ClockSize; ending?: boolean }) {
   const { t } = useI18n(); const colors = useThemeColors(); const line = clock === 'time'; const known = timing.kind !== 'unknown'
   const elapsed = formatTime(timing.elapsedMs) ?? t('common.notMeasured'); const remaining = formatTime(timing.remainingMs, 'ceil') ?? t('common.notMeasured')
   const whole = timing.elapsedMs === null || timing.remainingMs === null ? null : formatTime(timing.elapsedMs + timing.remainingMs, 'ceil')
@@ -45,7 +52,7 @@ export function SongClock({ timing, loop, clock }: { timing: PlaybackReadout; lo
   const wholeClock = <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={line && uiStyles.grow}><AppText tone="caption" {...small} muted style={[uiStyles.figures, styles.whole]}>{whole ?? '—'}</AppText></View>
   const progress = <Progress stage value={timing.fraction} accessibilityText={t('common.notMeasured')} direction="ltr" />
   const remainingClock = <View accessible accessibilityLabel={remainingLabel} accessibilityValue={{ text: remaining }} style={line ? undefined : styles.clockRoom}>
-    <AppText tone="time" maxFontSizeMultiplier={font.scale.goMax} numberOfLines={1} style={[styles.clock, clockType[clock], !known && { color: colors.textSubtle }]}>{known ? line ? `−${remaining}` : remaining : '—'}</AppText>
+    <AppText tone="time" maxFontSizeMultiplier={font.scale.goMax} numberOfLines={1} style={[styles.clock, clockType[clock], ending && { color: colors.warning }, !known && { color: colors.textSubtle }]}>{known ? line ? `−${remaining}` : remaining : '—'}</AppText>
     {line ? null : <AppText tone="caption" {...small} muted style={styles.centered}>{remainingLabel}</AppText>}
   </View>
   // Clocks follow the unmirrored progress line: elapsed sits at its origin in every language.
@@ -66,6 +73,7 @@ export function CueDeck({ height, width, fontScale = 1, feedback, finished = fal
   const remaining = formatTime(timing.remainingMs, 'ceil')
   const artworkId = cue?.type === 'audio' ? cue.artworkAssetId : undefined
   const artwork = artworkId ? (runShow?.visualAssets ?? show?.visualAssets)?.[artworkId] : undefined
+  const loop = cue?.type === 'audio' && cue.endBehavior === 'loop'
   const title = finished ? t('common.complete') : cue?.name ?? t('common.ready')
   const nextName = names[nextCueId]?.name ?? t('common.complete')
   // Nothing is playing before the first GO or between songs, so the deck never claims NOW.
@@ -80,7 +88,7 @@ export function CueDeck({ height, width, fontScale = 1, feedback, finished = fal
       <View style={uiStyles.row}><AppText tone="eyebrow" {...small} style={{ color: live ? colors.accent : colors.textMuted }}>{deckLabel}</AppText><AppText tone="caption" {...small} muted accessibilityLabel={`${displayedOrdinal} / ${order.length}`} style={uiStyles.figures}>{`\u2066${displayedOrdinal} / ${order.length}\u2069`}</AppText></View>
       <CueTitle name={title} compact style={styles.nowName} />
     </View></View>
-    <SongClock timing={timing} loop={cue?.type === 'audio' && cue.endBehavior === 'loop'} clock={clock} />
+    <SongClock timing={timing} loop={loop} clock={clock} ending={isEnding({ phase: session.phase, loop, elapsedMs: timing.elapsedMs, remainingMs: timing.remainingMs })} />
     <View style={[styles.next, { borderTopColor: colors.borderSubtle, paddingTop: line ? space.xs : space.sm }]}>
       <AppText tone="eyebrow" {...small} muted>{t('run.next')}</AppText>
       {feedback ? <AppText tone="caption" maxFontSizeMultiplier={font.scale.stageMax} numberOfLines={2} adjustsFontSizeToFit accessibilityLabel={`${t('run.next')}: ${nextName}. ${feedback}`} accessibilityLiveRegion="polite" style={[uiStyles.grow, line ? styles.nextLine : styles.next2, { color: colors.warning }]}>{feedback}</AppText>

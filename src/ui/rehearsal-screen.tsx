@@ -11,7 +11,7 @@ import { useMounted } from './navigation'
 import { AppShell, AppText, BackLink, Badge, Button, CoverTile, Disclosure, SectionHeader, Segments, StatusBanner, Surface, uiStyles } from './primitives'
 import { PlaylistSummary, SongMetadata, playableDuration } from './song-metadata'
 import { listClock } from './timing'
-import { SongClock } from './CueDeck'
+import { isEnding, SongClock } from './CueDeck'
 import { CollectionRow } from './workflow-components'
 import { CollectionSearch, collectionSearchMatches } from './CollectionSearch'
 import { CollectionViewport, type CollectionSection } from './CollectionViewport'
@@ -157,7 +157,7 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
           <View style={styles.now}>
             <View style={uiStyles.row}><CoverTile title={current?.name ?? t(finished ? 'refine.finished' : 'common.ready')} uri={audio?.artworkAssetId ? snapshot!.visualAssets?.[audio.artworkAssetId]?.localUri : undefined} /><View style={uiStyles.grow}><AppText tone="eyebrow" style={{ color: ['running', 'fading'].includes(session.phase) ? colors.accent : colors.textMuted }}>{t(['running', 'fading', 'paused'].includes(session.phase) || finished ? 'run.now' : 'live.readyNow')}</AppText><CueTitle name={current?.name ?? t(finished ? 'refine.finished' : 'common.ready')} /></View></View>
             {audio ?
-              <View style={styles.songClock}><SongClock timing={timing} loop={loop} clock={compactClock ? 'time' : 'clockSmall'} /></View>
+              <View style={styles.songClock}><SongClock timing={timing} loop={loop} clock={compactClock ? 'time' : 'clockSmall'} ending={isEnding({ phase: session.phase, loop, elapsedMs: timing.elapsedMs, remainingMs: timing.remainingMs })} /></View>
               : <Button stageSafe compact label={t('recovery.replay')} disabled={ordinaryUnavailable || finished} onPress={() => perform(replay)} />}
           </View>
           <View accessible accessibilityRole="text" accessibilityLabel={`${t('run.next')}: ${names[session.nextCueId]?.name ?? t('common.complete')}`} style={[styles.next, { borderTopColor: colors.borderSubtle }]}><AppText tone="eyebrow" muted>{t('run.next')}</AppText><CueTitle name={names[session.nextCueId]?.name ?? t('common.complete')} tone="label" style={uiStyles.grow} /></View>

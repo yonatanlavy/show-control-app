@@ -1,5 +1,6 @@
 import { act, fireEvent, render } from '@testing-library/react-native'
 import { useEffect } from 'react'
+import { StyleSheet } from 'react-native'
 import { I18nProvider, messages } from '../../i18n'
 import { FloatingStopwatch } from '../FloatingStopwatch'
 import { createSessionStopwatch, SessionStopwatchProvider } from '../SessionStopwatch'
@@ -46,6 +47,16 @@ describe('floating stopwatch visibility', () => {
     expect(screen.getByRole('adjustable').props.accessibilityValue.text).toBe('00:05')
     fireEvent.press(screen.getByRole('button', { name: messages.en['timer.pause'] })); screen.rerender(content(false)); act(() => jest.advanceTimersByTime(4000)); screen.rerender(content(true))
     expect(screen.getByRole('adjustable').props.accessibilityValue.text).toBe('00:05'); screen.unmount()
+  })
+  it('opens in the row kept for it, and floats once it is dragged', () => {
+    const screen = render(<I18nProvider><FloatingStopwatch onHide={() => undefined} availableWidth={400} availableHeight={500} dockTop={32} /></I18nProvider>)
+    const place = () => StyleSheet.flatten(screen.getByTestId('stopwatch').props.style)
+    expect(place()).toMatchObject({ top: 32 }); expect(place().left).toBe((400 - place().width) / 2)
+    fireEvent(screen.getByRole('adjustable'), 'accessibilityAction', { nativeEvent: { actionName: 'increment' } })
+    expect(place().top).toBeGreaterThan(32); expect(place().left).toBe((400 - place().width) / 2)
+    for (let step = 0; step < 40; step += 1) fireEvent(screen.getByRole('adjustable'), 'accessibilityAction', { nativeEvent: { actionName: 'increment' } })
+    expect(place().top).toBe(500 - place().height)
+    screen.unmount()
   })
   it('starts once on rapid presses, preserves hide state and resets only for a new session owner', () => {
     let now = 0; const clock = createSessionStopwatch(() => now)
