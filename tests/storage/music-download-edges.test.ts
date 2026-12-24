@@ -55,3 +55,14 @@ describe('a native download record that disappears while the helper is polled', 
     expect(imported).not.toHaveBeenCalled();
   });
 });
+
+describe('a search that also finds a very long recording', () => {
+  beforeEach(() => { Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true }); });
+  it('still offers the songs that can be downloaded', async () => {
+    const mix = { ...source, url: 'https://example.com/ten-hours', title: 'Ten hours of calm piano', durationSeconds: 36_000 };
+    native.search.mockResolvedValue([mix, source, { ...source, url: 'https://example.com/unknown', durationSeconds: null }]);
+    expect((await MusicDownloads.search('calm piano')).map((found) => found.url)).toEqual([source.url, 'https://example.com/unknown']);
+    // Only that recording: nothing to offer, which is an answer and not a failure.
+    native.search.mockResolvedValue([mix]); expect(await MusicDownloads.search('ten hours')).toEqual([]);
+  });
+});

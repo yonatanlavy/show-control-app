@@ -10,7 +10,9 @@ import { isMusicCategory, type MusicCategory } from './categories';
 
 const CONNECTION_KEY = 'showcontrol.download-helper.connection';
 const activeStages = new Set(['queued', 'resolving', 'downloading', 'extracting']);
-const sourceSchema = z.object({ url: z.string().max(4096), title: z.string().min(1).max(200), uploader: z.string().max(200), durationSeconds: z.number().finite().min(0).max(7200).nullable() }).strict();
+/** Neither the phone nor the helper downloads anything longer. */
+const LONGEST_SECONDS = 7200;
+const sourceSchema = z.object({ url: z.string().max(4096), title: z.string().min(1).max(200), uploader: z.string().max(200), durationSeconds: z.number().finite().min(0).max(LONGEST_SECONDS).nullable() }).strict();
 const sourceListSchema = z.object({ sources: z.array(sourceSchema).max(5) }).strict();
 const retainedFailureCodes = new Set([
   'DOWNLOAD_URL', 'DOWNLOAD_INVALID', 'DOWNLOAD_BUSY', 'DOWNLOAD_HISTORY_FULL', 'DOWNLOAD_NOT_FOUND', 'DOWNLOAD_NOT_READY',
@@ -197,7 +199,8 @@ export const MusicDownloads = {
     signal?.addEventListener('abort', cancel);
     try {
       active(signal);
-      const sources = Platform.OS === 'android' ? await NativeDownloads.search(input, id) : sourceListSchema.parse(await helper('/search', { method: 'POST', data: { id, query: input }, ...(signal ? { signal } : {}) })).sources;
+      // A phone's search also finds mixes of many hours. One of those must not spoil the songs beside it.
+      const sources = Platform.OS === 'android' ? (await NativeDownloads.search(input, id)).filter((item) => (item.durationSeconds ?? 0) <= LONGEST_SECONDS) : sourceListSchema.parse(await helper('/search', { method: 'POST', data: { id, query: input }, ...(signal ? { signal } : {}) })).sources;
       active(signal);
       // Rows are keyed and downloaded by link; a repeated link is one source.
       const seen = new Set<string>();
