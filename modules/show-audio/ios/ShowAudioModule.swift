@@ -1848,6 +1848,8 @@ public final class ShowAudioModule: Module {
     return envelope.from + (envelope.to - envelope.from) * shaped
   }
 
+  private func isFadingOut(_ voice: Voice) -> Bool { voice.envelope.map { $0.to < $0.from } ?? false }
+
   private func cancelGainEnvelope(_ voice: Voice, settingGainTo gain: Float? = nil) {
     let preserved = gain ?? currentEnvelopeGain(voice, at: monotonicNow)
     voice.envelopeCompletion?.cancel()
@@ -2076,7 +2078,8 @@ public final class ShowAudioModule: Module {
       let target = AVAudioFramePosition(min(requestedMs * sampleRate / 1_000, Double(voice.trimEndFrame - 1)))
       voice.playbackGeneration += 1
       voice.player.stop()
-      cancelGainEnvelope(voice, settingGainTo: 1)
+      // A fade-out by GO, Back or Fade out all goes on over the jump. Without it the song would come back at full level and never leave.
+      if !isFadingOut(voice) { cancelGainEnvelope(voice, settingGainTo: 1) }
       scheduleVoice(voice, from: max(voice.trimStartFrame, target))
       scheduleAutomaticFadeOutIfNeeded(voice, startingFrame: max(voice.trimStartFrame, target))
       if !paused { voice.player.play() }

@@ -24,6 +24,13 @@ describe('iPhone fades', () => {
     expect(planned).toContain('let startGain = voice.envelope == nil ? currentEnvelopeGain(voice, at: monotonicNow) : 1')
     expect(planned.indexOf('if startDelay == 0 { setGainImmediately(voice, linearGain: startGain) }')).toBeLessThan(planned.indexOf('from: startGain')); expect(planned).toContain('if startDelay == 0 { setGainImmediately(voice, linearGain: startGain) }')
   })
+  it('go on when the place is moved in a rehearsal, as on Android', () => {
+    expect(between(ios, 'private func isFadingOut(', '\n')).toContain('voice.envelope.map { $0.to < $0.from } ?? false')
+    const seek = between(ios, 'private func seek(_ command:', '// MARK: - Scheduling and selection')
+    expect(seek).toContain('if !isFadingOut(voice) { cancelGainEnvelope(voice, settingGainTo: 1) }'); expect(seek.split('cancelGainEnvelope(')).toHaveLength(2)
+    // The jump plans the song's own fade again, but never on top of the one that is running.
+    expect(between(ios, 'private func scheduleAutomaticFadeOutIfNeeded(', 'private func enqueueLoopSegment(')).toContain('if let active = voice.envelope, active.to < active.from { return }')
+  })
   it('keep the name of the song when Fade out all is pressed again', () => {
     const panic = between(ios, 'private func panicFade(', 'private func fadeVoices(')
     // Read before the older fade is forgotten, set for the new one.
