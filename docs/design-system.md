@@ -219,3 +219,11 @@ All of this is automated evidence only; installed and physical-device verificati
 - **Songs that are separated wait:** moving, removing, copying or duplicating a song clears an automatic transition whose two songs are no longer neighbours.
 - **Several files, one trip:** `library.importSongs` adds them in file-name order, with one progress line and a list of the files that failed.
 - **Notices say what changed**, or do not appear. A routine save that is already visible on screen is silent.
+
+## Playlist and first launch, 24 December
+
+- **The list is the screen:** the playlist's name opens the other playlists, and searching takes the name's place while it lasts. Rehearse and Run stay where they are. "Songs" is a heading only when there is a Hits bank too.
+- **Carrying a song** saves once, when the finger lifts over a new place, through `library.reorderCues`. The list shows the new order before the save is done and goes back if it is refused. A second finger, Back, a call, leaving the screen, a busy library or a list that changes underneath all put the song back. `reorder.ts` holds the arithmetic, `row-drag.ts` the finger.
+- **Listen** is a named row in a song's menu, never a tap on a cover: a connected PA plays it too. It stops with the sheet.
+- **One press from the welcome to an empty playlist.** The first show gets an ordinary name. Someone with shows already, or with a backup, gets no extra show. The app starts in the phone's language when that is one of ours.
+- **A rule is mentioned when it is broken**, for example the length of a name, and not before.
