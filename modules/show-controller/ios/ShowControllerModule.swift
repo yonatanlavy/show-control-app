@@ -76,7 +76,8 @@ public final class ShowControllerModule: Module {
       guard let data = json.data(using: .utf8), let profile = try JSONSerialization.jsonObject(with: data) as? [String: Any], let bindings = profile["bindings"] as? [[String: Any]], bindings.count <= 256 else { throw NSError(domain: "ShowController", code: 2) }
       self.inputLock.lock()
       defer { self.inputLock.unlock() }
-      self.bindings = bindings.sorted { ($0["adapterId"] == nil ? 0 : 1) + ($0["deviceId"] == nil ? 0 : 1) > ($1["adapterId"] == nil ? 0 : 1) + ($1["deviceId"] == nil ? 0 : 1) }
+      // Counted in a function of its own: as one line the compiler gives up on it.
+      self.bindings = bindings.sorted { Self.namedParts($0) > Self.namedParts($1) }
     }
 
     AsyncFunction("stop") {
@@ -113,14 +114,14 @@ public final class ShowControllerModule: Module {
 
     AsyncFunction("scanAndPair") { (promise: Promise) in
       try NativeRemoteCoordinator.requireIdle()
-      guard self.pairPromise == nil else { promise.reject("E_FLIC_PAIR", "A pairing scan is already running.", nil); return }
+      guard self.pairPromise == nil else { promise.reject("E_FLIC_PAIR", "A pairing scan is already running."); return }
       self.pairPromise = promise
       let token = UUID(); self.pairToken = token
       DispatchQueue.main.asyncAfter(deadline: .now() + 90) { [weak self] in
         guard let self, self.pairToken == token else { return }
         let pending = self.pairPromise; self.pairPromise = nil; self.pairToken = nil; self.flic.cancelScan()
         self.sendEvent("onControllerScan", ["state": "failed", "detail": "Flic pairing timed out. Try again near the phone.", "initialPairingMayRequireInternet": true])
-        pending?.reject("E_FLIC_PAIR", "Flic pairing timed out. Try again near the phone.", nil)
+        pending?.reject("E_FLIC_PAIR", "Flic pairing timed out. Try again near the phone.")
       }
       self.flic.scan(withStatus: { state, detail in
         guard self.pairToken == token else { return }
@@ -134,11 +135,11 @@ public final class ShowControllerModule: Module {
         self.pairPromise = nil; self.pairToken = nil
         self.sendEvent("onControllerScan", ["state": result == nil ? "failed" : "paired", "detail": error?.localizedDescription ?? "Flic pairing finished.", "initialPairingMayRequireInternet": true])
         if let error {
-          pending.reject("E_FLIC_PAIR", error.localizedDescription, error)
+          pending.reject("E_FLIC_PAIR", error.localizedDescription)
         } else if let result {
           pending.resolve(result)
         } else {
-          pending.reject("E_FLIC_PAIR", "Flic pairing ended without a result.", nil)
+          pending.reject("E_FLIC_PAIR", "Flic pairing ended without a result.")
         }
       })
     }
@@ -299,13 +300,19 @@ public final class ShowControllerModule: Module {
     pressTimes.removeAll()
     sendEvent("onControllerHealth", ["diagnosticMode": mode, "diagnosticSessionId": diagnosticSessionId])
   }
+  /** How closely a binding names its remote: both the kind and the device, one of them, or neither. */
+  private static func namedParts(_ binding: [String: Any]) -> Int {
+    let kind = binding["adapterId"] == nil ? 0 : 1
+    let device = binding["deviceId"] == nil ? 0 : 1
+    return kind + device
+  }
   private func cancelPairing() {
     let pending = pairPromise; pairPromise = nil; pairToken = nil
     flic.cancelScan()
     if pending != nil {
       sendEvent("onControllerScan", ["state": "cancelled", "detail": "Pairing cancelled.", "initialPairingMayRequireInternet": true])
     }
-    pending?.reject("E_CANCELLED", "Pairing cancelled.", nil)
+    pending?.reject("E_CANCELLED", "Pairing cancelled.")
   }
   private func emitKeyboardHealth() {
     sendEvent("onControllerHealth", ["genericKeyboardListening": keyboardCaptureLifetime.isAttached && UIApplication.shared.applicationState == .active, "genericKeyboardConnected": GCKeyboard.coalesced != nil, "genericKeyboardForegroundOnly": true, "genericKeyboardIdentity": "keyboard-coalesced"])

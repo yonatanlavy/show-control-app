@@ -5,6 +5,7 @@ import UIKit
 import ShowAudio
 
 private let removePromotionsProductId = "remove_promotions"
+// SwiftUI, which Expo brings along, has a Transaction of its own, so the store's one is always named in full.
 private typealias StoreSnapshot = [String: Any]
 
 private enum CommerceError: LocalizedError {
@@ -52,7 +53,7 @@ private final class StoreLifetime: @unchecked Sendable {
   private var interactive: UUID?
   private var updates: Task<Void, Never>?
   private var reconciling = false
-  private var deliveries: [String: Transaction] = [:]
+  private var deliveries: [String: StoreKit.Transaction] = [:]
   private var completing = Set<String>()
   private var completedTransactions = Set<UInt64>()
 
@@ -194,7 +195,7 @@ private final class StoreLifetime: @unchecked Sendable {
   }
   private func entitlement(_ request: StoreRequest) async throws -> StoreSnapshot {
     var uncertain = false
-    for await result in Transaction.currentEntitlements {
+    for await result in StoreKit.Transaction.currentEntitlements {
       try check(request)
       switch result {
       case .verified(let transaction) where transaction.productID == removePromotionsProductId:
@@ -210,7 +211,7 @@ private final class StoreLifetime: @unchecked Sendable {
   private func listenForUpdates() {
     guard updates == nil else { return }
     updates = Task { [weak self] in
-      for await result in Transaction.updates {
+      for await result in StoreKit.Transaction.updates {
         guard !Task.isCancelled, let self, self.lifetime.isAlive else { return }
         let relevant: Bool
         switch result {
@@ -227,7 +228,7 @@ private final class StoreLifetime: @unchecked Sendable {
   private func snapshot(_ owned: Bool, _ status: String, _ verification: String, _ detail: String) -> StoreSnapshot {
     ["productId": removePromotionsProductId, "owned": owned, "status": status, "verification": verification, "source": "app_store", "detail": detail]
   }
-  private func deliverySnapshot(_ transaction: Transaction) throws -> StoreSnapshot {
+  private func deliverySnapshot(_ transaction: StoreKit.Transaction) throws -> StoreSnapshot {
     if completedTransactions.contains(transaction.id) { return ownedSnapshot() }
     let existing = deliveries.first(where: { $0.value.id == transaction.id })?.key
     let id: String
