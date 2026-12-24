@@ -29,4 +29,11 @@ describe('what a backup holds', () => {
     await store.exportBackup({ share: false, onResult: (value) => results.push(value) })
     expect(results).toEqual([expect.objectContaining({ songs: 1, files: 1 })])
   })
+  it('is named after the day on the performer\'s own clock, also just after midnight', async () => {
+    // 00:30 on 24 December in Tel Aviv is still the 23rd in London.
+    const local = [jest.spyOn(Date.prototype, 'getFullYear').mockReturnValue(2026), jest.spyOn(Date.prototype, 'getMonth').mockReturnValue(11), jest.spyOn(Date.prototype, 'getDate').mockReturnValue(24)]
+    const utc = jest.spyOn(Date.prototype, 'toISOString').mockReturnValue('2026-12-23T22:30:00.000Z')
+    try { const { store } = await library('Walk-in.mp3'); expect(await store.exportBackup({ share: false })).toMatch(/\/Show-Control-2026-12-24-[a-f0-9-]{36}\.zip$/) }
+    finally { [...local, utc].forEach((spy) => spy.mockRestore()) }
+  })
 })

@@ -65,7 +65,9 @@ async function buildLibraryBackup(snapshot: LibrarySnapshot, options: BackupExpo
     progress(options, 'writing', 0, payloadBytes + text.length, 0, sources.length);
     await writeStoredZip(sources, output.sink, { ...(options.signal ? { signal: options.signal } : {}), onProgress: (bytes, files) => progress(options, 'writing', bytes, payloadBytes + text.length, files, sources.length) }); output.close();
     checkBackupCancelled(options.signal); progress(options, 'saving');
-    const finished = new File(libraryDirectory(), 'backups', `Show-Control-${manifest.createdAt.slice(0, 10)}-${manifest.exportId}.zip`);
+    // The day on the performer's own clock: a backup made after the show, at half past midnight, is not yesterday's.
+    const today = new Date(); const day = [today.getFullYear(), today.getMonth() + 1, today.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+    const finished = new File(libraryDirectory(), 'backups', `Show-Control-${day}-${manifest.exportId}.zip`);
     await pending.move(finished); archiveSaved = true;
     const completed = result('export', snapshot.shows, manifest.files.length, finished.uri);
     observe(() => options.onSaved?.(finished.uri)); observe(() => options.onResult?.(completed));
