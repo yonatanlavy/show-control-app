@@ -30,6 +30,8 @@ jest.mock('../song-editor', () => { const { Text } = jest.requireActual('react-n
 const wrap = (screen: React.ReactNode) => <SafeAreaInsetsContext.Provider value={{ top: 0, bottom: 0, left: 0, right: 0 }}><I18nProvider>{screen}</I18nProvider></SafeAreaInsetsContext.Provider>
 const text = usabilityLibraryEnglish
 function editLabel(id: string) { return messages.en['editor.open'] + ' · ' + mockShow.cues[id]!.name }
+/** The playlist keeps its search behind a key, so the songs have the room. */
+function openSearch(screen: ReturnType<typeof render>) { fireEvent.press(screen.getByRole('button', { name: text['use.library.findCue'] })); return screen.getByLabelText(text['use.library.findCue']) }
 function page(screen: ReturnType<typeof render>) { return within(screen.UNSAFE_getByType(ScrollView)) }
 
 beforeEach(() => {
@@ -55,7 +57,7 @@ describe('library and playlist task usability', () => {
     const responder = jest.spyOn(SectionList.prototype, 'getScrollResponder').mockReturnValue({ scrollTo } as unknown as ReturnType<SectionList<unknown>['getScrollResponder']>)
     try {
       const screen = render(wrap(<Page />))
-      const input = screen.getByLabelText(label)
+      const input = Page === BuilderScreen ? openSearch(screen) : screen.getByLabelText(label)
       fireEvent(screen.getByTestId('collection-search'), 'layout', { nativeEvent: { layout: { x: 0, y: 612, width: 300, height: 80 } } })
       fireEvent.changeText(input, 'finale')
       expect(scrollTo).toHaveBeenLastCalledWith({ x: 0, y: 612, animated: false })
@@ -96,7 +98,7 @@ describe('library and playlist task usability', () => {
     const screen = render(wrap(<BuilderScreen />))
     expect(screen.UNSAFE_getByType(SectionList).props.sections[0].data).toHaveLength(1200)
     expect(screen.UNSAFE_getAllByType(CollectionRow).length).toBeLessThan(20)
-    const search = screen.getByLabelText(text['use.library.findCue'])
+    const search = openSearch(screen)
     fireEvent.changeText(search, 'cue 1199')
     expect(screen.getByLabelText(text['use.library.findCue'])).toBe(search)
     expect(screen.getByText('1200')).toBeTruthy()
@@ -171,7 +173,7 @@ describe('library and playlist task usability', () => {
 
   it('keeps rehearsal and Run available above a long playlist and does not mistake a filter for an empty set', () => {
     const screen = render(wrap(<BuilderScreen />))
-    fireEvent.changeText(screen.getByLabelText(text['use.library.findCue']), 'does not exist')
+    fireEvent.changeText(openSearch(screen), 'does not exist')
     expect(screen.getByText(text['use.library.noCues'])).toBeTruthy()
     expect(screen.queryByText(messages.en['finder.empty'])).toBeNull()
     expect(page(screen).getByRole('button', { name: messages.en['nav.rehearsal'] })).toBeEnabled()
@@ -183,7 +185,7 @@ describe('library and playlist task usability', () => {
   it('finds notes on a Hit-only song and opens its editor silently', () => {
     const before = JSON.stringify(mockShow)
     const screen = render(wrap(<BuilderScreen />))
-    fireEvent.changeText(screen.getByLabelText(text['use.library.findCue']), 'volunteer LATE')
+    fireEvent.changeText(openSearch(screen), 'volunteer LATE')
     expect(screen.queryByRole('button', { name: editLabel('opening') })).toBeNull()
     expect(screen.getByText(messages.en['run.hits'])).toBeTruthy()
     fireEvent.press(screen.getByRole('button', { name: text['use.library.editHit'] + ' · Comic Sting' }))
@@ -193,7 +195,7 @@ describe('library and playlist task usability', () => {
 
   it('reorders against the full main list while filtered rather than changing the visible subset', async () => {
     const screen = render(wrap(<BuilderScreen />))
-    fireEvent.changeText(screen.getByLabelText(text['use.library.findCue']), 'Finale')
+    fireEvent.changeText(openSearch(screen), 'Finale')
     expect(screen.getByText('03')).toBeTruthy()
     fireEvent.press(screen.getByRole('button', { name: messages.en['common.manage'] + ' · Finale' }))
     fireEvent.press(screen.getByRole('button', { name: messages.en['common.moveUp'] }))
@@ -221,10 +223,11 @@ describe('library and playlist task usability', () => {
 
   it('clears a playlist search on a different set without hiding songs in that set', () => {
     const screen = render(wrap(<BuilderScreen />))
-    fireEvent.changeText(screen.getByLabelText(text['use.library.findCue']), 'opening')
+    fireEvent.changeText(openSearch(screen), 'opening')
     mockApp.set = mockShow.sets[1]!
     screen.rerender(wrap(<BuilderScreen />))
-    expect(screen.getByLabelText(text['use.library.findCue']).props.value).toBe('')
+    // The other playlist opens unfiltered, with its search put away. One song is nothing to search.
+    expect(screen.queryByLabelText(text['use.library.findCue'])).toBeNull()
     expect(screen.getByRole('button', { name: editLabel('last') })).toBeTruthy()
   })
 
@@ -283,8 +286,9 @@ describe('library and playlist task usability', () => {
     const screen = render(wrap(<BuilderScreen />))
     expect(page(screen).queryByRole('button', { name: messages.en['nav.rehearsal'] })).toBeNull()
     expect(page(screen).queryByRole('button', { name: messages.en['nav.run'] })).toBeNull()
-    expect(screen.getByRole('header', { name: messages.en['common.empty'] })).toBeTruthy()
+    expect(screen.getByRole('header', { name: messages.en['playlist.empty'] })).toBeTruthy()
     expect(screen.getByRole('button', { name: messages.en['builder.import'] })).toBeEnabled()
+    expect(screen.getByText(messages.en['playlist.emptyHelp'].replace('{import}', messages.en['polish.import']))).toBeTruthy()
     expect(screen.queryByLabelText(text['use.library.findCue'])).toBeNull()
   })
 
