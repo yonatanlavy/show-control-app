@@ -1,5 +1,5 @@
 /* Runs the Android download list's own update() against a list that only counts how often it is written to the phone.
- * This is not an Android build. The iPhone keeps its progress in memory already.
+ * This is not an Android build. The iPhone's side is only read, below.
  *
  *   node tests/native/download-progress-source-regression.mjs [--java=path] [--kotlin-lib=folder of compiler jars]
  */
@@ -11,6 +11,10 @@ import { compileAndRun, root } from './support/kotlin-run.mjs';
 const source = fs.readFileSync(path.join(root, 'modules/show-downloads/android/src/main/java/app/showcontrol/downloads/DownloadRuntime.kt'), 'utf8').replaceAll('\r\n', '\n');
 const update = /  @Synchronized private fun update\([\s\S]*?\n  \}\n/.exec(source)?.[0];
 assert.ok(update, 'The update method moved; review this harness');
+const iphone = fs.readFileSync(path.join(root, 'modules/show-downloads/ios/ShowDownloadsModule.swift'), 'utf8');
+const progress = iphone.slice(iphone.indexOf('didWriteData bytesWritten'), iphone.indexOf('didFinishDownloadingTo location'));
+assert.ok(progress.includes('records[i]["percent"] ='), 'The iPhone progress moved; review this harness');
+assert.ok(!progress.includes('save()'), 'The iPhone writes its list at every step of the progress');
 compileAndRun({
   name: 'download-progress', main: 'app.showcontrol.downloads.DownloadProgressKt', files: [],
   written: { 'DownloadProgress.kt': `package app.showcontrol.downloads
