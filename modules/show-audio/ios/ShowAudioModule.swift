@@ -1019,6 +1019,8 @@ public final class ShowAudioModule: Module {
       delay = (outgoing.map(\.fadeOutMs).max() ?? 0) / 1000
       outgoing.forEach { fadeVoices([$0], milliseconds: $0.fadeOutMs, curve: $0.fadeCurve, stopAtEnd: true) }
     }
+    // Without a fade the old song is gone already, and with it this change is done.
+    guard rootAdmission === admission else { return }
     schedule(after: delay, cueId: nil, rootEpoch: mainRootEpoch, onCancel: { [weak self, weak admission] in
       guard let self, let admission, self.rootAdmission === admission else { return }
       self.cancelRootAdmission(); self.transitioning = false; self.rootHeldForGo = self.mainCueId != nil

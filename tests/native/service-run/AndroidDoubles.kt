@@ -116,8 +116,10 @@ class AudioManager {
   fun registerAudioDeviceCallback(value: AudioDeviceCallback, handler: android.os.Handler?) { callback = value }; fun unregisterAudioDeviceCallback(value: AudioDeviceCallback) = Unit
   fun isStreamMute(stream: Int) = muted
   fun addOnModeChangedListener(executor: java.util.concurrent.Executor, listener: OnModeChangedListener) = Unit; fun removeOnModeChangedListener(listener: OnModeChangedListener) = Unit
-  fun requestAudioFocus(request: AudioFocusRequest) = 1; fun abandonAudioFocusRequest(request: AudioFocusRequest) = 1
-  fun requestAudioFocus(listener: OnAudioFocusChangeListener, stream: Int, gain: Int) = 1; fun abandonAudioFocus(listener: OnAudioFocusChangeListener) = 1
+  /** Whether this app is the one that owns the sound. Only an owner is told when a call or another app takes it. */
+  var focused = false; private set
+  fun requestAudioFocus(request: AudioFocusRequest): Int { focused = true; return 1 }; fun abandonAudioFocusRequest(request: AudioFocusRequest): Int { focused = false; return 1 }
+  fun requestAudioFocus(listener: OnAudioFocusChangeListener, stream: Int, gain: Int): Int { focused = true; return 1 }; fun abandonAudioFocus(listener: OnAudioFocusChangeListener): Int { focused = false; return 1 }
   companion object { const val ACTION_AUDIO_BECOMING_NOISY = "noisy"; const val AUDIOFOCUS_GAIN = 1; const val AUDIOFOCUS_LOSS = -1; const val AUDIOFOCUS_LOSS_TRANSIENT = -2; const val AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK = -3; const val AUDIOFOCUS_REQUEST_GRANTED = 1; const val GET_DEVICES_OUTPUTS = 2; const val STREAM_MUSIC = 3
     var focusListener: OnAudioFocusChangeListener? = null } }
 

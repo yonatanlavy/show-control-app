@@ -48,8 +48,10 @@ func rootFutureCapacity(independentVoices: Int, independentReservations: Int, in
 
 enum RootAdmissionPhase: Equatable { case preparing, ready, fading, committed, refused, cancelled }
 
+/// A crossfade starts the next song on its own time. Otherwise it follows as soon as the old one is gone, also when that one ended before its fade did.
 func rootExitReady(delayElapsed: Bool, overlapping: Bool, outgoingVoices: Int) -> Bool {
-  outgoingVoices >= 0 && delayElapsed && (overlapping || outgoingVoices == 0)
+  if overlapping { return delayElapsed && outgoingVoices >= 0 }
+  return outgoingVoices == 0
 }
 
 final class RootAdmissionGate {

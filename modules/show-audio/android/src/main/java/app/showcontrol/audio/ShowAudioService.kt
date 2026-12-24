@@ -1354,6 +1354,8 @@ class ShowAudioService : MediaSessionService() {
     val outgoing = admission.outgoingVoiceIds.mapNotNull(voices::get)
     val delay = if (admission.crossfade != null) admission.entries.firstOrNull()?.delayMs ?: 0 else outgoing.maxOfOrNull { it.cue.fadeOutMs } ?: 0
     if (admission.crossfade == null) outgoing.forEach { fadeVoiceIds(setOf(it.id), it.cue.fadeOutMs, it.cue.curve, true) }
+    // Without a fade the old song is gone already, and with it this change is done.
+    if (rootAdmission !== admission) return
     scheduleDelayedAction(null, delay, triggerGeneration, false, rootEpoch = mainRootEpoch,
       onCancel = { if (rootAdmission === admission) { cancelRootAdmission(); transitioning = false; rootHeldForGo = mainCueId != null } }) {
       admission.exitDelayElapsed = true
