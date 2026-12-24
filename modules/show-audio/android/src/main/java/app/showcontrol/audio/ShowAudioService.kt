@@ -299,6 +299,11 @@ class ShowAudioService : MediaSessionService() {
   private var resumePoint: ResumePoint? = null
   /** What one Back restores: the state before the current root cue started. */
   private var undoTarget: BackTarget? = null
+  /** The song a fade-out or stop has just finished. Replay means that one, not the one that is ready. */
+  private var leftIndex: Int? = null
+  /** The main song that Fade out all is fading, and every voice in that fade. */
+  private var panicFadeCueId: String? = null
+  private val panicFadeVoiceIds = mutableSetOf<String>()
   private val selectionFadeVoiceIds = mutableSetOf<String>()
   // A stalled renderer never reports its fade as finished. Fail silent instead of staying in transition.
   private val selectionFadeGuard = Runnable { stopVoiceIds(selectionFadeVoiceIds.toSet()) }
@@ -615,6 +620,7 @@ class ShowAudioService : MediaSessionService() {
         previewMode = false
         resumePoint = next.resumePoint
         undoTarget = null
+        leftIndex = null
         selectedIndex = next.resumePoint?.let { next.cueOrder.indexOf(it.cueId) }?.coerceAtLeast(0) ?: 0
         mainCueId = null
         transitioning = false
@@ -805,8 +811,9 @@ class ShowAudioService : MediaSessionService() {
         "RESUME" -> if (prepared?.transportMode == "oms") executeSemantic(JSONObject().put("type", type)) else resumeAll()
         "PANIC_FADE" -> panicFade()
         "STOP_ALL" -> {
+          leaveSongOnStop()
           triggerGeneration = ShowAudioRuntime.nextGeneration()
-          if (!recoveryRequired) resumePoint = null
+          if (!recoveryRequired && prepared?.transportMode != "oms") resumePoint = null
           safeStopInternal("command", emitInterruption = false)
         }
         "FADE" -> fade(
@@ -1024,7 +1031,7 @@ class ShowAudioService : MediaSessionService() {
     val type = command.optString("type")
     if (previewMode && type !in listOf("PANIC_FADE", "STOP_ALL")) throw NativeCommandException("PREVIEW_ONLY", "Editor audition cannot accept show commands.")
     if (type == "PANIC_FADE") { transitioning = false; panicFade(); return }
-    if (type == "STOP_ALL") { transitioning = false; mainCueId = null; if (!recoveryRequired) resumePoint = null; safeStopInternal("semantic_stop", false); return }
+    if (type == "STOP_ALL") { leaveSongOnStop(); transitioning = false; mainCueId = null; if (!recoveryRequired && show.transportMode != "oms") resumePoint = null; safeStopInternal("semantic_stop", false); return }
     if (recoveryRequired || interruptionGate.isBlocked) throw NativeCommandException("RECOVERY_REQUIRED", "Prepare again after interruption.")
     when (type) {
       "SCHEDULE" -> {
@@ -1059,7 +1066,7 @@ class ShowAudioService : MediaSessionService() {
           "PREVIOUS" -> (selectedIndex - 1).coerceAtLeast(0)
           "SKIP" -> (selectedIndex + 1).coerceAtMost(show.cueOrder.size)
           "SELECT", "START_SELECTED" -> show.cueOrder.indexOf(command.requireString("cueId")).also { require(it >= 0) }
-          else -> selectedIndex
+          else -> leftIndex ?: selectedIndex
         }
         // Going back or choosing a song mid-playback leaves the current one with a short fade.
         // Replay and an explicit start replace it at once.
@@ -1069,6 +1076,7 @@ class ShowAudioService : MediaSessionService() {
         // Choosing a cue deliberately always means its own beginning; only Back can keep a place.
         resumePoint = back?.place
         undoTarget = undo
+        leftIndex = null
         selectedIndex = target
         goIndex = target
         if (type == "START_SELECTED" || type == "REPLAY") startSelectedOms(undo ?: BackTarget(target))
@@ -1108,6 +1116,25 @@ class ShowAudioService : MediaSessionService() {
   /** Stop and panic can land while a GO is still fading the old song out. That GO can still be undone. */
   private fun keepPendingUndo() {
     rootAdmission?.undo?.takeIf(BackTarget::hasPosition)?.let { undoTarget = it }
+  }
+
+  /**
+   * Fade out all and Stop all, by the performer's own hand, finish the song: the next one waits in silence and Back
+   * returns to the place that was cut. A song that was hardly heard was started by mistake and stays ready.
+   * It reads the place and the listening time, so call it before anything is released. Calls, a lost output,
+   * faults and a stop or fade cue have their own path and never come here.
+   */
+  private fun leaveSongOnStop() {
+    val show = prepared ?: return
+    if (show.transportMode != "oms" || recoveryRequired || interruptionGate.isBlocked) return
+    val songMs = mainCueId?.let(show.audio::get)?.let { (((it.trimOutMs ?: it.sourceDurationMs) - it.trimInMs) / it.playbackRate).toLong() }
+    val ready = readyAfterStop(selectedIndex, mainCueId != null, rootAdmission?.gate?.targetIndex, omsCrossfade != null,
+      mainSound.soundedMs(SystemClock.elapsedRealtime()), songMs) ?: return
+    undoTarget = leavingTarget()
+    leftIndex = selectedIndex
+    resumePoint = null
+    selectedIndex = ready
+    goIndex = ready
   }
 
   private fun startSelectedOms(undo: BackTarget = BackTarget(selectedIndex, resumePoint)) {
@@ -1332,6 +1359,7 @@ class ShowAudioService : MediaSessionService() {
       refusedAutomaticCrossfadeVoiceId = null
       resumePoint = null
       undoTarget = admission.undo
+      leftIndex = null
       rootAdvanceOnCompletion = true
       rootForceAutoplay = false
       selectedIndex = admission.gate.targetIndex
@@ -1436,7 +1464,7 @@ class ShowAudioService : MediaSessionService() {
       "currentCueIndex" to if (mainCueId == null) -1 else selectedIndex, "nextCueIndex" to nextIndex,
       "activeVoiceCount" to voices.size, "hasPendingActions" to (pendingDelayedActions.isNotEmpty() || pendingAutoWait != null || reservedVoiceCount > 0 || rootAdmission != null || rootHeldForGo),
       "mainSequenceVoiceCount" to voices.values.count { it.belongsToMainSequence },
-      "transitionRefusal" to lastRootRefusal,
+      "transitionRefusal" to lastRootRefusal, "fadingCueId" to panicFadeCueId.orEmpty(),
       "resumePoint" to resumePoint?.let { mapOf("cueId" to it.cueId, "positionMs" to it.positionMs, "durationMs" to it.durationMs) },
       "backTarget" to currentBackTarget()?.let { back -> show?.cueOrder?.getOrNull(back.index)?.let { id -> mapOf("cueId" to id, "positionMs" to back.place?.positionMs, "durationMs" to back.place?.durationMs) } },
       "countdownRemainingMs" to remaining, "playbackRate" to (mainCueId?.let { show?.audio?.get(it)?.playbackRate } ?: 1.0), "nativeCommandId" to nativeSequence)
@@ -2064,6 +2092,9 @@ class ShowAudioService : MediaSessionService() {
   }
 
   private fun panicFade() {
+    val contextual = prepared?.transportMode == "oms"
+    val fading = mainCueId.takeIf { contextual && voices.values.any { it.belongsToMainSequence } }
+    leaveSongOnStop()
     keepPendingUndo()
     invalidateRootTransport()
     forgetSelectionFade()
@@ -2081,6 +2112,8 @@ class ShowAudioService : MediaSessionService() {
     triggerGeneration = ShowAudioRuntime.nextGeneration()
     cancelPendingAutoWait()
     cancelAllDelayedActions()
+    panicFadeCueId = fading
+    if (contextual) panicFadeVoiceIds += voices.keys
     val durationMs = prepared?.panicFadeMs ?: DEFAULT_PANIC_MS
     fade(Selector.All, durationMs, PcmGainEnvelopeProcessor.Curve.SMOOTH, stopAtEnd = true)
   }
@@ -2213,9 +2246,9 @@ class ShowAudioService : MediaSessionService() {
     val legacy = show.transportMode != "oms"
     val cueId = mainCueId
     val voice = mainVoiceId?.let(voices::get)?.takeIf { it.cue.id == cueId }
-    // A song still fading after Back is not where the show is; the new selection is.
-    val active = selectionFadeVoiceIds.isEmpty() && (voice != null || voices.values.any { it.belongsToMainSequence } || pendingDelayedActions.any { it.mainTransport } ||
-      pendingAutoWait != null || !legacy && cueId != null)
+    // A song still fading after Back or Fade out all is not where the show is, and neither is one that GO is only preparing. The selection is.
+    val active = if (legacy) voice != null || voices.values.any { it.belongsToMainSequence } || pendingDelayedActions.any { it.mainTransport } || pendingAutoWait != null
+      else cueId != null && selectionFadeVoiceIds.isEmpty()
     val nextIndex = if (legacy) goIndex else if (active) selectedIndex + 1 else selectedIndex
     val duration = voice?.let { ((it.cue.trimOutMs ?: it.cue.sourceDurationMs) - it.cue.trimInMs).coerceAtLeast(0) }
     resumePoint = interruptedResumePoint(cueId, active, voice?.let { main -> runCatching { main.player.currentPosition }.getOrNull() },
@@ -2266,6 +2299,11 @@ class ShowAudioService : MediaSessionService() {
     }
   }
 
+  private fun forgetPanicFade() {
+    panicFadeCueId = null
+    panicFadeVoiceIds.clear()
+  }
+
   private fun forgetSelectionFade() {
     commands.removeCallbacks(selectionFadeGuard)
     selectionFadeVoiceIds.clear()
@@ -2303,6 +2341,11 @@ class ShowAudioService : MediaSessionService() {
   }
 
   private fun afterVoiceSetChanged() {
+    // A Hit started during the fade goes on alone. It must not keep the show in "fading" and GO closed.
+    if (panicFadeVoiceIds.isNotEmpty() && panicFadeVoiceIds.none(voices::containsKey)) {
+      forgetPanicFade()
+      transitioning = false
+    }
     if (selectionFadeVoiceIds.isNotEmpty() && selectionFadeVoiceIds.none(voices::containsKey)) {
       forgetSelectionFade()
       transitioning = false
@@ -2328,6 +2371,7 @@ class ShowAudioService : MediaSessionService() {
     rootHeldForGo = false
     rootAwaitingFirstStart = false
     rootLaunching = false
+    forgetPanicFade()
     cancelRootAdmission()
     preparedRootVoices.keys.toList().forEach(::releasePreparedRootVoice)
   }

@@ -100,6 +100,8 @@ export interface NativeRunState {
   readonly resumePoint?: ResumePoint | null;
   /** Where one Back (`PREVIOUS`) leads, with the kept place. Null when there is nothing further back; absent on older bridges. */
   readonly backTarget?: ResumePoint | null;
+  /** The main song that Fade out all is fading right now; empty once it is silent or anything else starts. Absent on older bridges. */
+  readonly fadingCueId?: Id;
   readonly countdownRemainingMs: number;
   readonly playbackRate?: number;
 }

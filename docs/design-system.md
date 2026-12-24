@@ -73,7 +73,7 @@ The motor map is fixed and bottom weighted:
 1. compact run/output/controller status;
 2. dominant NOW card with state/progress;
 3. quieter NEXT card naming the next song and, on its own line, what the end of this song does: it waits for GO, crossfades or starts the next song (with a countdown), loops, or is the last one;
-4. Back beside the panic fade, both above `GO` and separated from it. Back undoes the last GO; it never starts anything;
+4. Back beside the panic fade, both above `GO` and separated from it. Back undoes the last GO, or returns to the song that Fade out all has just ended; it never starts anything;
 5. near-white `GO`, at least 96 dp high (104 dp token), across the thumb zone. On the last song it reads End show;
 6. tools below: Pause, Timer and Recovery always, Hits and Voice only when this show uses them.
 

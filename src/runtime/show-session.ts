@@ -60,6 +60,8 @@ export interface ShowSessionState {
   readonly backTarget?: ResumePoint | null;
   /** The song that just played to its end, until another one starts or is chosen. */
   readonly endedCueId?: Id;
+  /** The song Fade out all is fading right now. The song that is ready may already be the next one. */
+  readonly fadingCueId?: Id;
   readonly pendingCommandIds: readonly number[];
   readonly lastEvent: EngineEvent | null;
 }
@@ -141,6 +143,7 @@ function initialState(engineAvailable: boolean, detail: string): ShowSessionStat
     resumePoint: null,
     backTarget: null,
     endedCueId: '',
+    fadingCueId: '',
     pendingCommandIds: Object.freeze([]),
     lastEvent: null,
   });
@@ -713,7 +716,7 @@ export class ShowSession {
     }
     this.pendingMainGo.clear();
     this.acknowledgements.clear();
-    return { resumePoint, backTarget: null, endedCueId: '', countdownRemainingMs: 0, hasPendingActions: null, mainSequenceVoiceCount: null, progressCueId: '', progressPositionMs: null, progressDurationMs: null, pendingCommandIds: Object.freeze([]) };
+    return { resumePoint, backTarget: null, endedCueId: '', fadingCueId: '', countdownRemainingMs: 0, hasPendingActions: null, mainSequenceVoiceCount: null, progressCueId: '', progressPositionMs: null, progressDurationMs: null, pendingCommandIds: Object.freeze([]) };
   }
 
   private handleCancelledCommands(commands: readonly EngineCommand[]): void {
@@ -768,6 +771,7 @@ export class ShowSession {
           ...(event.resumePoint || event.phase !== 'interrupted' ? { resumePoint: validResumePoint(event.resumePoint, snapshot) } : {}),
           backTarget: event.phase === 'interrupted' ? null : validResumePoint(event.backTarget, snapshot),
           endedCueId: this.endedCue(event, snapshot),
+          fadingCueId: event.phase === 'fading' && typeof event.fadingCueId === 'string' && snapshot.cueOrder.includes(event.fadingCueId) ? event.fadingCueId : '',
           nativeGeneration: event.generation,
           selectedCueId: event.selectedCueId,
           // A later interrupted observation never downgrades a fault: a faulted
@@ -873,8 +877,9 @@ export class ShowSession {
 
   /**
    * A song that ends by itself leaves the native generation unchanged and the next song selected.
-   * Back, Skip and a chosen song start a new generation, and GO makes another song current. After the
-   * last song GO leaves nothing selected, so there is no waiting song to say this beside.
+   * Fade out all and Stop all leave the next song selected too, but the performer ended that one: they start a
+   * new generation, like Back, Skip and a chosen song, and GO makes another song current. After the last song GO
+   * leaves nothing selected, so there is no waiting song to say this beside.
    */
   private endedCue(event: NativeRunState, snapshot: RunSnapshot): Id {
     if (snapshot.transportMode !== 'oms' || event.currentCueId || !['ready', 'stopped'].includes(event.phase) || event.generation !== this.state.nativeGeneration) return '';
@@ -936,6 +941,7 @@ export class ShowSession {
       resumePoint: null,
       backTarget: null,
       endedCueId: '',
+      fadingCueId: '',
       pendingCommandIds: Object.freeze([]),
       lastEvent: null,
     });

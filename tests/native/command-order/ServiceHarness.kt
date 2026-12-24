@@ -74,6 +74,7 @@ internal class CommandOrderService(mode: String = "oms") {
   private fun syncGoIndex(cueId: String) { goIndex = 1 }
   private fun pauseAll() { log += "PAUSE" }
   private fun resumeAll() { log += "RESUME" }
+  private fun leaveSongOnStop() = Unit
   private fun panicFade() { log += "PANIC_FADE" }
   private fun safeStopInternal(reason: String, emitInterruption: Boolean) { voices.clear(); log += "STOP_ALL" }
   private fun emergencyMuteAll() { log += "mute" }

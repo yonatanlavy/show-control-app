@@ -57,6 +57,24 @@ internal fun cutPlace(cueId: String, positionMs: Long?, durationMs: Long?, loops
   return ResumePoint(cueId, positionMs, durationMs)
 }
 
+/** Listening this long makes a started song a played one. Fading it out sooner takes the start back. */
+internal const val HEARD_SONG_MS = 5_000L
+
+/** [songMs] is the whole song in real time, null when that is unknown, as for a group. Half of a short sound is enough. */
+internal fun songWasHeard(soundedMs: Long, songMs: Long?): Boolean =
+  soundedMs > 0 && soundedMs >= (if (songMs != null && songMs < HEARD_SONG_MS * 2) songMs / 2 else HEARD_SONG_MS)
+
+/** The place in the list that is ready after the performer faded out or stopped everything. Null leaves it as it is:
+ * nothing was playing, a crossfade had just brought the next song in, or the song was hardly heard.
+ * [goingTo] is where a GO or an automatic change that still fades the old song out was heading. */
+internal fun readyAfterStop(selectedIndex: Int, mainStarted: Boolean, goingTo: Int?, crossfading: Boolean, soundedMs: Long, songMs: Long?): Int? = when {
+  !mainStarted -> null
+  goingTo != null -> goingTo
+  crossfading -> null
+  songWasHeard(soundedMs, songMs) -> selectedIndex + 1
+  else -> null
+}
+
 /** Back restores what was ready or playing before the current cue started, then
  * walks back: a kept place first becomes the beginning of the same cue, and after
  * that the previous cue. It only selects; null means there is nothing further back.

@@ -25,6 +25,7 @@ This document governs engineering behavior, QA, release evidence, and the operat
 | --- | --- | --- |
 | Missing/changed/corrupt media | Block arming; identify cue/asset; offer locate/reimport/remove | Substitute similarly named file or stream |
 | Engine prepare failure | Remain out of Run; preserve snapshot/revision; log redacted code | Enter a partly armed screen |
+| Performer fades out or stops everything | Go silent; get the next song ready without starting it if this one was really heard (5 s, or half of a short sound), and let Back return to the exact place | Start the next song by itself, skip a song on a second press, or lose the place |
 | Voice limit reached | Refuse new non-safety voice, emit capacity event, preserve active voices; panic still preempts | Kill an arbitrary active cue silently |
 | Duplicate/held input | Suppress by defined phase/repeat/debounce policy | Fire multiple `GO`s unpredictably |
 | Nervous second `GO` | In a contextual playlist, keep a song that has only just begun (400 ms from its first sound or from Resume); accept the press without a fault | Skip a song nobody has heard, or hold back a fade, stop or Back |
@@ -79,7 +80,7 @@ This document governs engineering behavior, QA, release evidence, and the operat
 
 Every release candidate and operator should rehearse:
 
-1. Panic fade from playing, paused, modal/recovery-open, controller input, and maximum-voice states.
+1. Panic fade from playing (the next song is ready, and Back returns to the cut place), paused, modal/recovery-open, controller input, and maximum-voice states.
 2. Replay current only after deliberately confirming it is appropriate.
 3. Skip and previous without accidentally triggering the selected cue.
 4. Start an arbitrary recovery/finale cue by touch.
