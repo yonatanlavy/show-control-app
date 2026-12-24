@@ -1,6 +1,6 @@
 import type { AudioCue, MediaAsset, Show, VisualAsset } from '../domain';
 import { categoryTags, songCategories, type MusicCategory } from './categories';
-import { searchText } from '../library/names';
+import { compareFileNames, searchText } from '../library/names';
 import { copyDocument, editSet, type IdFactory } from '../library/operations';
 export interface LibrarySong {
   readonly id: string; readonly showId: string; readonly cueId: string; readonly name: string;
@@ -18,7 +18,7 @@ export function librarySongs(shows: readonly Show[]): LibrarySong[] {
       id: contentId, showId: show.id, cueId: cue.id, name: cue.name, categories, durationMs: asset.durationMs, cue,
     });
   }
-  return [...songs.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return [...songs.values()].sort((a, b) => compareFileNames(a.name, b.name));
 }
 export function filterLibrarySongs(songs: readonly LibrarySong[], query: string, category?: MusicCategory): LibrarySong[] {
   const words = searchText(query).trim().split(/\s+/).filter(Boolean);
