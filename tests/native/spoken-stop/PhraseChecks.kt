@@ -1,0 +1,17 @@
+package app.showcontrol.voice
+
+import org.json.JSONObject
+
+private fun listening(language: String, vararg rules: JSONObject) = VoiceHarness(rules.toList(), language).apply { player("opening", commands = 1) }
+
+/** What a performer says against what they typed. Each line is a phrase that did nothing, or did the wrong thing, on stage. */
+internal fun phraseChecks() {
+  val missed = listOf<Pair<String, () -> Unit>>(
+    "vowel points stay inside their word" to {
+      // Speech recognition writes the Arabic thank-you with its mark, and a script pasted into the form can carry Hebrew points.
+      expect(listening("ar", rule("شكرا لكم", "PANIC_FADE")).say("شكرًا لكم."), "PANIC_FADE")
+      expect(listening("he", rule("עִצְרוּ עַכְשָׁיו", "STOP_ALL")).say("עצרו עכשיו!"), "STOP_ALL")
+    },
+  ).mapNotNull { (name, check) -> runCatching(check).exceptionOrNull()?.let { "$name: ${it.message}" }.also { println(if (it == null) "PASS spoken phrase: $name" else "FAIL spoken phrase: $it") } }
+  check(missed.isEmpty()) { missed.joinToString("\n") }
+}

@@ -164,7 +164,8 @@ internal object VoiceRuntime {
     if (event.has("nativeCommandId")) acceptedCommands = event.optLong("nativeCommandId")
   }
   private fun moment() = SpeechMoment(runGeneration, selectedCue, acceptedCommands)
-  private fun normalized(value: String) = Normalizer.normalize(value.lowercase(java.util.Locale.ROOT), Normalizer.Form.NFKC).replace(Regex("[\\p{P}\\p{S}\\p{M}]"), " ").replace(Regex("\\s+"), " ").trim()
+  /** Vowel points and accents sit inside a word, so they are taken out. Punctuation stands between words and becomes a space. */
+  private fun normalized(value: String) = Normalizer.normalize(value.lowercase(java.util.Locale.ROOT), Normalizer.Form.NFKC).replace(Regex("\\p{M}"), "").replace(Regex("[\\p{P}\\p{S}]"), " ").replace(Regex("\\s+"), " ").trim()
   private fun recognized(context: Context, text: String, confidence: Double, sequence: Long, heard: SpeechMoment) {
     emit(mapOf("transcript" to text.take(1000), "confidence" to confidence, "monotonicMs" to SystemClock.elapsedRealtime()))
     if (confidence < 0.45 || runGeneration < 0) return
