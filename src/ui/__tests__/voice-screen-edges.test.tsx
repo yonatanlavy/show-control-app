@@ -118,3 +118,17 @@ describe('editing a rule made in another language', () => {
     expect(mockSaveShow.mock.calls[0]![0].voiceRules).toEqual([rule({ phrases: ['lights'] })])
   })
 })
+
+describe('suggested phrases', () => {
+  it('leave with the phrase they were suggested for', async () => {
+    mockDirector.suggestVariants.mockReturnValue(['ok'])
+    const screen = await open([rule()])
+    type(screen, 'okay'); await press(screen, en['voice.variants'])
+    expect(button(screen, 'ok')).toBeTruthy()
+    await press(screen, en['common.save'])
+    expect(screen.queryByRole('button', { name: 'ok' })).toBeNull()
+    type(screen, 'okay'); await press(screen, en['voice.variants'])
+    await press(screen, `${en['edge.editRule']} · lights out`)
+    expect(screen.queryByRole('button', { name: 'ok' })).toBeNull()
+  })
+})
