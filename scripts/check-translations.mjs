@@ -54,6 +54,10 @@ for (const [locale, dictionary] of Object.entries(messages)) {
   for (const [id, text] of [['download_channel', 'Show Control · ' + dictionary['download.history']], ['download_running', dictionary['download.stage.downloading']], ['download_cancel', dictionary['common.cancel']]]) {
     if (!downloadXml.includes('<string name="' + id + '">' + escapeXml(text) + '</string>')) throw new Error('Native download translation is stale: ' + locale + '/' + id)
   }
+  const remoteXml = readFileSync(path.join(root, 'modules', 'show-controller', 'android', 'src', 'main', 'res', qualifier, 'strings.xml'), 'utf8')
+  for (const [id, key] of [['show_controller_channel', 'controllers.title'], ['show_controller_active', 'notification.remoteActive']]) {
+    if (!remoteXml.includes(`<string name="${id}">${escapeXml(dictionary[key])}</string>`)) throw new Error(`Native remote notification translation is stale: ${locale}/${id}`)
+  }
   const audioXml = readFileSync(path.join(root, 'modules', 'show-audio', 'android', 'src', 'main', 'res', qualifier, 'strings.xml'), 'utf8')
   for (const [id, key] of [
     ['show_audio_notification_title', 'background.notificationTitle'],

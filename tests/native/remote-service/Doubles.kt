@@ -1,4 +1,7 @@
 // The parts of Android, Flic and Expo that the remote module touches. The runner writes each package to its own file.
+package app.showcontrol.controller
+object R { object string { const val show_controller_channel = 1; const val show_controller_active = 2 } }
+
 package app.showcontrol.audio
 object ShowAudioRuntime { fun setDiagnosticTransport(context: android.content.Context, active: Boolean) = Unit }
 
@@ -13,9 +16,9 @@ class Activity : Context() {
   fun runOnUiThread(action: () -> Unit) = action()
 }
 class Notification { companion object { const val CATEGORY_SERVICE = "service" }
-  class Builder(context: Context, channel: String = "") { fun setSmallIcon(icon: Int) = this; fun setContentTitle(text: String) = this; fun setContentText(text: String) = this; fun setOngoing(on: Boolean) = this; fun setCategory(name: String) = this; fun build() = Notification() } }
-class NotificationChannel(id: String, name: String, importance: Int)
-class NotificationManager { fun createNotificationChannel(channel: NotificationChannel) = Unit; companion object { const val IMPORTANCE_LOW = 2 } }
+  class Builder(context: Context, channel: String = "") { fun setSmallIcon(icon: Int) = this; fun setContentTitle(text: String) = this; fun setContentText(text: String) = apply { Phone.notificationText = text }; fun setOngoing(on: Boolean) = this; fun setCategory(name: String) = this; fun build() = Notification() } }
+class NotificationChannel(id: String, val name: String, importance: Int)
+class NotificationManager { fun createNotificationChannel(channel: NotificationChannel) { Phone.channelName = channel.name }; companion object { const val IMPORTANCE_LOW = 2 } }
 open class Service : Context() {
   open fun onCreate() = Unit
   open fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
@@ -27,7 +30,7 @@ open class Service : Context() {
 }
 /** What a phone keeps for the app: its one remote service, its stored flags, who listens, and what the person allowed. */
 object Phone {
-  var service: Service? = null; var startResult = 0
+  var service: Service? = null; var startResult = 0; var channelName = ""; var notificationText = ""
   val flags = mutableMapOf<String, Any>(); val receivers = mutableListOf<Pair<String, android.content.BroadcastReceiver>>(); val sent = mutableListOf<Intent>()
   var allowed = setOf<String>()
   fun startService(intent: Intent) { val running = service ?: app.showcontrol.controller.ShowControllerService().also { service = it; it.onCreate() }; startResult = running.onStartCommand(intent, 0, 1) }
@@ -54,6 +57,10 @@ class SharedPreferences {
   fun getBoolean(key: String, fallback: Boolean) = Phone.flags[key] as Boolean? ?: fallback; fun getLong(key: String, fallback: Long) = Phone.flags[key] as Long? ?: fallback
 }
 open class Context {
+  /** The words of a phone set to English; a text answers with its language and its number. */
+  val resources = android.content.res.Resources(); private var language = resources.configuration.tag
+  fun createConfigurationContext(next: android.content.res.Configuration) = Context().also { it.language = next.tag }
+  fun getString(id: Int) = "$language $id"
   val applicationContext: Context get() = this; val packageName = "app.showcontrol"; val applicationInfo = android.content.pm.ApplicationInfo()
   fun getSharedPreferences(name: String, mode: Int) = SharedPreferences()
   open fun getSystemService(name: String): Any = android.hardware.input.InputManager()
@@ -65,6 +72,10 @@ open class Context {
   fun unregisterReceiver(receiver: BroadcastReceiver) { Phone.receivers.removeAll { it.second === receiver } }
   companion object { const val MODE_PRIVATE = 0; const val INPUT_SERVICE = "input" }
 }
+
+package android.content.res
+class Configuration(var tag: String = "en") { constructor(other: Configuration) : this(other.tag); fun setLocale(locale: java.util.Locale) { tag = locale.toLanguageTag() } }
+class Resources { val configuration = Configuration() }
 
 package android.content.pm
 object PackageManager { const val PERMISSION_GRANTED = 0 }

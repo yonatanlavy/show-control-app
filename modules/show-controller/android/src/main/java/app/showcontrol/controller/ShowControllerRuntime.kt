@@ -68,9 +68,11 @@ internal object ShowControllerRuntime {
   }
   @Synchronized fun configureProfile(json: String) {
     NativeRemoteCoordinator.requireIdle()
-    val array = JSONObject(json).getJSONArray("bindings")
+    val profile = JSONObject(json)
+    val array = profile.getJSONArray("bindings")
     require(array.length() <= 256)
     bindings = (0 until array.length()).map { array.getJSONObject(it) }.sortedByDescending { (if (it.has("adapterId")) 1 else 0) + (if (it.has("deviceId")) 1 else 0) }
+    language = profile.optString("locale")
   }
   private val sourceSessionId = UUID.randomUUID().toString()
 
@@ -83,6 +85,12 @@ internal object ShowControllerRuntime {
   @Volatile private var staleQueueMaxAgeMs = 15_000L
   @Volatile private var staleEventsSuppressed = 0L
   @Volatile private var inputsDroppedWithoutBridge = 0L
+
+  /** The language chosen in the app, which need not be the phone's. */
+  @Volatile private var language = ""
+  fun localized(context: Context): Context = if (language.isEmpty()) context else context.createConfigurationContext(
+    android.content.res.Configuration(context.resources.configuration).apply { setLocale(java.util.Locale.forLanguageTag(language)) },
+  )
 
   fun addObserver(observer: Observer) {
     observers.add(observer)

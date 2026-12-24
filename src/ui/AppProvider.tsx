@@ -351,7 +351,7 @@ export function AppProvider({ children }: PropsWithChildren) {
             await ShowController.stop(); ensureTouchCurrent()
             await ShowController.configureProfile({ id: 'unassigned', name: '', bindings: [] }); ensureTouchCurrent()
           } else {
-            try { await ShowController.stop(); ensureMounted(); if (assignedProfile) { await ShowController.configure({ background: true }); ensureMounted(); await ShowController.configureProfile(assignedProfile); ensureMounted(); controllerConfigured = true } }
+            try { await ShowController.stop(); ensureMounted(); if (assignedProfile) { await ShowController.configure({ background: true }); ensureMounted(); await ShowController.configureProfile(assignedProfile, fresh.settings.locale); ensureMounted(); controllerConfigured = true } }
             catch (failure) { ensureMounted(); setError(`CONTROLLER_SETUP_FAILED: ${failure instanceof Error ? failure.message : String(failure)}`) }
           }
         }

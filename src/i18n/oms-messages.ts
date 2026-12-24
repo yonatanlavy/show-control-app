@@ -18,7 +18,7 @@ export const omsEnglish = {
   'permission.microphone': 'Show Control recognizes performer-owned cue phrases locally while voice control is explicitly armed.',
   'permission.bluetooth': 'Show Control uses Bluetooth only for performer-assigned show buttons such as Flic.',
   'permission.documents': 'Show Control imports your audio into private on-device show storage.',
-  'notification.voiceChannel': 'Local voice control', 'notification.voiceArmed': 'Local microphone control is armed',
+  'notification.voiceChannel': 'Local voice control', 'notification.voiceArmed': 'Local microphone control is armed', 'notification.remoteActive': 'Your remote stays connected during the show',
   'controllers.keyboardListening': 'Keyboard input capture is active', 'controllers.keyboardDisconnected': 'No keyboard is connected', 'controllers.keyboardForeground': 'Keyboard input requires this app in the foreground. Rehearse your exact controller and keep touch controls available.',
   'tag.red': 'Red', 'tag.yellow': 'Yellow', 'tag.green': 'Green', 'tag.blue': 'Blue', 'tag.purple': 'Purple', 'tag.orange': 'Orange', 'tag.none': 'No color',
   'run.pause': 'Pause', 'run.resume': 'Resume', 'run.countdown': 'Starts in {seconds} s',

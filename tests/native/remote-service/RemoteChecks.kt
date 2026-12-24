@@ -37,6 +37,10 @@ private class Remote {
 fun main() {
   val flic = Flic2Manager.paired
   val missed = listOf<Pair<String, Remote.() -> Unit>>(
+    "the notification speaks the language of the app" to {
+      arm(EVERYTHING.replaceFirst("{", """{"locale":"he",""")); expect(Phone.channelName, "he 1"); expect(Phone.notificationText, "he 2")
+      close(); arm(); expect(Phone.channelName, "en 1"); expect(Phone.notificationText, "en 2")
+    },
     "a phone that closed the app does not bring the remote service back alone" to {
       arm(); expect(Phone.startResult, Service.START_NOT_STICKY)
     },
