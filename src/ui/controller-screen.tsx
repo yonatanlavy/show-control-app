@@ -136,6 +136,7 @@ export function ControllersScreen({ promotion }: { promotion?: ReactNode } = {})
   </Surface></AppShell>
   return <AppShell current="/more" navigationRoute="/controllers" footer={promotion} actionBar={<><AppText tone="caption" muted style={styles.centered}>{t('use.remote.testShortcut')}</AppText><Button label={t('remote.test')} variant={section === 'connection' ? 'secondary' : 'primary'} disabled={disabled} onPress={() => start('test')} /></>}><SectionHeader title={t('controllers.title')} subtitle={t('use.remote.summary')} /><OperationStatus />
     {liveSession ? <StatusBanner title={t('remote.armed')} tone="warning" /> : null}
+    {controllerHealth?.bluetoothState === 'unauthorized' && profile?.bindings.some((binding) => binding.adapterId === 'flic2') ? <StatusBanner title={t('remote.permissions')} tone="warning" /> : null}
     {!available ? <StatusBanner title={t('controllers.touchFallback')} body={t('remote.localOnly')} tone="warning" /> : null}
     <Segments options={(['connection', 'buttons', 'check'] as const).map((value) => ({ value, label: t(`use.remote.${value}`) }))} selected={section} onChange={setSection} />
     {scanning ? <StatusBanner title={t('remote.pairing')} loading><Button label={t('common.cancel')} onPress={cancelControllerPairing} /></StatusBanner> : null}

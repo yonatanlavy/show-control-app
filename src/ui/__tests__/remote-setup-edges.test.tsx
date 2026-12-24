@@ -34,3 +34,15 @@ it('learns the button pressed last, so a wrong first press can simply be pressed
   fireEvent.press(screen.getByRole('button', { name: en['remote.save'] }))
   await waitFor(() => expect(mockAssign).toHaveBeenCalledWith({ type: 'PANIC_FADE' }, input(2, 'KEYCODE_PAGE_UP'), sampleShow.id))
 })
+
+it('says that Bluetooth access was taken away when an assigned Flic button cannot connect', async () => {
+  mockApp.controllerHealth = { ...health, bluetoothState: 'unauthorized' }
+  const screen = render(wrap()); await act(async () => undefined)
+  // Before the first pairing the phone simply has not asked yet.
+  expect(screen.queryByText(en['remote.permissions'])).toBeNull()
+  mockApp.libraryState = { ...mockApp.libraryState, controllerProfiles: [{ id: sampleShow.controllerProfileId!, name: 'Flic', bindings: [{ adapterId: 'flic2', deviceId: 'AA:BB', inputKey: 'primary', command: { type: 'GO' } }] }] }
+  screen.rerender(wrap())
+  expect(screen.getByText(en['remote.permissions'])).toBeTruthy()
+  mockApp.controllerHealth = health; screen.rerender(wrap())
+  expect(screen.queryByText(en['remote.permissions'])).toBeNull()
+})
