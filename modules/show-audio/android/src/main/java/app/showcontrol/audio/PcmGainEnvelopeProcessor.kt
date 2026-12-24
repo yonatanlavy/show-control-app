@@ -62,6 +62,9 @@ internal class PcmGainEnvelopeProcessor(private val interruptionGate: AudioInter
   // on loop or seek without cancelling a safety fade already in flight.
   private val renderedFrames = AtomicLong(0)
   private val looped = AtomicBoolean(false)
+  // Added to the render clock it says how long the cue has been heard, over every repeat. A fade-in
+  // longer than the loop runs on through the repeats; only a seek before the first one moves it.
+  private val fadeInShift = AtomicLong(0)
   private val configuredSampleRate = AtomicLong(48_000)
   private val configured = AtomicBoolean(false)
   // A start position can arrive before the decoder reveals its sample rate.
@@ -93,6 +96,7 @@ internal class PcmGainEnvelopeProcessor(private val interruptionGate: AudioInter
     renderedFrames.set(0)
     pendingSeekMs.set(NO_PENDING_SEEK)
     looped.set(false)
+    fadeInShift.set(0)
     liveEnvelope.getAndSet(null)?.completion?.set(null)
     emergencyMuted.set(false)
   }
@@ -128,7 +132,10 @@ internal class PcmGainEnvelopeProcessor(private val interruptionGate: AudioInter
 
   private fun applyPendingSeek() {
     val position = pendingSeekMs.getAndSet(NO_PENDING_SEEK)
-    if (position != NO_PENDING_SEEK) processedFrames.set(position * configuredSampleRate.get().coerceAtLeast(1) / 1_000)
+    if (position == NO_PENDING_SEEK) return
+    val frame = position * configuredSampleRate.get().coerceAtLeast(1) / 1_000
+    processedFrames.set(frame)
+    if (!looped.get()) fadeInShift.set(frame - renderedFrames.get())
   }
 
   fun scheduleFadeToSilence(durationMs: Long, curve: Curve, onComplete: (() -> Unit)? = null) {
@@ -193,6 +200,7 @@ internal class PcmGainEnvelopeProcessor(private val interruptionGate: AudioInter
     processedFrames.set(0)
     renderedFrames.set(0)
     looped.set(false)
+    fadeInShift.set(0)
     liveEnvelope.getAndSet(null)?.completion?.set(null)
     emergencyMuted.set(false)
   }
@@ -203,11 +211,12 @@ internal class PcmGainEnvelopeProcessor(private val interruptionGate: AudioInter
     val positionMs = frame * 1_000.0 / sampleRate
 
     var cueMultiplier = 1f
-    if (!looped.get() && cueTimeline.fadeInMs > 0 && positionMs < cueTimeline.fadeInMs) {
+    val heardMs = (renderFrame + fadeInShift.get()) * 1_000.0 / sampleRate
+    if (cueTimeline.fadeInMs > 0 && heardMs < cueTimeline.fadeInMs) {
       cueMultiplier = interpolate(
         0f,
         1f,
-        (positionMs / cueTimeline.fadeInMs).toFloat(),
+        (heardMs / cueTimeline.fadeInMs).toFloat(),
         cueTimeline.curve,
       )
     }
