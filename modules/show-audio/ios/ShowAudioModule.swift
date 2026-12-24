@@ -1791,7 +1791,7 @@ public final class ShowAudioModule: Module {
 
     let totalFrames = Int64(totalFramesRaw.rounded(.up))
     let delayFrames = Int64(delayFramesRaw.rounded(.towardZero))
-    let curveSegments = curve == "linear" ? 1 : min(64, max(8, Int(ceil(duration * 60))))
+    let curveSegments = fadeSteps(seconds: duration)
     let frameSegments = Int(ceil(Double(totalFrames) / Double(UInt32.max)))
     let segmentCount = max(curveSegments, frameSegments)
     guard segmentCount > 0, segmentCount <= 256 else { return false }

@@ -41,6 +41,17 @@ describe('iPhone fades', () => {
     // The start of a song and a kept place use the same rule as before.
     expect(between(ios, 'private func startAudio(', 'private func scheduleVoice(')).toMatch(/voice\.fadeInMs = rawFadeInMs\s*startFadeIn\(voice, atMs: startAt\)/)
   })
+  it('follow a linear curve, not a drop in decibels', () => {
+    const steps = swiftPolicy(fades, 'fadeSteps', { min: Math.min, max: Math.max, ceil: Math.ceil, Int: Math.trunc }) as (seconds: number) => number
+    const decibels = (level: number) => level > 0.000_001 ? Math.max(-96, 20 * Math.log10(level)) : -96
+    /** What is heard: the gain unit moves evenly in decibels from one step to the next. */
+    const heard = (progress: number, pieces: number) => { const piece = Math.min(pieces - 1, Math.floor(progress * pieces)); const within = progress * pieces - piece; const from = decibels(1 - piece / pieces); return 10 ** ((from + (decibels(1 - (piece + 1) / pieces) - from) * within) / 20) }
+    expect(heard(0.25, 1)).toBeLessThan(0.07); expect(heard(0.5, 1)).toBeLessThan(0.005)
+    for (const seconds of [0.1, 1, 5, 30]) for (const progress of [0.1, 0.25, 0.5, 0.75]) expect(Math.abs(heard(progress, steps(seconds)) - (1 - progress))).toBeLessThan(0.02)
+    expect(steps(0.05)).toBe(8); expect(steps(3_600)).toBe(64)
+    const ramp = between(ios, 'private func scheduleRenderGainCurve(', 'private func gainDb(')
+    expect(ramp).toContain('let curveSegments = fadeSteps(seconds: duration)'); expect(ramp).not.toContain('"linear"')
+  })
   it('keep the name of the song when Fade out all is pressed again', () => {
     const panic = between(ios, 'private func panicFade(', 'private func fadeVoices(')
     // Read before the older fade is forgotten, set for the new one.

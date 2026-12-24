@@ -12,3 +12,9 @@ func ownFadeProgress(left: Double, fade: Double) -> Double {
   if fade <= 0 || left >= fade { return 0 }
   return min(1, max(0, 1 - left / fade))
 }
+
+/// Into how many pieces a fade is cut. The gain unit moves evenly in decibels within a piece, and that is no curve anybody chose: in one piece
+/// a linear fade-out is at a sixteenth of its level after a quarter of its time, and a linear fade-in stays unheard until its end.
+func fadeSteps(seconds: Double) -> Int {
+  return min(64, max(8, Int(ceil(seconds * 60))))
+}
