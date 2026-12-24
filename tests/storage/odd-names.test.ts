@@ -1,3 +1,5 @@
+import { getDocumentAsync } from 'expo-document-picker'
+import { numberedFiles, songTitle } from '../../src/library/names'
 import { createLibraryStore } from '../../src/library/store'
 import { pickedFile, startPhone, stopPhone } from '../support/phone-storage'
 
@@ -22,4 +24,15 @@ it('adds a song called prototype, and lets a show or playlist be called construc
   const { store, show, setId, names } = await library()
   await store.importAudio(show.id, setId, pickedFile('prototype.mp3')); expect(names()).toEqual(['prototype'])
   await store.renameSet(show.id, setId, 'constructor'); await expect(store.renameShow(show.id, 'constructor')).resolves.toMatchObject({ name: 'constructor' })
+})
+/** Pick these files together, in this order, and read the playlist. */
+async function pickTogether(files: readonly string[]) {
+  const { store, show, setId, names } = await library()
+  jest.mocked(getDocumentAsync).mockResolvedValueOnce({ canceled: false, assets: files.map((name) => { const file = pickedFile(name); return { uri: file.sourceUri, name, lastModified: 0 } }) })
+  await store.importSongs(show.id, setId); return names()
+}
+it('puts songs numbered with Arabic digits in order, and shows their number once', async () => {
+  const names = await pickTogether(['١٠ ختام.mp3', '٢ كشف.mp3', '٠١ دخول.mp3'])
+  expect(names).toEqual(['٠١ دخول', '٢ كشف', '١٠ ختام'])
+  expect(songTitle(names[0]!, 1, numberedFiles(names))).toBe('دخول')
 })

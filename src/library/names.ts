@@ -43,9 +43,12 @@ export function importedSongName(displayName: string, fallback = 'Audio'): strin
   return name.trim() || fallback;
 }
 
+/** An Arabic keyboard types ٠١٢ or ۰۱۲. They number a file as much as 012 does, one character for one. */
+const plainDigits = (text: string): string => text.replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (digit) => String(digit.charCodeAt(0) & 15));
+
 /** The number a file name starts with, when a title is left behind it: "01 Walk-in", "1. Walk-in", "10 Bows". */
 function leadingNumber(name: string) {
-  const match = /^\s*(\d+)(\s*[.\-_–—)]\s*|\s+)(?=(.*))/su.exec(name);
+  const match = /^\s*(\d+)(\s*[.\-_–—)]\s*|\s+)(?=(.*))/su.exec(plainDigits(name));
   if (!match) return null;
   const [taken, digits, separator, rest] = match as unknown as [string, string, string, string];
   if (!/[^\d\s.\-_–—)]/u.test(rest)) return null;
@@ -81,7 +84,7 @@ export function songTitle(name: string, position: number, numbered?: ReadonlySet
 
 /** Performers number their files "1", "2" … "10". Number runs compare by value, everything else as text. */
 export function compareFileNames(a: string, b: string): number {
-  const parts = (name: string) => name.normalize('NFKC').toLowerCase().match(/\d+|\D+/g) ?? [];
+  const parts = (name: string) => plainDigits(name.normalize('NFKC')).toLowerCase().match(/\d+|\D+/g) ?? [];
   const left = parts(a); const right = parts(b);
   for (let index = 0; index < Math.min(left.length, right.length); index += 1) {
     const one = left[index]!; const two = right[index]!;
