@@ -808,11 +808,7 @@ class ShowAudioService : MediaSessionService() {
             mainCueId = cueId
           }
         }
-        "TRIGGER_HIT" -> trigger(
-          cueId = command.requireString("cueId"),
-          generation = triggerGeneration,
-          origin = TriggerOrigin.HIT,
-        )
+        "TRIGGER_HIT" -> triggerHit(command.requireString("cueId"))
         // A tap can cross the end of a song or of Back's fade. In a playlist that is nothing to do, never a fault.
         "PAUSE" -> if (prepared?.transportMode == "oms") executeSemantic(JSONObject().put("type", type)) else pauseAll()
         "RESUME" -> if (prepared?.transportMode == "oms") executeSemantic(JSONObject().put("type", type)) else resumeAll()
@@ -1074,7 +1070,7 @@ class ShowAudioService : MediaSessionService() {
       }
       "PLAY" -> if (command.has("cueId")) executeSemantic(JSONObject().put("type", "START_SELECTED").put("cueId", command.requireString("cueId"))) else if (enginePaused) resumeAll() else if (mainCueId == null) startSelectedOms()
       "PAUSE_RESUME" -> if (enginePaused) resumeAll() else if (voices.isNotEmpty() || pendingDelayedActions.isNotEmpty() || pendingAutoWait != null || rootAdmission != null || rootHeldForGo) pauseAll()
-      "TRIGGER_HIT" -> trigger(command.requireString("cueId"), triggerGeneration, TriggerOrigin.HIT)
+      "TRIGGER_HIT" -> triggerHit(command.requireString("cueId"))
       "PAUSE" -> if (!enginePaused && (voices.isNotEmpty() || pendingDelayedActions.isNotEmpty() || pendingAutoWait != null || rootAdmission != null || rootHeldForGo)) pauseAll()
       "RESUME" -> if (enginePaused) resumeAll()
       "PREVIOUS", "SKIP", "SELECT", "START_SELECTED", "REPLAY" -> {
@@ -1507,6 +1503,23 @@ class ShowAudioService : MediaSessionService() {
     sendRunBroadcast(state)
   }
 
+  /** An effect that cannot be opened or decoded stays silent and says which one it was. A fault would lock the show while its song plays on. */
+  private fun isHitFailure(code: String): Boolean = prepared?.transportMode == "oms" && !previewMode && !recoveryRequired && !interruptionGate.isBlocked &&
+    code in setOf("MEDIA_NOT_LOCAL", "AUDIO_FOCUS_DENIED", "CUE_START_FAILED", "DECODE_FAILED")
+
+  /** Never kept as the next song's refusal. */
+  private fun announceHitFailure(code: String, message: String, cueId: String?) =
+    emit(mapOf("type" to "TRANSITION_REFUSED", "code" to code, "message" to message, "cueId" to cueId, "mainTransport" to false))
+
+  private fun triggerHit(cueId: String) {
+    try { trigger(cueId, triggerGeneration, TriggerOrigin.HIT) }
+    catch (error: NativeCommandException) {
+      if (!isHitFailure(error.code)) throw error
+      announceHitFailure(error.code, error.message, cueId)
+      throw NativeCommandException("RECOVERABLE_REFUSAL", error.message)
+    }
+  }
+
   private fun trigger(cueId: String, generation: Long, origin: TriggerOrigin, fromStart: Boolean = false) {
     if (generation != triggerGeneration) {
       throw NativeCommandException("STALE_TRIGGER", "The cue belongs to a cancelled run generation.")
@@ -1703,7 +1716,8 @@ class ShowAudioService : MediaSessionService() {
         transitioning = false
         val message = error.message ?: "A delayed native cue could not start."
         val code = (error as? NativeCommandException)?.code ?: "DELAYED_CUE_FAILED"
-        if (code != "RECOVERABLE_REFUSAL") {
+        if (!pending.mainTransport && isHitFailure(code)) announceHitFailure(code, message, pending.cue?.id)
+        else if (code != "RECOVERABLE_REFUSAL") {
           if (pending.rootEpoch != null) safeStopInternal("root_action_failed", true)
           emitFault(code, message)
         }
@@ -1858,6 +1872,11 @@ class ShowAudioService : MediaSessionService() {
           if (voice.rootEpoch != null) {
             safeStopInternal("decode_failed", true)
             emitFault("DECODE_FAILED", "A main cue could not be decoded. Prepare again before continuing.")
+            return
+          }
+          if (!voice.belongsToMainSequence && isHitFailure("DECODE_FAILED")) {
+            announceHitFailure("DECODE_FAILED", "This sound could not be decoded. The show goes on without it.", cue.id)
+            finishVoice(voiceId, naturalEnd = false)
             return
           }
           if (isPrimaryMainVoice(voice.id, mainVoiceId, voice.mayAutoFollowMainStack)) { captureInterruptionPoint(); transitioning = false; mainCueId = null; mainVoiceId = null; recoveryRequired = true }

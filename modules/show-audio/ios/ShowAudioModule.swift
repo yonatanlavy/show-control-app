@@ -1435,7 +1435,9 @@ public final class ShowAudioModule: Module {
       emitRunState()
       return true
     } catch let validationError as NSError {
-      fault("MEDIA_VALIDATION_FAILED", validationError.localizedDescription)
+      // An effect that cannot be opened stays silent and says which one it was. A fault would lock the show while its song plays on.
+      if transportMode == "oms", !previewMode, !(mainSequence ?? mainTransport) { emit(["type": "TRANSITION_REFUSED", "code": "DECODE_FAILED", "message": validationError.localizedDescription, "cueId": cueId, "mainTransport": false]) }
+      else { fault("MEDIA_VALIDATION_FAILED", validationError.localizedDescription) }
       return false
     }
   }

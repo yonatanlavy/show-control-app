@@ -196,10 +196,11 @@ export function AppProvider({ children }: PropsWithChildren) {
       const selectionChanged = rootChanged || event?.type === 'RUN_STATE' && event.selectedCueId !== previousNativeSelection
       if (event?.type === 'RUN_STATE') { previousNativeCue = event.currentCueId; previousNativeSelection = event.selectedCueId }
       if (event?.type === 'CAPACITY_REFUSAL') setError('CAPACITY_REFUSAL')
-      else if (event?.type === 'TRANSITION_REFUSED') setError('TRANSITION_REFUSED')
+      // An effect that cannot be read must not send the performer to GO: the next song is fine.
+      else if (event?.type === 'TRANSITION_REFUSED') setError(event.mainTransport === false ? `HIT_DECODE: ${event.code}` : 'TRANSITION_REFUSED')
       else if (event?.type === 'RUN_STATE' && event.phase !== 'interrupted' && event.transitionRefusal) setError('TRANSITION_REFUSED')
       else if (event?.type === 'RUN_STATE' && selectionChanged) {
-        if (errorRef.current === 'TRANSITION_REFUSED' || errorRef.current === 'CAPACITY_REFUSAL') setError(null)
+        if (/^(TRANSITION_REFUSED$|CAPACITY_REFUSAL$|HIT_DECODE:)/.test(errorRef.current ?? '')) setError(null)
       }
       else if (event?.type === 'ROUTE_CHANGE') setError('ROUTE_CHANGE')
       else if (event?.type === 'INTERRUPTION' || event?.type === 'FAULT') setError(`PLAYBACK_FAULT: ${next.detail}`)

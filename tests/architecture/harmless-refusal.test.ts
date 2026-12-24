@@ -59,6 +59,12 @@ describe('a press with nothing to do', () => {
     expect(refusal).toContain('"type": "CAPACITY_REFUSAL"')
     expect(refusal).toContain('if transportMode != "oms" { emitRootRefusal("CAPACITY_REFUSAL"'); expect(refusal.split('emitRootRefusal(')).toHaveLength(2)
   })
+  it('is an effect whose file cannot be opened on iPhone, while its song plays on', () => {
+    const start = between(ios, 'private func startAudio(', 'private func scheduleVoice(')
+    expect(start).toContain('if transportMode == "oms", !previewMode, !(mainSequence ?? mainTransport) { emit(["type": "TRANSITION_REFUSED", "code": "DECODE_FAILED", "message": validationError.localizedDescription, "cueId": cueId, "mainTransport": false]) }')
+    // The refused start is not acknowledged, and a remote gets a refusal instead of a fault.
+    expect(between(between(ios, 'private func executeSemantic(', 'private func validateSemanticContext('), 'case "TRIGGER_HIT":', 'case "PAUSE":')).toContain('trigger(id, allowGroup: true, suppressAutoFollow: true, mainTransport: false) else { throw recoverableRefusal() }')
+  })
   it('never locks an Android show from a remote, speech or the screen', () => {
     expect(between(android, 'private fun startSelectedOms(', 'private fun advanceOms(')).toContain('val id = show.cueOrder.getOrNull(selectedIndex) ?: return')
     expect(between(android, 'internal fun dispatchSemantic(', 'private fun executeSemantic(')).not.toContain('emitFault')

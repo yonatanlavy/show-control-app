@@ -66,6 +66,7 @@ internal class CommandOrderService(mode: String = "oms") {
     whilePreparing().also { whilePreparing = {} }
     adoptVoice(Voice(cueId, Player(log)), generation, false, epoch)
   }
+  private fun triggerHit(cueId: String) = trigger(cueId, triggerGeneration, TriggerOrigin.HIT)
   private fun requireSystemAudioAvailable() = Unit
   private fun updateTransportPlayback() = Unit
   private fun scheduleProgress() = Unit
