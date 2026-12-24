@@ -1504,7 +1504,9 @@ public final class ShowAudioModule: Module {
     let fadeSeconds = max(0, remainingSeconds - startDelay)
     guard fadeSeconds > 0 else { return }
 
-    let startGain: Float = 1
+    // After a pause, a jump or a new loudness the song can be inside its fade already. It goes on from there, never from full level.
+    let startGain = voice.envelope == nil ? currentEnvelopeGain(voice, at: monotonicNow) : 1
+    if startDelay == 0 { setGainImmediately(voice, linearGain: startGain) }
     voice.cueFadeOutStarted = true
 
     guard scheduleRenderGainCurve(
@@ -1827,10 +1829,18 @@ public final class ShowAudioModule: Module {
     voice.gainUnit.globalGain = target
   }
 
+  /// The level a song has reached in its own fade-out. That fade is planned once and then only rendered, so the gain unit cannot tell; the place in the song can.
+  private func ownFadeLevel(_ voice: Voice) -> Float {
+    guard voice.endBehavior != "loop", voice.fadeOutMs > 0 else { return 1 }
+    let song = Double(voice.trimEndFrame - voice.trimStartFrame) / voice.file.processingFormat.sampleRate
+    let progress = ownFadeProgress(left: (song - placeMs(voice) / 1_000) / voice.playbackRate, fade: min(voice.fadeOutMs / 1_000, song / voice.playbackRate))
+    return 1 - shapedProgress(progress, curve: voice.fadeCurve, fadingDown: true)
+  }
+
   private func currentEnvelopeGain(_ voice: Voice, at now: TimeInterval) -> Float {
     guard let envelope = voice.envelope else {
       let relativeDb = voice.gainUnit.globalGain - voice.baseGainDb
-      return min(1, max(0, pow(10, relativeDb / 20)))
+      return min(ownFadeLevel(voice), min(1, max(0, pow(10, relativeDb / 20))))
     }
     let rawProgress = envelope.duration == 0 ? 1 : (now - envelope.startedAt) / envelope.duration
     let progress = min(1, max(0, rawProgress))

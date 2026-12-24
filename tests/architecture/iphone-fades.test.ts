@@ -12,6 +12,18 @@ describe('iPhone fades', () => {
     expect(fade).toContain('let left = voice.envelope.flatMap { $0.to < $0.from ? $0.startedAt + $0.duration - now : nil }')
     expect(fade).toMatch(/let seconds = fadeOutSeconds\(wanted: duration, left: left\)[\s\S]*if seconds == 0 \{[\s\S]*milliseconds: seconds \* 1_000,/)
   })
+  it('go on from where a song is in its own fade-out, after a pause, a new loudness, or when it is faded out early', () => {
+    const progress = swiftPolicy(fades, 'ownFadeProgress', { min: Math.min, max: Math.max }) as (left: number, fade: number) => number
+    // Ten seconds of fade-out: six of them are over when four are left.
+    expect(progress(60, 10)).toBe(0); expect(progress(10, 10)).toBe(0); expect(progress(4, 10)).toBeCloseTo(0.6); expect(progress(0, 10)).toBe(1); expect(progress(-1, 10)).toBe(1); expect(progress(5, 0)).toBe(0)
+    // Everything that asks for the level now gets the real one, also for the fade that the engine only planned.
+    expect(between(ios, 'private func currentEnvelopeGain(', 'private func cancelGainEnvelope(')).toContain('return min(ownFadeLevel(voice), min(1, max(0, pow(10, relativeDb / 20))))')
+    expect(between(ios, 'private func ownFadeLevel(', 'private func currentEnvelopeGain(')).toMatch(/ownFadeProgress\(left: \(song - placeMs\(voice\) \/ 1_000\) \/ voice\.playbackRate, fade: min\(voice\.fadeOutMs \/ 1_000, song \/ voice\.playbackRate\)\)/)
+    for (const [from, to] of [['private func fadeVoices(', 'private func scheduleGainEnvelope('], ['private func freezeGainEnvelope(', 'private func resumeGainEnvelope(']] as const) expect(between(ios, from, to)).toContain('currentEnvelopeGain(voice, at: ')
+    const planned = between(ios, 'private func scheduleAutomaticFadeOutIfNeeded(', 'private func enqueueLoopSegment(')
+    expect(planned).toContain('let startGain = voice.envelope == nil ? currentEnvelopeGain(voice, at: monotonicNow) : 1')
+    expect(planned.indexOf('if startDelay == 0 { setGainImmediately(voice, linearGain: startGain) }')).toBeLessThan(planned.indexOf('from: startGain')); expect(planned).toContain('if startDelay == 0 { setGainImmediately(voice, linearGain: startGain) }')
+  })
   it('keep the name of the song when Fade out all is pressed again', () => {
     const panic = between(ios, 'private func panicFade(', 'private func fadeVoices(')
     // Read before the older fade is forgotten, set for the new one.
