@@ -21,7 +21,7 @@ env:
 jobs:
   compile:
     name: Compile for the simulator
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
@@ -38,6 +38,7 @@ jobs:
           pnpm install --frozen-lockfile
       - name: Which tools are here
         run: |
+          ls -d /Applications/Xcode_26*; sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           xcodebuild -version; swift --version; pod --version; cmake --version | head -1
       - uses: actions/cache/restore@v4
         id: speech
