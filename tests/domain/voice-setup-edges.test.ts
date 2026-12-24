@@ -1,5 +1,6 @@
 import { fetch as expoFetch } from 'expo/fetch';
 import ShowAudio from '../../modules/show-audio';
+import { operationErrorKey } from '../../src/ui/feedback';
 import { resolveVoiceDirector } from '../../src/voice';
 
 const MODEL_BYTES = 147951465;
@@ -63,4 +64,18 @@ describe('a speech download cut short when the app was closed', () => {
     settle(); await ended;
     expect(mockFiles.size).toBe(0);
   });
+});
+
+describe('a speech download that fails', () => {
+  const shown = async () => operationErrorKey((await failure(resolveVoiceDirector().downloadModel())).message);
+  it('never speaks of a damaged backup when a venue login page answers instead', async () => {
+    answer(4_096);
+    expect(await shown()).toBe('error.downloadFailed');
+  });
+  it.each([
+    ['no internet', () => fetchModel.mockRejectedValueOnce(new Error('Unable to resolve host for https://huggingface.co/ggml-base.bin'))],
+    ['a refusal', () => fetchModel.mockResolvedValueOnce({ ok: false, body: null } as never)],
+    ['a connection lost halfway', () => answer(5_000, Promise.reject(new Error('http: stream was reset')))],
+    ['too much data', () => answer(MODEL_BYTES, 1)],
+  ])('asks to check the internet after %s', async (_name, arrange) => { arrange(); expect(await shown()).toBe('error.downloadFailed'); });
 });

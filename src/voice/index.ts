@@ -13,11 +13,13 @@ let modelDownloadInProgress = false;
 const MODEL_STALL_TIMEOUT_MS = 60_000;
 /** The app shows a failure with Retry unless it carries this name. Pressing Cancel, or leaving the page, is not a failure. */
 const cancelledDownload = () => new DOMException('Speech model download cancelled', 'AbortError');
+/** Hotel and venue networks answer with a login page, or not at all. The name makes the app ask to check the internet. */
+const failedDownload = (detail: string) => new Error(`DOWNLOAD_FAILED: Offline speech model download failed. ${detail}`);
 // Cancel must not wait for the stall deadline while a read is outstanding.
 function readBeforeStall<T>(read: Promise<T>, signal?: AbortSignal): Promise<T> {
   let deadline: ReturnType<typeof setTimeout> | undefined; let abort: (() => void) | undefined;
-  return Promise.race([read, new Promise<never>((_resolve, reject) => {
-    deadline = setTimeout(() => reject(new Error('Offline speech model download failed')), MODEL_STALL_TIMEOUT_MS);
+  return Promise.race([read.catch((error: unknown) => { throw failedDownload(error instanceof Error ? error.message : String(error)); }), new Promise<never>((_resolve, reject) => {
+    deadline = setTimeout(() => reject(failedDownload('No data arrived for a minute.')), MODEL_STALL_TIMEOUT_MS);
     abort = () => reject(cancelledDownload());
     signal?.addEventListener('abort', abort); if (signal?.aborted) abort();
   })]).finally(() => { clearTimeout(deadline); if (abort) signal?.removeEventListener('abort', abort); });
@@ -64,17 +66,17 @@ export function resolveVoiceDirector() {
       signal?.addEventListener('abort', forward); if (signal?.aborted) forward();
       try {
         const response = await readBeforeStall(expoFetch(MODEL_URL, { signal: transfer.signal }), signal);
-        if (!response.ok || !response.body) throw new Error('Offline speech model download failed');
+        if (!response.ok || !response.body) throw failedDownload('The source refused.');
         reader = response.body.getReader(); let received = 0;
         while (true) {
           if (signal?.aborted || isCriticalSessionActive()) throw cancelledDownload();
           const chunk = await readBeforeStall(reader.read(), signal); if (chunk.done) break;
-          received += chunk.value.length; if (received > MODEL_BYTES) throw new Error('Offline model size mismatch');
+          received += chunk.value.length; if (received > MODEL_BYTES) throw failedDownload('Too much data.');
           handle.writeBytes(chunk.value);
           try { onProgress?.(Math.floor(received * 100 / MODEL_BYTES)); } catch { /* A display observer must not abort or delete the download. */ }
         }
         handle.close();
-        if (received !== MODEL_BYTES || await ShowAudio.sha256File(staged.uri) !== MODEL_SHA) throw new Error('Offline model checksum mismatch');
+        if (received !== MODEL_BYTES || await ShowAudio.sha256File(staged.uri) !== MODEL_SHA) throw failedDownload('The file is not the speech model.');
         if (signal?.aborted || isCriticalSessionActive()) throw cancelledDownload();
         const destination = modelFile(); if (destination.exists) destination.delete(); await staged.move(destination);
       } catch (error) { transfer.abort(); await reader?.cancel().catch(() => undefined); try {handle.close()} catch { /* Already closed. */ } if (staged.exists) staged.delete(); throw error; }
