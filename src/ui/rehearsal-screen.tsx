@@ -141,7 +141,7 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
   ]} />
   const paneRows = pane === 'playback' ? [] : preparedRows[pane]
   const paneHeading = <View style={uiStyles.gap}>{tabs}
-    {pane !== 'playback' || !audio ? <VoiceCapacity active={session.activeVoiceCount} limit={snapshot!.voiceLimit} /> : null}
+    {pane !== 'playback' || !audio && !finished ? <VoiceCapacity active={session.activeVoiceCount} limit={snapshot!.voiceLimit} /> : null}
     {error || recoveryRequired ? <StatusBanner title={t('common.error')} body={t(resumable ? error ? interruptionHint(error) : 'interrupt.body' : recoveryRequired ? 'practice.recover' : operationErrorKey(error!))} tone="warning" /> : null}
     {pane === 'songs' ? <AppText tone="caption" muted>{t('practice.selectionHelp')}</AppText> : pane === 'hits' ? <AppText tone="caption" muted>{t('practice.hitsHelp')}</AppText> : null}
   </View>
@@ -163,8 +163,8 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
         footer={pane !== 'playback' ? <View style={styles.listFooter} /> : finished ? <View style={styles.playback}>
           {/* At the end one thing is left to say, so it takes the place of the song instead of waiting below it. */}
           <StatusBanner title={t('refine.finished')} body={t('refine.restart')} tone="success">{rehearsed ? null : <Button label={t('stage.markRehearsed')} variant="primary" icon="check" onPress={() => setRehearsed(true)} />}</StatusBanner>
-        </View> : <View style={styles.playback}>
-          <View style={styles.now}>
+        </View> : <View style={[styles.playback, compactClock && { gap: space.xs, paddingTop: 0 }]}>
+          <View style={[styles.now, compactClock && { gap: space.sm }]}>
             <View style={uiStyles.row}><CoverTile title={current?.name ?? t('common.ready')} uri={audio?.artworkAssetId ? snapshot!.visualAssets?.[audio.artworkAssetId]?.localUri : undefined} /><View style={uiStyles.grow}>
               <View style={uiStyles.row}><AppText tone="eyebrow" style={{ color: ['running', 'fading'].includes(session.phase) ? colors.accent : colors.textMuted }}>{t(['running', 'fading', 'paused'].includes(session.phase) ? 'run.now' : 'live.readyNow')}</AppText>{current ? <AppText tone="caption" muted style={uiStyles.figures}>{`\u2066${snapshot!.cueOrder.indexOf(current.id) + 1} / ${snapshot!.cueOrder.length}\u2069`}</AppText> : null}</View>
               <CueTitle name={current ? copy.bareTitle(current.id) : t('common.ready')} /></View></View>
@@ -172,7 +172,7 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
               <View style={styles.songClock}><RunningClock loop={loop} clock={compactClock ? 'time' : 'clockSmall'} /></View>
               : <Button stageSafe compact label={t('recovery.replay')} disabled={ordinaryUnavailable} onPress={() => perform(replay)} />}
           </View>
-          <View accessible accessibilityRole="text" accessibilityLabel={`${t('run.next')}: ${names[session.nextCueId]?.name ?? t('common.complete')}`} style={[styles.next, { borderTopColor: colors.borderSubtle }]}><AppText tone="eyebrow" muted>{t('run.next')}</AppText><View style={uiStyles.grow}><CueTitle name={names[session.nextCueId] ? copy.titleOf(session.nextCueId) : t('common.complete')} tone="label" /><Outlook /></View></View>
+          <View accessible accessibilityRole="text" accessibilityLabel={`${t('run.next')}: ${names[session.nextCueId]?.name ?? t('common.complete')}`} style={[styles.next, compactClock && { paddingTop: space.xs }, { borderTopColor: colors.borderSubtle }]}><AppText tone="eyebrow" muted>{t('run.next')}</AppText><View style={uiStyles.grow}><CueTitle name={names[session.nextCueId] ? copy.titleOf(session.nextCueId) : t('common.complete')} tone="label" /><Outlook /></View></View>
           {audio ? <Disclosure key={scope} title={t('practice.seekTools')}><Surface>
               <RunningWaveform audio={audio} library={library} disabled={!canSeek || busy} retryDisabled={exiting || busy} onSeek={(positionMs) => perform(() => seek(audio.id, positionMs))} />
               {canSeek ? null : <AppText tone="caption" muted>{t('edge.seekUnavailable')}</AppText>}

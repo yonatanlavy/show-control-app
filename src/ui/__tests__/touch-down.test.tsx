@@ -107,6 +107,10 @@ describe('one touch, one act', () => {
     // The same finger number again, told in the phone's order: the key is late, never dead.
     touch.land('1', three, act); touch.start('1', three, true); touch.lift(act, act); expect(act).toHaveBeenCalledTimes(3)
   })
+  it('answers every press of a pointer that tells no touches, also when the key was busy at the last release', () => {
+    const touch = createTouchDown(); const act = jest.fn()
+    touch.land('0', one, act); touch.land('0', two, act); touch.lift(act, act); expect(act).toHaveBeenCalledTimes(2)
+  })
   it('asks once more on release when the landing came too early', () => {
     const touch = createTouchDown(); const press = jest.fn(); const act = jest.fn().mockReturnValueOnce(false)
     touch.land('0', one, act); touch.start('0', one, true); touch.lift(press, act); expect(act).toHaveBeenCalledTimes(2); expect(press).not.toHaveBeenCalled()

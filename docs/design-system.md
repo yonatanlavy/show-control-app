@@ -56,6 +56,8 @@ Use an ordered cue list, separate Hits bank, and focused inspector. Phone drills
 
 ### Rehearsal
 
+Rehearse on the playlist gets it ready at once and opens on GO. The page with the playlist and Prepare rehearsal is where More and Help lead, and where a refused preparation says what has to be settled first. The keys are the show's own, in the show's places. At the end one notice takes the place of the song, with the one thing left to do: mark the playlist as rehearsed.
+
 Expose seek, start-anywhere, native progress, active voices, Hits, and drills without impersonating Armed. Rehearsal actions do not change cue order/values. Its fixed promo uses only bundled or already verified cached data; entering Rehearsal never starts network work.
 
 The [Rehearsal workspace](rehearsal-workspace-2026-10-24.md) places Playback, silent song selection and independent Hits in explicit tabs. Compact cover identity, source clocks, seek actions and the next-song strip precede saved-behavior details. Lists stay windowed; prepared screens have no keyboard or modal over the fixed safety footer. At large text or short heights the reading area scrolls, including tabs and Exit. Numeric active-sound ratios retain left-to-right order inside Hebrew/Arabic text and keep plain spoken labels. Preparation search, feedback and the silent Prepare action share shell-owned keyboard avoidance; ordinary navigation hides while typing.
@@ -77,7 +79,7 @@ The motor map is fixed and bottom weighted:
 5. near-white `GO`, at least 96 dp high (104 dp token), across the thumb zone. On the last song it reads End show;
 6. tools below: Pause, Timer and Songs always, Hits and Voice only when this show uses them. After a call or a fault Songs is called Recovery.
 
-`GO` acts on touch-down, once per touch: the release does nothing, and neither does sliding off and back. A press without a touch (screen reader, keyboard, switch) acts as a plain press. Beside the side edges the release decides, because the phone's back swipe starts there. A key that has just appeared, or has just changed what it does, takes no touch for 500 ms, so a double tap on Start show mode cannot start the first song. The engine ignores a second GO within 400 ms of a song's first sound.
+`GO` acts on touch-down, once per touch: the release does nothing, and neither does sliding off and back. A press without a touch (screen reader, keyboard, switch) acts as a plain press. Beside the side edges the release decides, because the phone's back swipe starts there. A key that has just appeared, or has just changed what it does, takes no touch for 400 ms, so a double tap on Start show mode cannot start the first song. A finger that lands inside that time is asked once more when it lifts. React Native reports the press before the touch it came from and the web the other way round, so the landing touch is known by its event (`touch-on-device.test.tsx` runs the real renderer). The engine ignores a second GO within 400 ms of a song's first sound.
 
 There is no double tap on `GO`: a single press would have to wait for a possible second one, so every GO would feel late.
 

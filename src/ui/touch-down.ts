@@ -17,6 +17,8 @@ export type TouchDownAct = () => boolean | void
  */
 export function createTouchDown() {
   let touch: { id: string; event: unknown; acted: boolean } | null = null; let ending: ReturnType<typeof setTimeout> | null = null
+  /** A pointer that is not a finger tells no touches, so there is no end to wait for either: each of its presses is a new one. */
+  let fingers = false
   const settle = () => { if (ending) clearTimeout(ending); ending = null }
   return {
     /**
@@ -24,9 +26,9 @@ export function createTouchDown() {
      * React Native tells the press before the touch it came from, the web tells the touch first. So the
      * touch that has just landed is known by its event, and is never taken for a new one.
      */
-    start: (id: string, event: unknown, alone: boolean) => { if (event !== undefined && touch?.event === event) return; settle(); if (alone || touch?.id === id) touch = null },
+    start: (id: string, event: unknown, alone: boolean) => { fingers = true; if (event !== undefined && touch?.event === event) return; settle(); if (alone || touch?.id === id) touch = null },
     /** Without `act` the finger is only remembered, and acts when it lifts. */
-    land: (id: string, event: unknown, act?: TouchDownAct) => { if (touch?.id === id) return; settle(); touch = { id, event, acted: false }; if (act) touch.acted = act() !== false },
+    land: (id: string, event: unknown, act?: TouchDownAct) => { if (fingers && touch?.id === id) return; settle(); touch = { id, event, acted: false }; if (act) touch.acted = act() !== false },
     lift: (press: () => void, act: TouchDownAct) => { settle(); const landed = touch; touch = null; if (!landed) press(); else if (!landed.acted) act() },
     /** The release itself may be told right after this, so the touch is only forgotten a moment later. */
     end: (id: string) => { if (touch?.id !== id) return; settle(); ending = setTimeout(() => { touch = null; ending = null }, 0) },

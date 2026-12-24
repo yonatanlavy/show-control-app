@@ -314,12 +314,13 @@ Run is the reason for everything else. It has its own rules, and they win.
 - In the last ten seconds of a song that ends, the clock turns amber. Only its color changes. Loops, paused songs and sounds under twenty seconds stay white.
 - The stopwatch is one slim row under the status. Opening it gives it a place of its own above the song, so it covers nothing. It can still be dragged by its time to another place.
 - Nothing decorative: no covers as backdrops, meters, pulses or animated numbers.
-- **GO acts as the finger lands**, once per touch. Every other key acts on release, and so does GO within 32 dp of the side edges, where the phone's own back swipe starts. A key that has just appeared or changed its meaning takes no touch for half a second.
+- **GO acts as the finger lands**, once per touch. Every other key acts on release, and so does GO within 32 dp of the side edges, where the phone's own back swipe starts. A key that has just appeared or changed its meaning takes no touch for 400 ms: a finger that lands too early is asked again when it lifts.
 - While Fade out all is at work, GO says which song is fading and which one waits. Fading never leaves the stage.
 - Only the clock, its line and the countdown redraw while a song plays (`useSessionClock`). Everything else reads `session`, which changes when something happens.
-- Names stand beside their number everywhere on stage ("05 Book test"), and a number the file carries is not said twice.
+- Names stand beside their number everywhere on stage ("05 Book test"), and in a playlist that numbers its files only the place in the show is said, also after a song was moved.
 - The status line names the phone's output. Amber means look at it: the sound comes from the phone itself, or the phone does not say.
 - Blackout paints true black and dims every key in its place. The song's name and its time left stay, at the same low light. Leaving takes a hold.
+- One act has one name on every screen: Fade out all is red, Stop all is a quiet key beside it.
 - Clocks and progress run left to right in every language.
 - **Rehearsal is the same stage.** `StageKeys` lays out both, so Back, Fade out all, GO and Pause have one place each. Rehearsal puts −10 s and +10 s where Run has Touch guard and Blackout.
 - **Songs** is the list during a show. A tap marks a song and changes nothing, one key gets it ready and returns to the stage. Stop all and Fade all never scroll. Ending a running show asks twice. After a call or a fault the same page is called Recovery and leads with the way back.
