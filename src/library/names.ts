@@ -1,3 +1,5 @@
+import type { AppLocale } from '../domain';
+
 /** Authoring bound; existing imported documents retain their own schema bounds. */
 export const LIBRARY_NAME_MAX_LENGTH = 200;
 
@@ -26,6 +28,10 @@ export function copiedLibraryName(name: string, suffix = ' copy', maxLength = LI
   if (!prefix) throw new Error('Invalid copy name.');
   return (prefix.trimEnd() + ending).trim();
 }
+
+/** What a copied playlist or song is called, in the app's language: it is saved in the show and read out loud. */
+const copyWord: Readonly<Record<AppLocale, string>> = { en: 'copy', he: 'עותק', es: 'copia', fr: 'copie', de: 'Kopie', it: 'copia', pt: 'cópia', ru: 'копия', ja: 'コピー', ar: 'نسخة' };
+export const copySuffix = (locale: AppLocale): string => ` ${copyWord[locale]}`;
 
 /** The same name, with a number behind it when another show, playlist or song already has it. */
 export function freeName(name: string, taken: readonly string[], maxLength = LIBRARY_NAME_MAX_LENGTH): string {

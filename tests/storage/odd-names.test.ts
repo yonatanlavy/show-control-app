@@ -50,3 +50,8 @@ it('gives a second copy of a show, playlist or song a name of its own', async ()
   expect(store.getSnapshot().shows.map((candidate) => candidate.name).sort()).toEqual(copies('Mind Show')); expect(latest.sets.map((set) => set.name).sort()).toEqual(copies('Mind Show'))
   expect(latest.sets[0]!.cueOrder.map((id) => latest.cues[id]!.name).sort()).toEqual(copies('Walk-in'))
 })
+it('names a copy in the language of the app', async () => {
+  const { store, show, setId } = await library(); await store.importAudio(show.id, setId, pickedFile('Walk-in.mp3')); const cueId = store.getSnapshot().shows[0]!.sets[0]!.cueOrder[0]!
+  await store.updateSettings({ locale: 'he' }); const copied = await store.duplicateCue(show.id, setId, cueId); expect(copied.cues[copied.sets[0]!.cueOrder[1]!]!.name).toBe('Walk-in עותק')
+  expect((await store.duplicateSet(show.id, setId)).sets[1]!.name).toBe('Mind Show עותק')
+})
