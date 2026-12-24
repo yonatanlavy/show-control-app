@@ -1,0 +1,42 @@
+import type { AudioEngine, EngineCommand, EngineEvent, NativeRunState, Subscription } from '../../src/audio'
+import { createSessionClock, ShowSession } from '../../src/runtime'
+import { tenSongs } from '../support/ten-songs'
+
+/** Speaks as the phone does: a complete state with every progress report, rebuilt from nothing each time. */
+class TickingEngine implements AudioEngine {
+  readonly dispatched: EngineCommand[] = []
+  private readonly listeners = new Set<(event: EngineEvent) => void>()
+  async prepare() { /* silent */ }
+  async dispatch(command: EngineCommand) { this.dispatched.push(command) }
+  subscribe(listener: (event: EngineEvent) => void): Subscription { this.listeners.add(listener); return { remove: () => { this.listeners.delete(listener) } } }
+  async shutdown() { /* silent */ }
+  emit(event: EngineEvent) { for (const listener of [...this.listeners]) listener(JSON.parse(JSON.stringify(event)) as EngineEvent) }
+}
+const state = (index: number, changes: Partial<NativeRunState> = {}): NativeRunState => ({
+  type: 'RUN_STATE', generation: 4, transportMode: 'oms', phase: 'playing', selectedCueId: `song-${index}`, currentCueId: `song-${index}`, nextCueId: `song-${index + 1}`,
+  currentCueIndex: index - 1, nextCueIndex: index, activeVoiceCount: 1, mainSequenceVoiceCount: 1, hasPendingActions: false, countdownRemainingMs: 0, playbackRate: 1, ...changes,
+})
+async function running() {
+  const engine = new TickingEngine(); const session = new ShowSession({ engine })
+  await session.prepareShow(tenSongs, 'set-ten')
+  const clock = createSessionClock(session.getState()); let redraws = 0
+  session.subscribe((next) => { if (clock.accept(next)) redraws += 1 })
+  return { engine, session, clock, redraws: () => redraws }
+}
+
+describe('a song that simply plays on', () => {
+  it('leaves the stage still although every report from the phone repeats where Back leads', async () => {
+    const run = await running(); const backTarget = { cueId: 'song-1', positionMs: 41_000, durationMs: 60_000 }
+    run.engine.emit(state(2, { backTarget })); run.engine.emit({ type: 'PROGRESS', cueId: 'song-2', voiceId: 'v2', positionMs: 0, durationMs: 60_000, mainTransport: true })
+    const before = run.redraws()
+    for (let at = 100; at <= 10_000; at += 100) {
+      run.engine.emit({ type: 'PROGRESS', cueId: 'song-2', voiceId: 'v2', positionMs: at, durationMs: 60_000, mainTransport: true })
+      run.engine.emit(state(2, { backTarget }))
+    }
+    expect(run.redraws() - before).toBe(0)
+    // Another place to go back to is news for the whole stage.
+    run.engine.emit(state(2, { backTarget: { ...backTarget, positionMs: 12_000 } }))
+    expect(run.redraws() - before).toBe(1)
+    expect(run.clock.get().backTarget).toEqual({ ...backTarget, positionMs: 12_000 })
+  })
+})
