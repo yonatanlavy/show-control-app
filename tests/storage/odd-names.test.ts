@@ -36,3 +36,10 @@ it('puts songs numbered with Arabic digits in order, and shows their number once
   expect(names).toEqual(['٠١ دخول', '٢ كشف', '١٠ ختام'])
   expect(songTitle(names[0]!, 1, numberedFiles(names))).toBe('دخول')
 })
+it('ignores the invisible direction marks that Hebrew file names carry', async () => {
+  expect(await pickTogether(['\u200f10 סיום.mp3', '2 חשיפה.mp3', '\u202b01 פתיחה\u202c.mp3'])).toEqual(['01 פתיחה', '2 חשיפה', '10 סיום'])
+  // A name with nothing to see in it is no name, and a line break inside one is a space.
+  expect(await pickTogether(['\u200f\u200e.mp3'])).toEqual(['Audio']); expect(await pickTogether(['Line\nbreak.mp3'])).toEqual(['Line break'])
+  // Songs saved before keep their names; only what the playlist shows changes.
+  expect(songTitle('\u200f01 פתיחה', 1)).toBe('פתיחה')
+})

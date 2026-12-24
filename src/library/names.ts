@@ -27,6 +27,10 @@ export function copiedLibraryName(name: string, suffix = ' copy', maxLength = LI
   return (prefix.trimEnd() + ending).trim();
 }
 
+/** Direction marks, zero-width characters and line breaks: Hebrew and Arabic names bring them along from documents and messages. */
+const unseen = '\\u200b\\u200e\\u200f\\u061c\\u202a-\\u202e\\u2060\\u2066-\\u2069\\ufeff';
+const marks = new RegExp(`[${unseen}]`, 'g'); const edges = new RegExp(`^[\\s${unseen}]+|[\\s${unseen}]+$`, 'g');
+
 /**
  * A new song's name from its file name. Surrounding spaces are not a name, so a
  * file called "   .mp3" is named Audio instead of failing after its media was copied.
@@ -34,7 +38,7 @@ export function copiedLibraryName(name: string, suffix = ' copy', maxLength = LI
  */
 export function importedSongName(displayName: string, fallback = 'Audio'): string {
   // Only a real extension goes: "Mr. Blue Sky" or "Version 2.0" from a provider without one keeps its name.
-  const base = displayName.replace(/\.(?=[a-z0-9]*[a-z])[a-z0-9]{1,8}$/i, '').trim().normalize('NFC');
+  const base = displayName.replace(/\.(?=[a-z0-9]*[a-z])[a-z0-9]{1,8}$/i, '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').replace(edges, '').normalize('NFC');
   let name = '';
   for (const character of base) {
     if (name.length + character.length > LIBRARY_NAME_MAX_LENGTH) break;
@@ -48,14 +52,14 @@ const plainDigits = (text: string): string => text.replace(/[\u0660-\u0669\u06f0
 
 /** The number a file name starts with, when a title is left behind it: "01 Walk-in", "1. Walk-in", "10 Bows". */
 function leadingNumber(name: string) {
-  const match = /^\s*(\d+)(\s*[.\-_–—)]\s*|\s+)(?=(.*))/su.exec(plainDigits(name));
+  const bare = name.replace(edges, ''); const match = /^(\d+)(\s*[.\-_–—)]\s*|\s+)(?=(.*))/su.exec(plainDigits(bare));
   if (!match) return null;
   const [taken, digits, separator, rest] = match as unknown as [string, string, string, string];
   if (!/[^\d\s.\-_–—)]/u.test(rest)) return null;
   const zero = digits.startsWith('0'); const spaced = /\s/.test(separator); const mark = separator.trim();
   // "3-Way Split" and "1.5 Miles" are titles.
   const title = /^[\-–—]$/.test(mark) && !zero && !spaced || Boolean(mark) && !spaced && /^\d/.test(rest);
-  return { value: Number(digits), width: digits.length, zero, title: name.slice(taken.length).trim(), sure: !title && (zero || Boolean(mark)), bare: !mark && !zero };
+  return { value: Number(digits), width: digits.length, zero, title: bare.slice(taken.length).replace(edges, ''), sure: !title && (zero || Boolean(mark)), bare: !mark && !zero };
 }
 
 /**
@@ -84,7 +88,7 @@ export function songTitle(name: string, position: number, numbered?: ReadonlySet
 
 /** Performers number their files "1", "2" … "10". Number runs compare by value, everything else as text. */
 export function compareFileNames(a: string, b: string): number {
-  const parts = (name: string) => plainDigits(name.normalize('NFKC')).toLowerCase().match(/\d+|\D+/g) ?? [];
+  const parts = (name: string) => plainDigits(name.normalize('NFKC')).replace(marks, '').toLowerCase().match(/\d+|\D+/g) ?? [];
   const left = parts(a); const right = parts(b);
   for (let index = 0; index < Math.min(left.length, right.length); index += 1) {
     const one = left[index]!; const two = right[index]!;
