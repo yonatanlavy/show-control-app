@@ -37,6 +37,12 @@ func isImmediateStop(type: String, delayMs: Double) -> Bool {
   delayMs == 0 && (type == "STOP_ALL" || type == "PANIC_FADE")
 }
 
+/// Whether the delay of a spoken command runs on during a pause. One that was said in the pause is about the pause, and a stop
+/// that came minutes late, after Resume, would silence a song nobody wanted to stop. A GO said before the pause waits with its song.
+func delayRunsInPause(paused: Bool, type: String) -> Bool {
+  return paused || type == "STOP_ALL" || type == "PANIC_FADE" || type == "PAUSE"
+}
+
 func rootCanComplete(started: Bool, launching: Bool, transitioning: Bool, voices: Int, pendingActions: Int, heldForRetry: Bool) -> Bool {
   started && !launching && !transitioning && !heldForRetry && voices == 0 && pendingActions == 0
 }

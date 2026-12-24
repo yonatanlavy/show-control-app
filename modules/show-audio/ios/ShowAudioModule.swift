@@ -108,16 +108,18 @@ private final class PendingAction {
   let mainTransport: Bool
   let rootEpoch: Int?
   let onCancel: (() -> Void)?
+  let runsInPause: Bool
   var deadline: TimeInterval
   var workItem: DispatchWorkItem?
 
-  init(cueId: String?, deadline: TimeInterval, mainTransport: Bool, rootEpoch: Int?, onCancel: (() -> Void)?, block: @escaping () -> Void) {
+  init(cueId: String?, deadline: TimeInterval, mainTransport: Bool, rootEpoch: Int?, onCancel: (() -> Void)?, runsInPause: Bool, block: @escaping () -> Void) {
     self.cueId = cueId
     self.deadline = deadline
     self.block = block
     self.mainTransport = mainTransport
     self.rootEpoch = rootEpoch
     self.onCancel = onCancel
+    self.runsInPause = runsInPause
   }
 }
 
@@ -697,9 +699,15 @@ public final class ShowAudioModule: Module {
     if delay > 0, command["type"] as? String != "SCHEDULE" {
       let generation = runGeneration
       let index = selectedIndex
-      schedule(after: delay / 1000, cueId: mainCueId) { [weak self] in
+      let type = command["type"] as? String ?? ""
+      let contextual = transportMode == "oms"
+      // GO said during a pause means Resume. By hand that can come first, and then this must not skip the song.
+      var spoken = command
+      if contextual, paused, type == "GO" { spoken["type"] = "RESUME" }
+      let said = spoken
+      schedule(after: delay / 1000, cueId: mainCueId, runsInPause: contextual && delayRunsInPause(paused: paused, type: type)) { [weak self] in
         guard let self, self.runGeneration == generation, self.selectedIndex == index else { return }
-        do { try self.executeSemantic(command); self.emitRunState() } catch { if !self.isRecoverableRefusal(error) { self.fault("DELAYED_COMMAND_REJECTED", error.localizedDescription) } }
+        do { try self.executeSemantic(said); self.emitRunState() } catch { if !self.isRecoverableRefusal(error) { self.fault("DELAYED_COMMAND_REJECTED", error.localizedDescription) } }
       }
     } else { try executeSemantic(command) }
     nativeSequence += 1
@@ -2057,13 +2065,13 @@ public final class ShowAudioModule: Module {
 
   // MARK: - Scheduling and selection
 
-  private func schedule(after delay: TimeInterval, cueId: String?, mainTransport: Bool = true, rootEpoch: Int? = nil, onCancel: (() -> Void)? = nil, block: @escaping () -> Void) {
+  private func schedule(after delay: TimeInterval, cueId: String?, mainTransport: Bool = true, rootEpoch: Int? = nil, onCancel: (() -> Void)? = nil, runsInPause: Bool = false, block: @escaping () -> Void) {
     guard audioSessionGate.permitsPlayback else { onCancel?(); return }
     if delay <= 0, rootEpoch == nil {
       block()
       return
     }
-    let action = PendingAction(cueId: cueId, deadline: monotonicNow + max(0, delay), mainTransport: mainTransport, rootEpoch: rootEpoch, onCancel: onCancel, block: block)
+    let action = PendingAction(cueId: cueId, deadline: monotonicNow + max(0, delay), mainTransport: mainTransport, rootEpoch: rootEpoch, onCancel: onCancel, runsInPause: runsInPause, block: block)
     let item = DispatchWorkItem { [weak self, weak action] in
       guard let self, let action, self.pendingActions.removeValue(forKey: action.id) != nil else { return }
       guard self.audioSessionGate.permitsPlayback, action.rootEpoch == nil || action.rootEpoch == self.mainRootEpoch else { action.onCancel?(); return }
@@ -2072,15 +2080,16 @@ public final class ShowAudioModule: Module {
     }
     action.workItem = item
     pendingActions[action.id] = action
-    if paused { pauseScheduledActions(); return }
+    if paused, !runsInPause { pauseScheduledActions(); return }
     startProgressTimerIfNeeded()
     commandQueue.asyncAfter(deadline: .now() + delay, execute: item)
   }
 
   private func pauseScheduledActions() {
     let now = monotonicNow
-    for action in pendingActions.values {
+    for action in Array(pendingActions.values) where !action.runsInPause {
       action.workItem?.cancel()
+      pendingActions.removeValue(forKey: action.id)
       suspendedActions.append(SuspendedAction(
         cueId: action.cueId,
         remaining: max(0, action.deadline - now),
@@ -2090,7 +2099,6 @@ public final class ShowAudioModule: Module {
         onCancel: action.onCancel
       ))
     }
-    pendingActions.removeAll()
   }
 
   private func resumeScheduledActions() {

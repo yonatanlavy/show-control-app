@@ -119,6 +119,7 @@ class ShowAudioService : MediaSessionService() {
     val mainTransport: Boolean = true,
     val rootEpoch: Long? = null,
     val onCancel: (() -> Unit)? = null,
+    val runsInPause: Boolean = false,
     var dueAtMonotonicMs: Long = 0,
     var callback: Runnable? = null,
   )
@@ -1024,8 +1025,11 @@ class ShowAudioService : MediaSessionService() {
         require(delay in 0..86_400_000) { "Invalid command delay." }
         if (delay > 0 && command.optString("type") != "SCHEDULE") {
           val capturedIndex = selectedIndex
-          scheduleDelayedAction(null, delay, triggerGeneration, false) {
-            if (selectedIndex == capturedIndex) { executeSemantic(command); emitRunState() }
+          val contextual = prepared?.transportMode == "oms"
+          // GO said during a pause means Resume. By hand that can come first, and then this must not skip the song.
+          val said = if (contextual && enginePaused && type == "GO") JSONObject(command.toString()).put("type", "RESUME") else command
+          scheduleDelayedAction(null, delay, triggerGeneration, false, runsInPause = contextual && delayRunsInPause(enginePaused, type)) {
+            if (selectedIndex == capturedIndex) { executeSemantic(said); emitRunState() }
           }
         } else executeSemantic(command)
         nativeSequence += 1
@@ -1475,7 +1479,7 @@ class ShowAudioService : MediaSessionService() {
     val show = prepared
     val selected = show?.cueOrder?.getOrNull(selectedIndex) ?: ""
     val now = SystemClock.elapsedRealtime()
-    val remaining = if (transitioning) pendingDelayedActions.filter { it.mainTransport }.minOfOrNull { if (enginePaused) it.remainingMs else (it.dueAtMonotonicMs - now).coerceAtLeast(0) } ?: 0 else 0
+    val remaining = if (transitioning) pendingDelayedActions.filter { it.mainTransport }.minOfOrNull { if (it.callback == null) it.remainingMs else (it.dueAtMonotonicMs - now).coerceAtLeast(0) } ?: 0 else 0
     val legacy = show?.transportMode != "oms"
     val nextIndex = if (legacy) goIndex else selectedIndex + 1
     val legacyPlaying = legacy && (voices.isNotEmpty() || pendingDelayedActions.isNotEmpty() || pendingAutoWait != null)
@@ -1681,6 +1685,7 @@ class ShowAudioService : MediaSessionService() {
     mainTransport: Boolean = true,
     rootEpoch: Long? = null,
     onCancel: (() -> Unit)? = null,
+    runsInPause: Boolean = false,
     fire: (PendingDelayedAction) -> Unit,
   ) {
     val pending = PendingDelayedAction(
@@ -1692,13 +1697,14 @@ class ShowAudioService : MediaSessionService() {
       mainTransport = mainTransport,
       rootEpoch = rootEpoch,
       onCancel = onCancel,
+      runsInPause = runsInPause,
     )
     pendingDelayedActions += pending
-    if (!enginePaused) armDelayedAction(pending)
+    if (!enginePaused || runsInPause) armDelayedAction(pending)
   }
 
   private fun armDelayedAction(pending: PendingDelayedAction) {
-    if (!pendingDelayedActions.contains(pending)) return
+    if (!pendingDelayedActions.contains(pending) || pending.callback != null) return
     val callback = Runnable {
       if (!pendingDelayedActions.remove(pending)) return@Runnable
       pending.callback = null
@@ -2062,6 +2068,7 @@ class ShowAudioService : MediaSessionService() {
 
   private fun pausePendingDelayedActions() {
     pendingDelayedActions.forEach { pending ->
+      if (pending.runsInPause) return@forEach
       val callback = pending.callback ?: return@forEach
       commands.removeCallbacks(callback)
       pending.callback = null
