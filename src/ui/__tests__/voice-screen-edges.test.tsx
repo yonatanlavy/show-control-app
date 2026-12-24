@@ -132,3 +132,19 @@ describe('suggested phrases', () => {
     expect(screen.queryByRole('button', { name: 'ok' })).toBeNull()
   })
 })
+
+describe('calibration that cannot start', () => {
+  it.each([
+    ['Connect an external microphone before calibration', 'edge.voice.connectMicrophone'],
+    ['Connect a compatible external microphone and retry calibration', 'edge.voice.connectMicrophone'],
+    ['Microphone permission was denied', 'edge.voice.allowMicrophone'],
+  ] as const)('says what is missing: %s', async (failure, words) => {
+    mockDirector.calibrate.mockRejectedValueOnce(new Error(failure))
+    const screen = await open([rule()], { ...ready, calibrated: false })
+    await press(screen, en['voice.calibrate'])
+    expect(screen.getByText(en[words])).toBeTruthy()
+    mockDirector.calibrate.mockResolvedValueOnce(ready)
+    await press(screen, en['voice.calibrate'])
+    expect(screen.queryByText(en[words])).toBeNull()
+  })
+})
