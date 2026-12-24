@@ -1,6 +1,16 @@
 package app.showcontrol.audio
 
+/** Shared with the Swift check. Run from the repository's root. */
+private fun table(name: String): List<List<String>> = java.io.File("tests/native/$name").readLines().filterNot { it.startsWith("#") || it.isBlank() }.map { it.trim().split(Regex(" +")) }
+
 fun main() {
+  val goCases = table("go-decision.cases")
+  check(goCases.size > 10) { "The shared GO table is missing" }
+  for ((paused, transitioning, started, audio, rest) in goCases.map { it.take(4) + listOf(it.drop(4).joinToString(" ")) }) {
+    val (sounding, expected) = rest.split(" ")
+    val action = rootGoAction(paused == "yes", transitioning == "yes", started == "yes", audio == "yes", sounding.toLongOrNull())
+    check(action.name.replace("_", "").equals(expected, ignoreCase = true)) { "GO with paused=$paused transitioning=$transitioning started=$started audio=$audio sounding=$sounding: expected $expected, got $action" }
+  }
   check(rootGoAction(false, false, true, false) == RootGoAction.ADVANCE_ROOT) { "A group cannot restart just because it has no primary audio voice" }
   check(rootGoAction(false, false, true, true) == RootGoAction.ADVANCE_ROOT)
   check(rootGoAction(false, false, false, true) == RootGoAction.ADVANCE_AUDIO)

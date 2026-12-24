@@ -1,9 +1,14 @@
 // Pure command-queue policy; the native engine owns the actual audio resources.
 enum RootGoAction: Equatable { case resume, ignore, advanceRoot, advanceAudio, start }
 
-func rootGoAction(paused: Bool, transitioning: Bool, rootStarted: Bool, primaryAudioActive: Bool) -> RootGoAction {
+/// A GO this soon after a song began or was resumed is one nervous press too many, not a wish to leave it.
+let goSettleMs: Double = 400
+
+/// `unbrokenMs` counts from what was heard, not from the press: a slow start must not eat the protection.
+func rootGoAction(paused: Bool, transitioning: Bool, rootStarted: Bool, primaryAudioActive: Bool, unbrokenMs: Double?) -> RootGoAction {
   if paused { return .resume }
   if transitioning { return .ignore }
+  if rootStarted || primaryAudioActive, let unbrokenMs, unbrokenMs < goSettleMs { return .ignore }
   if rootStarted { return .advanceRoot }
   if primaryAudioActive { return .advanceAudio }
   return .start

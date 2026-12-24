@@ -27,6 +27,7 @@ This document governs engineering behavior, QA, release evidence, and the operat
 | Engine prepare failure | Remain out of Run; preserve snapshot/revision; log redacted code | Enter a partly armed screen |
 | Voice limit reached | Refuse new non-safety voice, emit capacity event, preserve active voices; panic still preempts | Kill an arbitrary active cue silently |
 | Duplicate/held input | Suppress by defined phase/repeat/debounce policy | Fire multiple `GO`s unpredictably |
+| Nervous second `GO` | In a contextual playlist, keep a song that has only just begun (400 ms from its first sound or from Resume); accept the press without a fault | Skip a song nobody has heard, or hold back a fade, stop or Back |
 | Dispatch without acknowledgement | Show uncertain command; do not retry audible command; expose recovery | Assume success or auto-replay |
 | Audio interruption/focus loss | Follow native safe stop policy; mark interrupted; keep the measured place; require deliberate resume | Continue or resume secretly |
 | Short sound that only asks others to duck (notification chime, navigation prompt) | Keep the show playing at its own level | Stop or turn down a live song for a chime |

@@ -1,0 +1,20 @@
+# What one GO does in a contextual playlist. Kotlin runs this table in RootTransportPolicyRegression.kt,
+# and tests/architecture/go-decision.test.ts runs it through the Swift text. A dash means nothing sounds.
+# paused transitioning started audio soundingMs action
+yes no no no - resume
+yes yes yes yes 10 resume
+yes no yes yes - resume
+no yes yes yes 10 ignore
+no yes no no - ignore
+no yes yes yes 90000 ignore
+no no no no - start
+no no no no 0 start
+no no yes yes 0 ignore
+no no yes yes 399 ignore
+no no yes yes 400 advanceRoot
+no no yes yes 90000 advanceRoot
+no no yes no 120 ignore
+no no yes no 400 advanceRoot
+no no yes no - advanceRoot
+no no no yes 120 ignore
+no no no yes 400 advanceAudio

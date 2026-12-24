@@ -134,7 +134,9 @@
 
     await prepare({ endBehavior: 'loop', trimOutMs: 1300, crossfadeEnabled: true }, { trimOutMs: 1350 }, 'rehearsal');
     await command('GO'); await until(() => starts('a').length === 1, 'short incoming outgoing start');
-    await command('GO'); await until(() => starts('b').length === 1, 'short incoming actual start');
+    // A second GO at once is a nervous press and changes nothing. Later it moves on.
+    await command('GO'); assert((await state()).phase === 'playing' && (await state()).selectedCueId === 'a', 'A second GO skipped a song that had only just begun');
+    await wait(450); await command('GO'); await until(() => starts('b').length === 1, 'short incoming actual start');
     await until(() => state().then((value) => value.selectedCueId === 'c' && value.activeVoiceCount === 0), 'short incoming completion deferred until outgoing end');
     assert(starts('c').length === 0, 'Autoplay-off next song started from a short crossfade');
     results.push('Incoming shorter than overlap advances silently exactly once after outgoing ends');
@@ -151,6 +153,7 @@
 
     await prepare({ endBehavior: 'loop', trimOutMs: 1300, crossfadeEnabled: true }, {}, 'performance');
     await command('GO'); await until(() => starts('a').length === 1, 'capacity main start');
+    await wait(450);
     for (let voice = 0; voice < 7; voice += 1) await command('TRIGGER_HIT', { cueId: 'hit' });
     await until(() => state().then((value) => value.activeVoiceCount === 8), 'eight voices');
     await command('GO'); await wait(100);

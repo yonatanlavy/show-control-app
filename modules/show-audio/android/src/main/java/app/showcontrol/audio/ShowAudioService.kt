@@ -1036,7 +1036,7 @@ class ShowAudioService : MediaSessionService() {
           if (selectedIndex == capturedIndex) { executeSemantic(nested); emitRunState() }
         }
       }
-      "GO" -> if (show.transportMode != "oms") { if (enginePaused) resumeAll() else advanceLegacyCue("semantic_go") } else when (rootGoAction(enginePaused, transitioning, mainCueId != null, mainVoiceId?.let(voices::containsKey) == true)) {
+      "GO" -> if (show.transportMode != "oms") { if (enginePaused) resumeAll() else advanceLegacyCue("semantic_go") } else when (rootGoAction(enginePaused, transitioning, mainCueId != null, mainVoiceId?.let(voices::containsKey) == true, mainSound.unbrokenMs(SystemClock.elapsedRealtime()))) {
         RootGoAction.RESUME -> resumeAll()
         RootGoAction.IGNORE -> Unit
         RootGoAction.ADVANCE_ROOT, RootGoAction.ADVANCE_AUDIO -> advanceOms(manualAdvance = true)

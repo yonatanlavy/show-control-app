@@ -716,7 +716,8 @@ public final class ShowAudioModule: Module {
     case "GO":
       if transportMode != "oms" { if paused { _ = resumeAll() } else { _ = advanceNextCue(reason: "semantic_go") } }
       else {
-        switch rootGoAction(paused: paused, transitioning: transitioning, rootStarted: mainCueId != nil, primaryAudioActive: mainVoiceId.flatMap { voices[$0] } != nil) {
+        switch rootGoAction(paused: paused, transitioning: transitioning, rootStarted: mainCueId != nil, primaryAudioActive: mainVoiceId.flatMap { voices[$0] } != nil,
+          unbrokenMs: mainSound.unbrokenMs(at: monotonicNow * 1_000)) {
         case .resume: _ = resumeAll()
         case .ignore: return
         case .advanceRoot, .advanceAudio: if !advanceOms(manualAdvance: true) { throw recoverableRefusal() }

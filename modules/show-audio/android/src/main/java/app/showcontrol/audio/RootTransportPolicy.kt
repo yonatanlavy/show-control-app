@@ -3,9 +3,14 @@ package app.showcontrol.audio
 /** The ordered root owns GO; a group child deliberately never owns its cursor. */
 internal enum class RootGoAction { RESUME, IGNORE, ADVANCE_ROOT, ADVANCE_AUDIO, START }
 
-internal fun rootGoAction(paused: Boolean, transitioning: Boolean, rootStarted: Boolean, primaryAudioActive: Boolean): RootGoAction = when {
+/** A GO this soon after a song began or was resumed is one nervous press too many, not a wish to leave it. */
+internal const val GO_SETTLE_MS = 400L
+
+/** [unbrokenMs] counts from what was heard, not from the press: a slow start must not eat the protection. */
+internal fun rootGoAction(paused: Boolean, transitioning: Boolean, rootStarted: Boolean, primaryAudioActive: Boolean, unbrokenMs: Long? = null): RootGoAction = when {
   paused -> RootGoAction.RESUME
   transitioning -> RootGoAction.IGNORE
+  (rootStarted || primaryAudioActive) && unbrokenMs != null && unbrokenMs < GO_SETTLE_MS -> RootGoAction.IGNORE
   rootStarted -> RootGoAction.ADVANCE_ROOT
   primaryAudioActive -> RootGoAction.ADVANCE_AUDIO
   else -> RootGoAction.START
