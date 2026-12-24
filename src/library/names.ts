@@ -27,6 +27,13 @@ export function copiedLibraryName(name: string, suffix = ' copy', maxLength = LI
   return (prefix.trimEnd() + ending).trim();
 }
 
+/** The same name, with a number behind it when another show, playlist or song already has it. */
+export function freeName(name: string, taken: readonly string[], maxLength = LIBRARY_NAME_MAX_LENGTH): string {
+  let free = name;
+  for (let number = 2; taken.includes(free); number += 1) free = copiedLibraryName(name, ` ${number}`, maxLength);
+  return free;
+}
+
 /** Direction marks, zero-width characters and line breaks: Hebrew and Arabic names bring them along from documents and messages. */
 const unseen = '\\u200b\\u200e\\u200f\\u061c\\u202a-\\u202e\\u2060\\u2066-\\u2069\\ufeff';
 const marks = new RegExp(`[${unseen}]`, 'g'); const edges = new RegExp(`^[\\s${unseen}]+|[\\s${unseen}]+$`, 'g');

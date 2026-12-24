@@ -17,7 +17,7 @@ import { validateLocalShow } from './validate';
 import { phoneLocale } from '../i18n/phone-locale';
 import { isCriticalSessionActive } from '../runtime/critical-session-gate';
 import { categoryTags, categoryPreset, type MusicCategory } from '../music/categories';
-import { copiedLibraryName, importedSongName } from './names';
+import { copiedLibraryName, freeName, importedSongName } from './names';
 import { copySongToSection } from '../music/library';
 import { validateProfile } from '../controllers/normalize';
 
@@ -185,7 +185,7 @@ class PersistentLibraryStore implements LibraryStore {
   select = (showId: string | null, setId?: string): Promise<void> => this.serial(() => this.persistSelection(showId, setId));
   createShow = (name: string, playlistName?: string): Promise<Show> => this.serial(() => { const show = newShow(name, randomUUID, now, playlistName); return this.persist(show, undefined, undefined, false, { setId: show.sets[0]?.id ?? null }); });
   renameShow = (showId: string, name: string): Promise<Show> => this.change(showId, (show) => ({ ...show, name: checkedName(name) }));
-  duplicateShow = (showId: string, name?: string): Promise<Show> => this.serial(() => { const original = this.show(showId); const show = duplicateShowDocument(original, name ?? copiedLibraryName(original.name), randomUUID, now); return this.persist(show, undefined, undefined, false, { setId: show.sets[0]?.id ?? null }); });
+  duplicateShow = (showId: string, name?: string): Promise<Show> => this.serial(() => { const original = this.show(showId); const show = duplicateShowDocument(original, freeName(name ?? copiedLibraryName(original.name), this.snapshot.shows.map((value) => value.name)), randomUUID, now); return this.persist(show, undefined, undefined, false, { setId: show.sets[0]?.id ?? null }); });
   removeShow = (showId: string): Promise<void> => this.serial(async () => {
     this.show(showId); const db = this.database(); const shows = this.snapshot.shows.filter((show) => show.id !== showId);
     const selected = shows.find((show) => show.id === this.snapshot.selectedShowId) ?? shows[0];
@@ -205,7 +205,7 @@ class PersistentLibraryStore implements LibraryStore {
     if (text.length > 8192) throw new Error('Routine text is too long');
     return editSet(show, setId, (set) => ({ ...set, routineText: text.trim() }));
   });
-  duplicateSet = (showId: string, setId: string, name?: string): Promise<Show> => this.serial(() => { const original = this.show(showId); const set = original.sets.find((value) => value.id === setId); if (!set) throw new Error('Set does not exist.'); const show = duplicateSetDocument(original, setId, name ?? copiedLibraryName(set.name), randomUUID); return this.persist(show, undefined, undefined, false, { setId: show.sets.at(-1)!.id }); });
+  duplicateSet = (showId: string, setId: string, name?: string): Promise<Show> => this.serial(() => { const original = this.show(showId); const set = original.sets.find((value) => value.id === setId); if (!set) throw new Error('Set does not exist.'); const show = duplicateSetDocument(original, setId, freeName(name ?? copiedLibraryName(set.name), original.sets.map((value) => value.name)), randomUUID); return this.persist(show, undefined, undefined, false, { setId: show.sets.at(-1)!.id }); });
   removeSet = (showId: string, setId: string): Promise<Show> => this.change(showId, (show) => { if (!show.sets.some((set) => set.id === setId)) throw new Error('Set does not exist.'); return { ...show, sets: show.sets.filter((set) => set.id !== setId) }; });
   reorderSets = (showId: string, setIds: readonly string[]): Promise<Show> => this.change(showId, (show) => ({ ...show, sets: exactOrder(show.sets.map((set) => set.id), setIds).map((id) => show.sets.find((set) => set.id === id)!) }));
   addCue = (showId: string, setId: string, cue: Cue, asHit = false): Promise<Show> => this.change(showId, (show) => {
@@ -223,7 +223,7 @@ class PersistentLibraryStore implements LibraryStore {
     const duplicate = duplicateSetDocument({ ...show, sets: [...show.sets, temporary] }, temporary.id, 'copy', randomUUID);
     const newId = duplicate.sets.at(-1)!.cueOrder[0]!;
     // Cue documents retain their existing 256-character schema bound.
-    const copied = { ...duplicate.cues[newId]!, name: copiedLibraryName(original.name, ' copy', 256) };
+    const copied = { ...duplicate.cues[newId]!, name: freeName(copiedLibraryName(original.name, ' copy', 256), [...set.cueOrder, ...set.hitCueIds].map((id) => show.cues[id]?.name ?? ''), 256) };
     return keepNeighbourTransitions(show, { ...editSet({ ...duplicate, sets: show.sets }, setId, (target) => set.cueOrder.includes(cueId) ? { ...target, cueOrder: [...target.cueOrder, newId] } : { ...target, hitCueIds: [...target.hitCueIds, newId] }), cues: { ...duplicate.cues, [newId]: copied } }, setId);
   });
   removeCue = (showId: string, cueId: string): Promise<Show> => this.change(showId, (show) => show.sets.reduce((changed, set) => keepNeighbourTransitions(show, changed, set.id), removeCueCascade(show, cueId)));

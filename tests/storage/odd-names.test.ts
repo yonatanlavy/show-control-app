@@ -43,3 +43,10 @@ it('ignores the invisible direction marks that Hebrew file names carry', async (
   // Songs saved before keep their names; only what the playlist shows changes.
   expect(songTitle('\u200f01 פתיחה', 1)).toBe('פתיחה')
 })
+it('gives a second copy of a show, playlist or song a name of its own', async () => {
+  const { store, show, setId } = await library(); await store.importAudio(show.id, setId, pickedFile('Walk-in.mp3')); const cueId = store.getSnapshot().shows[0]!.sets[0]!.cueOrder[0]!
+  for (let copy = 0; copy < 3; copy += 1) { await store.duplicateShow(show.id); await store.duplicateSet(show.id, setId); await store.duplicateCue(show.id, setId, cueId) }
+  const latest = store.getSnapshot().shows.find((candidate) => candidate.id === show.id)!; const copies = (name: string) => [name, `${name} copy`, `${name} copy 2`, `${name} copy 3`]
+  expect(store.getSnapshot().shows.map((candidate) => candidate.name).sort()).toEqual(copies('Mind Show')); expect(latest.sets.map((set) => set.name).sort()).toEqual(copies('Mind Show'))
+  expect(latest.sets[0]!.cueOrder.map((id) => latest.cues[id]!.name).sort()).toEqual(copies('Walk-in'))
+})
