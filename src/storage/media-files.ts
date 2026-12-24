@@ -62,6 +62,7 @@ export const libraryDirectory = () => new Directory(Paths.document, 'show-contro
 export function ensureLibraryDirectories(): void {
   for (const name of ['', 'media', 'visuals', 'staging', 'backups', 'recovery']) new Directory(libraryDirectory(), name).create({ intermediates: true, idempotent: true });
 }
+export function libraryDatabaseBytes(): number { const file = new File(libraryDirectory(), 'library.db'); return file.exists ? file.size : 0; }
 export function requireFreeSpace(bytes: number): void {
   const free = Paths.availableDiskSpace;
   if (!Number.isSafeInteger(bytes) || bytes < 0 || !Number.isFinite(free) || free < bytes + 32_000_000) throw new Error('Not enough free storage to complete this operation safely.');

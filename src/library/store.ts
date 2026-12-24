@@ -9,7 +9,7 @@ import { setLibraryHome } from '../storage/library-home';
 import { committedRestoreReloadError, isCommittedRestoreReloadRequired, type BackupExportOptions, type BackupOptions } from '../storage/backup-progress';
 import { importCancelled, MediaImportTransaction, type PickedMedia } from '../storage/contracts';
 import { inspectStagedFile } from '../storage/staged-inspection';
-import { cleanupAbandonedStaging, ensureLibraryDirectories, ExpoMediaFiles, libraryDirectory, pickMedia, pickMediaFiles, releasePickedCopy, requireFreeSpace, sweepPickedCopies } from '../storage/media-files';
+import { cleanupAbandonedStaging, ensureLibraryDirectories, ExpoMediaFiles, libraryDatabaseBytes, libraryDirectory, pickMedia, pickMediaFiles, releasePickedCopy, requireFreeSpace, sweepPickedCopies } from '../storage/media-files';
 import { configureLibraryBusyTimeout, fileInUse, listProfiles, migrateLibrary, portableSettings, readSetting, retryLibraryRead, saveTogether, SqliteMediaRepository, SqlitePromptRepository, SqliteShowRepository, writeSetting } from '../storage/sqlite';
 import { checkedName, copyDocument, duplicateSetDocument, duplicateShowDocument, editSet, exactOrder, fittingFades, newAudioCue, newShow, removeCueCascade, revised } from './operations';
 import { DEFAULT_LIBRARY_SETTINGS, type AssistantPromptInput, type AssistantPromptRecord, type LibrarySettings, type LibrarySnapshot, type LibraryStore, type RevisionHistoryCursor, type RevisionHistoryPage, type SongImportFailure, type SongImportOptions, type SongImportResult, type SongsImportOptions } from './types';
@@ -77,13 +77,13 @@ class PersistentLibraryStore implements LibraryStore {
     const initialization = (async () => {
       let db: SQLite.SQLiteDatabase | null = null;
       let recovery: SQLite.SQLiteDatabase | null = null;
-      let backupReady = false;
+      let backupReady = false; const copyName = `migration-${randomUUID()}.db`; let copies = '';
       try {
         // A failed close is retained for a later deliberate retry; never open a
         // second connection over a handle whose cleanup did not finish.
         if (this.db) { await this.db.closeAsync(); this.db = null; }
         ensureLibraryDirectories();
-        const directory = libraryDirectory(); setLibraryHome(directory.uri);
+        const directory = libraryDirectory(); setLibraryHome(directory.uri); copies = new Directory(directory, 'recovery').uri;
         // This store owns its handle. Expo's fast-refresh cache can retain a
         // released handle across activity/bridge recreation; another store's
         // cleanup must not invalidate this store's connection.
@@ -94,8 +94,8 @@ class PersistentLibraryStore implements LibraryStore {
         const integrityValues = Object.values(integrity ?? {});
         if (integrityValues.length !== 1 || integrityValues[0] !== 'ok') throw new Error('The library database integrity could not be verified. Its original file has been preserved.');
         await migrateLibrary(db, async () => {
-          requireFreeSpace(32_000_000);
-          recovery = await SQLite.openDatabaseAsync(`migration-${randomUUID()}.db`, {}, new Directory(directory, 'recovery').uri);
+          requireFreeSpace(Math.max(32_000_000, libraryDatabaseBytes()));
+          recovery = await SQLite.openDatabaseAsync(copyName, {}, copies);
           await SQLite.backupDatabaseAsync({ sourceDatabase: connection, sourceDatabaseName: 'main', destDatabase: recovery, destDatabaseName: 'main' });
           backupReady = true;
         });
@@ -106,11 +106,13 @@ class PersistentLibraryStore implements LibraryStore {
         this.publish({ status: 'ready', saving: false, shows, controllerProfiles: profiles, settings: portableSettings(preferences), selectedShowId: selected?.id ?? null,
           selectedSetId: selected?.sets.find((set) => set.id === selection.setId)?.id ?? selected?.sets[0]?.id ?? null });
       } catch (error) {
-        let failure = error;
+        let failure = savingError(error);
         if (recovery) {
           try { if (backupReady && db) await SQLite.backupDatabaseAsync({ sourceDatabase: recovery, sourceDatabaseName: 'main', destDatabase: db, destDatabaseName: 'main' }); }
           catch { failure = new Error('Library migration recovery failed. The original and recovery files have been preserved.'); }
           finally { await (recovery as SQLite.SQLiteDatabase).closeAsync().catch(() => undefined); }
+          // A copy that was never finished protects nothing. Left behind, it keeps the phone too full for the next try.
+          if (!backupReady) await Promise.resolve().then(() => SQLite.deleteDatabaseAsync(copyName, copies)).catch(() => undefined);
         }
         if (db) { try { await db.closeAsync(); this.db = null; } catch { /* Retry cleanup before another open. */ } }
         if (reopeningCommittedRestore) failure = committedRestoreReloadError(failure);

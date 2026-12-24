@@ -2,7 +2,7 @@ import { once } from 'node:events'
 import { Worker } from 'node:worker_threads'
 import { createLibraryStore } from '../../src/library/store'
 import { operationErrorKey } from '../../src/ui/feedback'
-import { libraryPath, phone, pickedFile, startPhone, stopPhone } from '../support/phone-storage'
+import { connect, libraryPath, phone, pickedFile, startPhone, stopPhone, stored } from '../support/phone-storage'
 
 jest.mock('expo-crypto', () => ({ randomUUID: () => jest.requireActual<typeof import('node:crypto')>('node:crypto').randomUUID() }))
 jest.mock('expo-file-system', () => jest.requireActual<typeof import('../support/phone-storage')>('../support/phone-storage').fileSystem())
@@ -75,4 +75,15 @@ it('says that the phone is full when a change cannot be saved for lack of room',
   phone.full = true; phone.freeSpace = 0; await expect(store.renameShow(show.id, 'Renamed')).rejects.toThrow()
   expect(operationErrorKey(store.getSnapshot().error!)).toBe('error.lowStorage')
   phone.full = false; phone.freeSpace = 10_000_000_000; await expect(store.renameShow(show.id, 'Renamed')).resolves.toMatchObject({ name: 'Renamed' })
+})
+it('leaves no half copy behind when an app update finds too little room to copy the library first', async () => {
+  // The library as an earlier app version saved it. An update copies it before changing anything.
+  const first = createLibraryStore(); await first.initialize(); await first.createShow('Mind Show')
+  const earlier = connect(libraryPath('library.db')); await earlier.execAsync("PRAGMA user_version = 2; DELETE FROM migration_ledger; INSERT INTO migration_ledger VALUES (2, '2026-10-01T00:00:00Z')")
+  phone.backup = jest.fn(async (target) => { await target.execAsync('CREATE TABLE half (a TEXT)'); throw new Error('database or disk is full') })
+  for (let attempt = 0; attempt < 3; attempt += 1) await expect(createLibraryStore().initialize()).rejects.toThrow('disk is full')
+  expect(stored('recovery')).toEqual([])
+  // A library of 40 MB does not even start on a phone with less room than that to spare.
+  await earlier.runAsync('INSERT INTO show_revisions VALUES (?, ?, ?, ?, ?)', 'long history', 'gone', '2026-10-01T00:00:00Z', null, 'x'.repeat(40_000_000)); await earlier.closeAsync(); phone.freeSpace = 70_000_000
+  await expect(createLibraryStore().initialize()).rejects.toThrow('free storage'); expect(phone.backup).toHaveBeenCalledTimes(3); expect(stored('recovery')).toEqual([])
 })

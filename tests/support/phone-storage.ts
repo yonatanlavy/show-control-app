@@ -15,6 +15,8 @@ export const phone = {
   full: false,
   /** Throw from any file or database step, by name. */
   fail: (_step: string, _detail: string): void => undefined,
+  /** SQLite's own copy of the library, made before an update changes it. */
+  backup: async (_target: { execAsync(sql: string): Promise<void> }): Promise<void> => { throw new Error('Not used') },
   /** Let something else happen while a file is being copied or moved. */
   during: async (_step: string): Promise<void> => undefined,
   probe: { durationMs: 30_000, codec: 'pcm', channels: 1, sampleRate: 44_100 },
@@ -80,7 +82,8 @@ export function connect(file: string) {
 }
 export const sqlite = () => ({
   openDatabaseAsync: async (name: string, _options: unknown, directory: string) => connect(join(path(directory), name)),
-  backupDatabaseAsync: async () => { throw new Error('Not used') },
+  backupDatabaseAsync: ({ destDatabase }: { destDatabase: { execAsync(sql: string): Promise<void> } }) => phone.backup(destDatabase),
+  deleteDatabaseAsync: async (name: string, directory: string) => { fs.unlinkSync(join(path(directory), name)) },
 })
 export const audio = () => ({ __esModule: true, default: {
   probeMedia: async () => phone.probe,
