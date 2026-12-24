@@ -32,11 +32,13 @@ export function RowPlace({ index, children }: { index: number; children: (index:
  * `onMove` lets a held row be carried to another place in its own section. It is asked once, when the finger lifts
  * over a new place, and answers whether the list takes that order over at once; anything else puts the row back.
  */
-export function CollectionViewport<Item>({ sections, renderItem, renderBelow, onMove, movable = true, keyExtractor, header, footer, resetKey, scopeKey, getResetOffset, startAt, stickyHeaders = false, compactHeadings = false }: {
+export function CollectionViewport<Item>({ sections, renderItem: drawItem, renderBelow: drawBelow, drawnFrom, onMove, movable = true, keyExtractor, header, footer, resetKey, scopeKey, getResetOffset, startAt, stickyHeaders = false, compactHeadings = false }: {
   sections: readonly CollectionSection<Item>[]
   renderItem: RenderRow<Item>
   /** The line between this row and the next. It reaches up into the row's own padding, so it stays a full target in little room. */
   renderBelow?: RenderBelow<Item>
+  /** All that the rows are drawn from. While none of it changes, a row stays as it is, whatever else happens on the page. */
+  drawnFrom?: readonly unknown[]
   onMove?: (sectionKey: string, from: number, to: number) => boolean
   movable?: boolean
   keyExtractor: (item: Item, index: number) => string
@@ -58,6 +60,10 @@ export function CollectionViewport<Item>({ sections, renderItem, renderBelow, on
   const colors = useThemeColors()
   const drag = useRowDrag(); const reducedMotion = useReducedMotion(); const held = useHeldRow(drag)
   const carries = onMove !== undefined
+  const [kept, setKept] = useState({ drawnFrom, renderItem: drawItem, renderBelow: drawBelow })
+  const same = drawnFrom !== undefined && kept.drawnFrom?.length === drawnFrom.length && drawnFrom.every((part, index) => Object.is(part, kept.drawnFrom![index]))
+  if (drawnFrom && !same) setKept({ drawnFrom, renderItem: drawItem, renderBelow: drawBelow })
+  const { renderItem, renderBelow } = same ? kept : { renderItem: drawItem, renderBelow: drawBelow }
   // Decided once: a list that is already open never jumps because another row became the current one.
   const [opening] = useState(() => startAt === undefined ? -1 : sections[0]?.data.findIndex((item, index) => keyExtractor(item, index) === startAt) ?? -1)
   const opened = useRef(opening < openingRows)
