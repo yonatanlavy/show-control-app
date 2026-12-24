@@ -1,6 +1,6 @@
 import { randomUUID } from 'expo-crypto'
 import { useLocalSearchParams } from 'expo-router'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, View } from 'react-native'
 import { AiAssistant, generateArtwork, generateMusic, musicRequestSchema, ProviderKeys, type AiProgress, type AiProvider, type AssistantResult, type MusicRequest } from '../ai'
 import { compileRunSnapshot, type VoiceAction, type VoiceRule } from '../domain'
@@ -119,10 +119,12 @@ export function MusicScreen() {
 
 export function VoiceScreen() {
   const { t, locale } = useI18n(); const { cueId } = useLocalSearchParams<{ cueId?: string }>(); const { show, set, library, libraryState, runTask, busy, liveSession } = useApp(); const [director] = useState(resolveVoiceDirector)
-  const [status, setStatus] = useState<VoiceStatus | null>(null); const [view, setView] = useState<'rules' | 'transcript' | 'terminal'>('rules'); const [terminal, setTerminal] = useState<readonly { at: number; text: string }[]>([]); const [phrases, setPhrases] = useState(''); const [variants, setVariants] = useState<readonly string[]>([]); const [scope, setScope] = useState<'global' | 'selected'>(cueId ? 'selected' : 'global'); const [action, setAction] = useState<VoiceAction['type']>('GO'); const [delay, setDelay] = useState('0'); const [editingId, setEditingId] = useState<string | null>(null); const [progress, setProgress] = useState<number | null>(null)
+  const [status, showStatus] = useState<VoiceStatus | null>(null); const [view, setView] = useState<'rules' | 'transcript' | 'terminal'>('rules'); const [terminal, setTerminal] = useState<readonly { at: number; text: string }[]>([]); const [phrases, setPhrases] = useState(''); const [variants, setVariants] = useState<readonly string[]>([]); const [scope, setScope] = useState<'global' | 'selected'>(cueId ? 'selected' : 'global'); const [action, setAction] = useState<VoiceAction['type']>('GO'); const [delay, setDelay] = useState('0'); const [editingId, setEditingId] = useState<string | null>(null); const [progress, setProgress] = useState<number | null>(null)
+  // Only a new sentence carries words. The report of the command it started must not wipe them before they are read.
+  const setStatus = useCallback((next: VoiceStatus) => showStatus((shown) => next.transcript === undefined && shown?.transcript !== undefined ? { ...next, transcript: shown.transcript } : next), [])
   const operationRef = useCancellation(); const [setupWorking, setSetupWorking] = useState<'download' | 'calibrate' | 'arm' | null>(null)
   const [scopeTarget, setScopeTarget] = useState(cueId ?? ''); const [actionTarget, setActionTarget] = useState(cueId ?? '')
-  useEffect(() => { let active = true; void director.getStatus().then((value) => { if (active) setStatus(value) }).catch(() => { if (active) setStatus({ available: false, armed: false, modelReady: false, calibrated: false, detail: '' }) }); const subscription = director.subscribe((value) => { if (!active) return; setStatus(value); setTerminal((current) => [...current.slice(-99), { at: Date.now(), text: `${value.actionReceipt ? `${value.actionReceipt}: ` : ''}${value.lastAction ?? value.transcript ?? value.detail}` }]) }); return () => { active = false; subscription.remove() } }, [director])
+  useEffect(() => { let active = true; void director.getStatus().then((value) => { if (active) setStatus(value) }).catch(() => { if (active) setStatus({ available: false, armed: false, modelReady: false, calibrated: false, detail: '' }) }); const subscription = director.subscribe((value) => { if (!active) return; setStatus(value); setTerminal((current) => [...current.slice(-99), { at: Date.now(), text: `${value.actionReceipt ? `${value.actionReceipt}: ` : ''}${value.lastAction ?? value.transcript ?? value.detail}` }]) }); return () => { active = false; subscription.remove() } }, [director, setStatus])
   if (!show || !set) return <EmptySelection />
   const scopeCueId = scopeTarget || cueId || set.cueOrder[0]; const actionCueId = actionTarget || cueId || set.cueOrder[0]
   // A Play rule must name a song that still exists; an empty playlist has none to offer.
