@@ -11,6 +11,8 @@ import { DatabaseSync } from 'node:sqlite'
  */
 export const phone = {
   root: '', documents: '', cache: '', freeSpace: 10_000_000_000, copies: 0, hashed: [] as string[], sql: [] as string[],
+  /** Nothing more fits. SQLite then ends the transaction by itself, as it does on a really full disk. */
+  full: false,
   /** Throw from any file or database step, by name. */
   fail: (_step: string, _detail: string): void => undefined,
   /** Let something else happen while a file is being copied or moved. */
@@ -56,16 +58,21 @@ const open = new Set<DatabaseSync>()
 export function connect(file: string) {
   const raw = new DatabaseSync(file); open.add(raw)
   const values = (input: unknown[]) => (Array.isArray(input[0]) ? input[0] : input) as (string | number | null)[]
-  const seen = (sql: string) => { phone.sql.push(sql); phone.fail('sql', sql) }
+  const seen = (sql: string) => {
+    phone.sql.push(sql); phone.fail('sql', sql)
+    if (phone.full && sql === 'COMMIT') { raw.exec('ROLLBACK'); throw new Error('database or disk is full') }
+  }
   const close = () => { if (open.delete(raw)) raw.close() }
+  // Node's own errors belong to another realm inside Jest; the app must see an ordinary Error, as from Expo.
+  const run = <T>(step: () => T): T => { try { return step() } catch (error) { throw new Error((error as Error).message) } }
   const port = {
-    execAsync: async (sql: string) => { seen(sql); raw.exec(sql) },
-    runAsync: async (sql: string, ...input: unknown[]) => { seen(sql); return raw.prepare(sql).run(...values(input)) },
-    getFirstAsync: async (sql: string, ...input: unknown[]) => { seen(sql); return raw.prepare(sql).get(...values(input)) ?? null },
-    getAllAsync: async (sql: string, ...input: unknown[]) => { seen(sql); return raw.prepare(sql).all(...values(input)) },
+    execAsync: async (sql: string) => { seen(sql); run(() => raw.exec(sql)) },
+    runAsync: async (sql: string, ...input: unknown[]) => { seen(sql); return run(() => raw.prepare(sql).run(...values(input))) },
+    getFirstAsync: async (sql: string, ...input: unknown[]) => { seen(sql); return run(() => raw.prepare(sql).get(...values(input))) ?? null },
+    getAllAsync: async (sql: string, ...input: unknown[]) => { seen(sql); return run(() => raw.prepare(sql).all(...values(input))) },
     withExclusiveTransactionAsync: async (work: (tx: unknown) => Promise<void>) => {
       const tx = connect(file)
-      try { await tx.execAsync('BEGIN'); await work(tx); await tx.execAsync('COMMIT') } catch (error) { await tx.execAsync('ROLLBACK').catch(() => undefined); throw error } finally { await tx.closeAsync() }
+      try { await tx.execAsync('BEGIN'); await work(tx); await tx.execAsync('COMMIT') } catch (error) { await tx.execAsync('ROLLBACK'); throw error } finally { await tx.closeAsync() }
     },
     closeAsync: async () => close(),
   }
@@ -83,7 +90,7 @@ export const audio = () => ({ __esModule: true, default: {
 export function startPhone() {
   phone.root = fs.mkdtempSync(join(tmpdir(), 'show-phone-')); phone.documents = pathToFileURL(join(phone.root, 'documents')).href; phone.cache = pathToFileURL(join(phone.root, 'cache')).href
   fs.mkdirSync(join(phone.root, 'documents')); fs.mkdirSync(join(phone.root, 'cache', 'DocumentPicker'), { recursive: true }); fs.mkdirSync(join(phone.root, 'music'))
-  phone.freeSpace = 10_000_000_000; phone.copies = 0; phone.hashed = []; phone.sql = []; phone.fail = () => undefined; phone.during = async () => undefined
+  phone.freeSpace = 10_000_000_000; phone.copies = 0; phone.hashed = []; phone.sql = []; phone.fail = () => undefined; phone.full = false; phone.during = async () => undefined
   phone.probe = { durationMs: 30_000, codec: 'pcm', channels: 1, sampleRate: 44_100 }
 }
 export function stopPhone() {

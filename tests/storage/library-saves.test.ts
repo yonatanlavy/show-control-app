@@ -1,6 +1,7 @@
 import { once } from 'node:events'
 import { Worker } from 'node:worker_threads'
 import { createLibraryStore } from '../../src/library/store'
+import { operationErrorKey } from '../../src/ui/feedback'
 import { libraryPath, phone, pickedFile, startPhone, stopPhone } from '../support/phone-storage'
 
 jest.mock('expo-crypto', () => ({ randomUUID: () => jest.requireActual<typeof import('node:crypto')>('node:crypto').randomUUID() }))
@@ -68,4 +69,10 @@ it('does not report an import that the performer cancelled as an error', async (
   // The app shows every rejection as a failure with Retry, except one named AbortError.
   await expect(store.importSongs(show.id, show.sets[0]!.id, { picked: files, signal: cancel.signal, onProgress: ({ done }) => { if (done === 2) cancel.abort() } })).rejects.toMatchObject({ name: 'AbortError' })
   expect(store.getSnapshot().error).toBeUndefined(); expect(store.getSnapshot().shows[0]!.sets[0]!.cueOrder).toHaveLength(1)
+})
+it('says that the phone is full when a change cannot be saved for lack of room', async () => {
+  const store = createLibraryStore(); await store.initialize(); const show = await store.createShow('Mind Show')
+  phone.full = true; phone.freeSpace = 0; await expect(store.renameShow(show.id, 'Renamed')).rejects.toThrow()
+  expect(operationErrorKey(store.getSnapshot().error!)).toBe('error.lowStorage')
+  phone.full = false; phone.freeSpace = 10_000_000_000; await expect(store.renameShow(show.id, 'Renamed')).resolves.toMatchObject({ name: 'Renamed' })
 })

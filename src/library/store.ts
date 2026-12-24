@@ -37,6 +37,13 @@ function savedSelection(value: unknown, fallback: { showId: string | null; setId
   const { showId, setId } = value as { showId?: unknown; setId?: unknown };
   return { showId: typeof showId === 'string' ? showId : null, setId: typeof setId === 'string' ? setId : null };
 }
+/** A full phone makes SQLite end the save by itself, and what arrives here is "cannot rollback". Say what is really wrong. */
+function savingError(error: unknown): unknown {
+  const text = error instanceof Error ? error.message : '';
+  if (/disk is full|SQLITE_FULL/i.test(text)) return new Error(`Not enough free storage to save this change. (${text})`, { cause: error });
+  if (/cannot rollback/i.test(text)) try { requireFreeSpace(0); } catch (full) { return full; }
+  return error;
+}
 const requireIdleLibrary = () => { if (isCriticalSessionActive()) throw new Error('library.armed'); };
 const cancelled = (signal?: AbortSignal) => { if (signal?.aborted) throw importCancelled(); requireIdleLibrary(); };
 class PersistentLibraryStore implements LibraryStore {
@@ -132,7 +139,8 @@ class PersistentLibraryStore implements LibraryStore {
     const pending = this.queue.then(async () => {
       requireIdleLibrary(); this.database(); const { error: _error, ...current } = this.snapshot; this.publish({ ...current, saving: true });
       try { await this.catchUp(); const result = await work(); const { error: _savedError, ...saved } = this.snapshot; this.publish({ ...saved, saving: false }); return result; }
-      catch (error) {
+      catch (reason) {
+        const error = savingError(reason);
         if (error instanceof Error && error.name === 'AbortError') { const { error: _error, ...previous } = this.snapshot; this.publish({ ...previous, saving: false }); }
         else this.publish({ ...this.snapshot, saving: false, error: error instanceof Error ? error.message : 'The change could not be saved.' });
         throw error;
