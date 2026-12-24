@@ -26,4 +26,8 @@ describe('a song shorter than its crossfade', () => {
     expect(prepared([{ trimOutMs: 60_000, crossfadeMs: 10_000 }, { trimOutMs: 3_000, ...enter }])[0]!.crossfadeMs).toBe(10_000)
     expect(prepared([{ trimOutMs: 60_000, ...cross }, { trimOutMs: 3_000, ...enter }], 'legacyCueStack')[0]!.crossfadeMs).toBe(10_000)
   })
+  it('leaves nothing of a crossfade of no length, which an early version could save, so GO still fades the old song out', () => {
+    const [cue] = prepared([{ trimOutMs: 60_000, fadeOutMs: 1_800, crossfadeEnabled: true, crossfadeMs: 0 }, { trimOutMs: 60_000, autoPlay: true }])
+    expect(cue).toMatchObject({ crossfadeEnabled: false, fadeOutMs: 1_800 })
+  })
 })

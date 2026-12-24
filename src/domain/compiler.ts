@@ -354,6 +354,8 @@ export function compileRunSnapshot(show: Show, setId: Id, profiles: readonly Con
   if (set.transportMode === 'oms') set.cueOrder.forEach((id, index) => {
     const nextId = set.cueOrder[index + 1]; const outgoing = cues[id]; const incoming = nextId === undefined ? undefined : cues[nextId];
     const transition = transitionBetween(cues, id, nextId);
+    // The first version could save a crossfade of no length. That is a plain start after the song, never a cut in the middle of it.
+    if (outgoing?.type === 'audio' && outgoing.crossfadeEnabled && outgoing.crossfadeMs === 0) { cues[id] = { ...outgoing, crossfadeEnabled: false }; return; }
     if (transition?.kind !== 'crossfade' || outgoing?.type !== 'audio' || !incoming) return;
     // A crossfade longer than the next song would end that song before it is heard; longer than this one, it would leave a hole.
     const longest = Math.min(soundingMs(outgoing), soundingMs(incoming));
