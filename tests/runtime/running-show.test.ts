@@ -39,4 +39,15 @@ describe('a song that simply plays on', () => {
     expect(run.redraws() - before).toBe(1)
     expect(run.clock.get().backTarget).toEqual({ ...backTarget, positionMs: 12_000 })
   })
+  it('redraws the stage once a second while a song waits for its delay, as often as the count on GO changes', async () => {
+    const run = await running(); run.engine.emit(state(2, { phase: 'fading', countdownRemainingMs: 10_000, activeVoiceCount: 0, mainSequenceVoiceCount: 0, hasPendingActions: true }))
+    const before = run.redraws(); const seconds: number[] = []
+    for (let left = 9_900; left >= 0; left -= 100) {
+      run.engine.emit(state(2, { phase: 'fading', countdownRemainingMs: left, activeVoiceCount: 0, mainSequenceVoiceCount: 0, hasPendingActions: true }))
+      const shown = Math.ceil(run.clock.get().countdownRemainingMs / 1000); if (seconds.at(-1) !== shown) seconds.push(shown)
+    }
+    // Ten, nine … one, and then no count at all.
+    expect(seconds).toEqual([10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0])
+    expect(run.redraws() - before).toBe(10)
+  })
 })
