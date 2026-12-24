@@ -138,7 +138,9 @@ export function VoiceScreen() {
     const latest = library.getSnapshot().shows.find((candidate) => candidate.id === show.id); if (!latest) throw new Error('STALE_REVISION'); const list = phraseList; const ms = Math.round(Number(delay) * 1000)
     if (!phrasesValid || missingPlayTarget || !/^\d*(?:\.\d{1,3})?$/.test(delay) || !Number.isSafeInteger(ms) || ms < 0 || ms > 3600000) throw new Error('Invalid voice rule')
     const selectedAction: VoiceAction = action === 'PLAY' ? { type: 'PLAY', cueId: actionCueId ?? '' } : { type: action }
-    const rule: VoiceRule = { id: editingId ?? randomUUID(), phrases: list, locale, enabled: editingId ? latest.voiceRules?.find((candidate) => candidate.id === editingId)?.enabled ?? true : true, action: selectedAction, delayMs: ms, ...(scope === 'selected' && scopeCueId ? { cueId: scopeCueId } : {}) }
+    const edited = editingId ? latest.voiceRules?.find((candidate) => candidate.id === editingId) : undefined
+    // A rule listens in the language of its words. While any of them stay, so does the language, whatever the app speaks now.
+    const rule: VoiceRule = { id: editingId ?? randomUUID(), phrases: list, locale: edited?.phrases.some((phrase) => list.includes(phrase)) ? edited.locale : locale, enabled: edited?.enabled ?? true, action: selectedAction, delayMs: ms, ...(scope === 'selected' && scopeCueId ? { cueId: scopeCueId } : {}) }
     await library.saveShow({ ...latest, voiceRules: [...(latest.voiceRules ?? []).filter((candidate) => candidate.id !== rule.id), rule] }); setEditingId(null); setPhrases(''); setDelay('0')
   }, { message: 'common.saved' }) }
   // The prepared playlist keeps only the rules whose songs it holds, so a rule for a song elsewhere leaves nothing to listen for.

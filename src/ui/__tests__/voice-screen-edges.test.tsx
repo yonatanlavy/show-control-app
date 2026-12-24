@@ -101,3 +101,20 @@ describe('rules this playlist cannot use', () => {
     expect(button(screen, en['voice.arm'])).toBeEnabled()
   })
 })
+
+describe('editing a rule made in another language', () => {
+  const edit = en['edge.editRule']
+  it('keeps the language its words are in', async () => {
+    const screen = await open([rule({ phrases: ['אורות'], locale: 'he' })])
+    await press(screen, `${edit} · אורות`)
+    fireEvent.changeText(screen.getByLabelText(en['voice.delay']), '2')
+    await press(screen, en['common.save'])
+    expect(mockSaveShow.mock.calls[0]![0].voiceRules).toEqual([rule({ phrases: ['אורות'], locale: 'he', delayMs: 2000 })])
+  })
+  it('moves to the language on screen once every phrase is new', async () => {
+    const screen = await open([rule({ phrases: ['אורות'], locale: 'he' })])
+    await press(screen, `${edit} · אורות`); type(screen, 'lights')
+    await press(screen, en['common.save'])
+    expect(mockSaveShow.mock.calls[0]![0].voiceRules).toEqual([rule({ phrases: ['lights'] })])
+  })
+})
