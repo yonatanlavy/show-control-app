@@ -189,10 +189,12 @@ export function AppProvider({ children }: PropsWithChildren) {
     setCriticalSessionActive(criticalPreparationRef.current || isCriticalShowSession(showSession.getState()))
     let previousNativeCue = showSession.getState().currentCueId
     let previousNativeSelection = showSession.getState().selectedCueId
-    let previousRefusal = ''
+    let previousRefusal = ''; let previousEvent = showSession.getState().lastEvent
     const subscription = showSession.subscribe((next) => {
       setCriticalSessionActive(criticalPreparationRef.current || isCriticalShowSession(next)); if (sessionClock.accept(next)) setSession(next)
-      const event = next.lastEvent
+      // The state keeps its last event through changes that no event caused, such as getting ready again. An old one is not news.
+      const event = next.lastEvent === previousEvent ? null : next.lastEvent
+      previousEvent = next.lastEvent
       const rootChanged = event?.type === 'RUN_STATE' && event.currentCueId !== previousNativeCue
       const selectionChanged = rootChanged || event?.type === 'RUN_STATE' && event.selectedCueId !== previousNativeSelection
       if (event?.type === 'RUN_STATE') { previousNativeCue = event.currentCueId; previousNativeSelection = event.selectedCueId }

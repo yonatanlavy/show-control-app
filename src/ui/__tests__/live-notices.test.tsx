@@ -53,4 +53,12 @@ describe('notices during a show', () => {
     emit({ type: 'TRANSITION_REFUSED', ...refusal, cueId: 'song-3' }, playing(2, { transitionRefusal: { ...refusal } }))
     expect(notices.failure?.detail).toBe('TRANSITION_REFUSED')
   })
+  it('says nothing about a playback problem any more once the show was made ready again after it', async () => {
+    await start()
+    emit({ type: 'FAULT', code: 'DECODE_FAILED', message: 'The song could not be read.' })
+    expect(app.session.phase).toBe('fault'); expect(notices.failure?.detail).toContain('DECODE_FAILED')
+    mockState = { ...mockState, selectedCueId: 'song-2', nextCueId: 'song-3', nextCueIndex: 2, generation: 9 }
+    await act(async () => { expect(await app.recoverShow()).toBe(true) })
+    expect(app.session.phase).toBe('ready'); expect(app.error).toBeNull(); expect(notices.failure).toBeNull()
+  })
 })
