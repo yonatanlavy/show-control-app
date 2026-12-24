@@ -162,6 +162,8 @@ internal object ShowControllerRuntime {
     return diagnostic || binding != null
   }
 
+  @Synchronized fun isLearning(): Boolean = diagnosticMode == "learn" && NativeRemoteCoordinator.isDiagnostic()
+
   @Synchronized
   fun hasGenericBinding(deviceId: String, inputKey: String): Boolean = genericBinding(deviceId, inputKey) != null
 

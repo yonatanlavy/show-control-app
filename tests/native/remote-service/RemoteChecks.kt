@@ -60,6 +60,17 @@ fun main() {
       expect(press(KeyEvent.KEYCODE_SPACE), false); expect(commands(), emptyList<String>())
       activity.currentFocus = null; expect(press(KeyEvent.KEYCODE_SPACE), true); expect(commands(), listOf("GO"))
     },
+    "two buttons that Android has no name for" to {
+      call("start"); call("setDiagnosticMode", "learn")
+      press(KeyEvent.KEYCODE_UNKNOWN, scan = 183); val first = lastKey(); press(KeyEvent.KEYCODE_UNKNOWN, scan = 184); val second = lastKey()
+      check(first != second) { "Both are called $first" }
+      call("setDiagnosticMode", "off"); arm("""{"bindings":[{"adapterId":"generic-native","deviceId":"keyboard","inputKey":"$first","command":{"type":"GO"}},{"adapterId":"generic-native","deviceId":"keyboard","inputKey":"$second","command":{"type":"PANIC_FADE"}}]}"""); Phone.sent.clear()
+      press(KeyEvent.KEYCODE_UNKNOWN, scan = 184); press(KeyEvent.KEYCODE_UNKNOWN, scan = 183); expect(commands(), listOf("PANIC_FADE", "GO"))
+      // A button saved before they were told apart still works, also in the silent test.
+      NativeRemoteCoordinator.setArmed(false); arm("""{"bindings":[{"adapterId":"generic-native","deviceId":"keyboard","inputKey":"KEYCODE_UNKNOWN","command":{"type":"GO"}}]}"""); Phone.sent.clear()
+      press(KeyEvent.KEYCODE_UNKNOWN, scan = 183); expect(commands(), listOf("GO"))
+      NativeRemoteCoordinator.setArmed(false); call("setDiagnosticMode", "test"); press(KeyEvent.KEYCODE_UNKNOWN, scan = 183); expect(lastKey(), "KEYCODE_UNKNOWN")
+    },
   ).mapNotNull { (name, check) ->
     Build.VERSION.SDK_INT = 34; Phone.allowed = setOf("SCAN", "CONNECT"); Phone.sent.clear(); flic.disconnectOrAbortPendingConnection()
     val remote = Remote(); val failure = runCatching { remote.check() }.exceptionOrNull(); remote.close()
