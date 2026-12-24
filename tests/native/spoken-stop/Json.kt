@@ -16,6 +16,8 @@ class JSONObject(source: Map<String, Any?>) {
   fun optLong(key: String, fallback: Long = 0) = values[key]?.toString()?.toLongOrNull() ?: fallback
   @Suppress("UNCHECKED_CAST") fun getJSONObject(key: String) = JSONObject(values.getValue(key) as Map<String, Any?>)
   fun optJSONArray(key: String) = (values[key] as? List<*>)?.let(::JSONArray)
+  @Suppress("UNCHECKED_CAST") fun optJSONObject(key: String) = (values[key] as? Map<*, *>)?.let { JSONObject(it as Map<String, Any?>) }
+  fun getJSONArray(key: String) = checkNotNull(optJSONArray(key))
   override fun toString() = write(values)
   private fun write(value: Any?): String = when (value) {
     is Map<*, *> -> value.entries.joinToString(",", "{", "}") { "\"${it.key}\":${write(it.value)}" }

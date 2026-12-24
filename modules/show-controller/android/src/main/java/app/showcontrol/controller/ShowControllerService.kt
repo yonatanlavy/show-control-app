@@ -82,7 +82,8 @@ class ShowControllerService : Service() {
     if (ShowControllerRuntime.hasBluetoothPermissions(applicationContext)) {
       ShowControllerRuntime.start(applicationContext)
     }
-    return START_STICKY
+    // The buttons' jobs live in the app. A service that Android brought back alone would only hold the Bluetooth link for a show that is gone.
+    return START_NOT_STICKY
   }
 
   override fun onDestroy() {
