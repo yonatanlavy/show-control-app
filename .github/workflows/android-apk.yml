@@ -1,0 +1,74 @@
+name: Android app file
+
+# Builds an installable Android app from this branch. Nothing is published to a store.
+on:
+  push:
+    branches: ['build/apk*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_ENV: production
+  EXPO_NO_DOTENV: '1'
+  EXPO_NO_TELEMETRY: '1'
+  SHOW_CONTROL_INCLUDE_MUSIC: '0'
+
+jobs:
+  build:
+    name: Build (${{ matrix.abi }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # The phone's own file, and the same app for the emulator below.
+        abi: [x86_64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.13.0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install locked dependencies
+        env:
+          NODE_ENV: development
+        run: |
+          npm install --global corepack@latest
+          corepack enable
+          corepack prepare pnpm@11.16.0 --activate
+          pnpm install --frozen-lockfile
+      - name: Fetch the pinned speech recognition source
+        run: node scripts/prepare-whisper.mjs
+      - name: Generate the Android project
+        run: npx expo prebuild --platform android --no-install
+      - name: Build the release app
+        working-directory: android
+        run: >-
+          ./gradlew :app:assembleRelease
+          -PreactNativeArchitectures=${{ matrix.abi }}
+          "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g"
+          --no-daemon --console=plain --stacktrace
+      - name: Look at the finished file
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          "$tools/aapt2" dump badging "$apk" | grep -E "^package|sdkVersion|targetSdkVersion|native-code|application-label:|launchable"
+          "$tools/zipalign" -c -P 16 -v 4 "$apk" | tail -1 || true
+          unzip -l "$apk" | grep -E "index.android.bundle|\.so$|showcontrol-yt-dlp" || true
+          sha256sum "$apk"; ls -l "$apk"
+          mkdir -p out && cp "$apk" "out/show-control-${{ matrix.abi }}.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: old-${{ matrix.abi }}
+          path: out/*.apk
+          compression-level: 0
+          retention-days: 5
