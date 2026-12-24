@@ -102,7 +102,7 @@ Both-platform source is required for each row. `N-I` and `P` remain open for eve
 | Rules, Transcript, Terminal, phrase selection/variants, rule enable/scope | [Voice screen](../src/ui/service-screens.tsx) | U,D; P: recognition UI and transcription usability |
 | GO/PLAY specified song/pause/resume/stop/panic/delayed voice action | Native matching and semantic coordinator | D,T,N-A; N-I,P: all actions on audio |
 | Selected-track override, one action per utterance, two-second cooldown | Native scope matching and ambiguity rejection | N-A; N-I,P: recordings and near matches |
-| Stale inference/scheduled commands cancelled after song/session changes | Native generation + captured selection checks | T,N-A; N-I,P: in-flight inference and delayed action race |
+| Stale inference/scheduled commands cancelled after song/session changes; a spoken stop or fade-out survives an automatic change | Native generation + captured selection checks, [speech moment](../modules/show-voice/android/src/main/java/app/showcontrol/voice/SpeechMoment.kt) | T,N-A; N-I,P: in-flight inference and delayed action race |
 | Timestamped recognition and native admission feedback | Native transcript/status and SEMANTIC_RECEIPT events | N-A; N-I,P: correlate transcript/admission/audio log |
 | Natural-language bulk edit and playlist create/reorder/copy | [Finite operations](../src/ai/operations.ts), [provider facade](../src/ai/index.ts) | A; live BYOK examples pending |
 | Create voice rules via assistant | Finite voiceRule operation, local canonical validation | A,D; live examples incl scope/delay/PLAY pending |

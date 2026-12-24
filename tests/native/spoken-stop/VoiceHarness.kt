@@ -1,0 +1,67 @@
+package app.showcontrol.voice
+
+import java.text.Normalizer
+import java.util.concurrent.atomic.AtomicBoolean
+import org.json.JSONObject
+
+internal class Intent(val action: String) {
+  var command = ""
+  fun setPackage(name: String) = this
+  fun putExtra(key: String, value: String): Intent { command = value; return this }
+}
+internal class Context(private val sent: MutableList<JSONObject>) {
+  val packageName = "app.showcontrol"
+  fun sendBroadcast(intent: Intent) { sent += JSONObject(intent.command) }
+}
+internal object SystemClock { var now = 10_000L; fun elapsedRealtime() = now }
+/** Speech recognition that takes as long as the test wants: the show goes on while it works out the words. */
+internal object WhisperNative {
+  var words = ""; var meanwhile: () -> Unit = {}
+  fun transcribe(state: Long, samples: FloatArray, language: String): Array<String> { meanwhile(); return arrayOf(words, "0.9") }
+}
+private object Now { fun execute(work: () -> Unit) = work() }
+
+/** The microphone and the player are doubles. The runner inserts the actual listening methods of the app. */
+internal class VoiceHarness(private val rules: List<JSONObject>) {
+  private val sent = mutableListOf<JSONObject>()
+  private val owner = Context(sent)
+  private val worker = Now
+  private val busy = AtomicBoolean(false)
+  private val speech = ArrayList<Float>()
+  private var silenceFrames = 0
+  private val armed = AtomicBoolean(true)
+  private val model = 1L
+  private var calibrated = true
+  private var detail = ""
+  private var epoch = 1L
+  private var runGeneration = -1L
+  private var selectedCue = ""
+  private var acceptedCommands = -1L
+  private val boundSnapshot = Triple("show", "set", "revision")
+  private val locale = "en"
+  private var lastActionMs = Long.MIN_VALUE / 2
+  private var utterance = 0L
+  private val awaitingReceipts = mutableMapOf<String, String>()
+
+  private fun emit(extra: Map<String, Any> = emptyMap()) = Unit
+  private fun stop(reason: String) { armed.set(false); epoch++; detail = reason }
+
+  fun player(song: String, commands: Long, generation: Long = 1, revision: String = "revision") =
+    update(JSONObject(mapOf("type" to "RUN_STATE", "showId" to "show", "setId" to "set", "revisionId" to revision, "generation" to generation, "selectedCueId" to song, "nativeCommandId" to commands)))
+  fun safetyStop() = update(JSONObject(mapOf("type" to "SAFETY_STOP", "reason" to "stop")))
+
+  /** Says something, lets [meanwhile] happen before the words are known, and returns the commands that were sent. */
+  fun say(words: String, meanwhile: VoiceHarness.() -> Unit = {}): List<String> {
+    WhisperNative.words = words; WhisperNative.meanwhile = { meanwhile() }
+    SystemClock.now += 5_000
+    phraseEnded(epoch)
+    return sent.map { it.getString("type") }.also { sent.clear() }
+  }
+  private fun phraseEnded(capturedEpoch: Long) {
+    // ACTUAL_PHRASE
+  }
+
+  // ACTUAL_UPDATE
+
+  // ACTUAL_RECOGNIZED
+}

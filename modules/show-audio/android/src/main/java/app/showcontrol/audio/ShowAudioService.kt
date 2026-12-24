@@ -1077,6 +1077,8 @@ class ShowAudioService : MediaSessionService() {
   }
 
   private fun validateSemanticContext(command: JSONObject) {
+    // A stop or fade-out is for whatever is sounding now. It must not get lost because the song just changed.
+    if (command.optString("type") in listOf("STOP_ALL", "PANIC_FADE") && command.optLong("delayMs", 0) == 0L) return
     val generation = if (command.has("generation")) command.optLong("generation", -1) else null
     val capturedCue = if (command.has("capturedCueId")) command.optString("capturedCueId") else null
     val selectedCue = prepared?.cueOrder?.getOrNull(selectedIndex) ?: ""

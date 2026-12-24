@@ -646,6 +646,7 @@ public final class ShowAudioModule: Module {
       if hardMuted { restoreEmergencyOutputIfSafe() }
       return
     }
+    nativeSequence += 1
     emit([
       "type": "ACK",
       "commandId": commandId,
@@ -2481,8 +2482,9 @@ public final class ShowAudioModule: Module {
       return self.commandQueue.sync {
         guard NativeRemoteCoordinator.isCurrentCommand(epoch) else { return .commandFailed }
         guard self.prepared, self.safetyState == .normal, self.audioSessionGate.permitsPlayback else { return .commandFailed }
-        if self.transportMode == "oms" { do { try self.executeSemantic(["type": "GO"]); self.emitRunState() } catch { return .commandFailed } }
+        if self.transportMode == "oms" { do { try self.executeSemantic(["type": "GO"]) } catch { return .commandFailed } }
         else if !self.advanceNextCue(reason: "lock_screen") { return .noActionableNowPlayingItem }
+        self.nativeSequence += 1; self.emitRunState()
         return .success
       }
     }
@@ -2491,7 +2493,7 @@ public final class ShowAudioModule: Module {
       guard let self else { return .commandFailed }
       if NativeRemoteCoordinator.mediaInput("MEDIA_PREVIOUS") { return .success }
       guard let epoch = NativeRemoteCoordinator.commandEpoch("PREVIOUS") else { return .commandFailed }
-      return self.commandQueue.sync { guard NativeRemoteCoordinator.isCurrentCommand(epoch) else { return .commandFailed }; do { try self.executeSemantic(["type": "PREVIOUS"]); self.emitRunState(); return .success } catch { return .commandFailed } }
+      return self.commandQueue.sync { guard NativeRemoteCoordinator.isCurrentCommand(epoch) else { return .commandFailed }; do { try self.executeSemantic(["type": "PREVIOUS"]); self.nativeSequence += 1; self.emitRunState(); return .success } catch { return .commandFailed } }
     }
     remote.stopCommand.isEnabled = true
     remote.stopCommand.addTarget { [weak self] _ in

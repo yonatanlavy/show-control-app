@@ -63,6 +63,7 @@ internal object VoiceRuntime {
   @Volatile private var epoch = 0L
   @Volatile private var runGeneration = -1L
   @Volatile private var selectedCue = ""
+  @Volatile private var acceptedCommands = -1L
   @Volatile private var boundSnapshot = Triple("", "", "")
   @Volatile private var recorder: AudioRecord? = null
   private var locale = "en"
@@ -107,7 +108,7 @@ internal object VoiceRuntime {
     rules = (0 until (values?.length() ?: 0)).map { values!!.getJSONObject(it) }.filter { it.optBoolean("enabled") && it.optString("locale") == language }
     require(rules.isNotEmpty()) { "Create an enabled voice rule in the selected language" }
     model = WhisperNative.create(file.path); require(model != 0L) { "Offline speech model could not be loaded" }
-    locale = language; epoch++; runGeneration = -1L; selectedCue = ""; lastActionMs = Long.MIN_VALUE / 2
+    locale = language; epoch++; runGeneration = -1L; selectedCue = ""; acceptedCommands = -1L; lastActionMs = Long.MIN_VALUE / 2
     armed.set(true); detail = "Starting local microphone capture"; emit()
     try { ContextCompat.startForegroundService(context, Intent(context, ShowVoiceService::class.java)) }
     catch (error: Exception) { stop("Microphone service could not start"); throw error }
@@ -134,11 +135,11 @@ internal object VoiceRuntime {
           else noiseFloor = (noiseFloor * 0.99 + level * 0.01).coerceIn(0.002, 0.15)
           if (speech.size >= 16000 && (silenceFrames >= 5 || speech.size >= 16000 * 8)) {
             val data = speech.toFloatArray(); speech.clear(); silenceFrames = 0
-            val generation = runGeneration; val selection = selectedCue; val sequence = ++utterance
+            val heard = moment(); val sequence = ++utterance
             if (busy.compareAndSet(false, true)) worker.execute {
               try {
                 val result = WhisperNative.transcribe(model, data, locale); val confidence = result.getOrNull(1)?.toDoubleOrNull() ?: 0.0
-                if (armed.get() && epoch == capturedEpoch && generation == runGeneration && selection == selectedCue) recognized(owner, result[0], confidence, sequence)
+                if (armed.get() && epoch == capturedEpoch) recognized(owner, result[0], confidence, sequence, heard)
               } finally { busy.set(false) }
             }
           }
@@ -157,25 +158,29 @@ internal object VoiceRuntime {
     if (event.optString("type") in listOf("INTERRUPTION", "ROUTE_CHANGE", "SHUTDOWN") || (event.optString("type") == "SAFETY_STOP" && event.optString("reason") != "selection") || event.optString("phase") in listOf("interrupted", "fault")) { calibrated = false; stop("Voice disarmed after route or session interruption"); return }
     if (event.optString("type") != "RUN_STATE" || event.optString("showId").isEmpty()) return
     if (Triple(event.optString("showId"), event.optString("setId"), event.optString("revisionId")) != boundSnapshot) { stop("Voice disarmed because the prepared playlist revision changed"); return }
-    // Same snapshot navigation invalidates pending inference without silently disarming the input.
+    // Same snapshot navigation invalidates pending inference, except for a stop, without silently disarming the input.
     if (event.has("generation")) runGeneration = event.optLong("generation")
     selectedCue = event.optString("selectedCueId", selectedCue)
+    if (event.has("nativeCommandId")) acceptedCommands = event.optLong("nativeCommandId")
   }
+  private fun moment() = SpeechMoment(runGeneration, selectedCue, acceptedCommands)
   private fun normalized(value: String) = Normalizer.normalize(value.lowercase(java.util.Locale.ROOT), Normalizer.Form.NFKC).replace(Regex("[\\p{P}\\p{S}\\p{M}]"), " ").replace(Regex("\\s+"), " ").trim()
-  private fun recognized(context: Context, text: String, confidence: Double, sequence: Long) {
+  private fun recognized(context: Context, text: String, confidence: Double, sequence: Long, heard: SpeechMoment) {
     emit(mapOf("transcript" to text.take(1000), "confidence" to confidence, "monotonicMs" to SystemClock.elapsedRealtime()))
     if (confidence < 0.45 || runGeneration < 0) return
     val utteranceText = " ${normalized(text)} "
-    val matches = rules.filter { rule -> val scope = rule.optString("cueId"); if (scope.isNotEmpty() && scope != selectedCue) false else {
+    val matches = rules.filter { rule -> val scope = rule.optString("cueId"); if (scope.isNotEmpty() && scope != heard.song) false else {
       val phrases = rule.optJSONArray("phrases"); (0 until (phrases?.length() ?: 0)).any { val phrase = normalized(phrases!!.getString(it)); phrase.isNotEmpty() && utteranceText.contains(if (locale == "ja") phrase else " $phrase ") }
     } }.sortedByDescending { it.optString("cueId").isNotEmpty() }
     if (matches.isEmpty()) return
     val scoped = matches.filter {it.optString("cueId").isNotEmpty()}; val candidates = if (scoped.isNotEmpty()) scoped else matches
     if (candidates.size != 1) { detail = "Ambiguous voice phrase; no command fired"; emit(); return }
     val now = SystemClock.elapsedRealtime(); if (now - lastActionMs < 2000) return
-    lastActionMs = now; val rule = candidates[0]; val command = JSONObject(rule.getJSONObject("action").toString())
-    command.put("delayMs", rule.optLong("delayMs")); command.put("eventId", "voice:$epoch:$sequence"); command.put("generation", runGeneration)
-    command.put("capturedCueId", selectedCue)
+    val rule = candidates[0]; val command = JSONObject(rule.getJSONObject("action").toString())
+    if (!phraseStillCounts(heard, moment(), command.getString("type"), rule.optLong("delayMs"))) return
+    lastActionMs = now
+    command.put("delayMs", rule.optLong("delayMs")); command.put("eventId", "voice:$epoch:$sequence"); command.put("generation", heard.generation)
+    command.put("capturedCueId", heard.song)
     if (awaitingReceipts.size >= 128) awaitingReceipts.clear()
     awaitingReceipts[command.getString("eventId")] = command.getString("type")
     context.sendBroadcast(Intent("app.showcontrol.SEMANTIC_COMMAND").setPackage(context.packageName).putExtra("command", command.toString()))
