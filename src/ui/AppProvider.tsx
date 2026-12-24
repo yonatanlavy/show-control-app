@@ -233,7 +233,8 @@ export function AppProvider({ children }: PropsWithChildren) {
       catch { if (active && !observedStatus) setVoiceStatus({ available: false, armed: false, modelReady: false, calibrated: false, detail: '' }) }
     }
     void readStatus()
-    const subscription = VoiceNative.subscribe((value) => { if (active) { observedStatus = true; setVoiceStatus(value) } })
+    // Every sentence that is heard comes as a report too. The stage only needs to know whether voice is on; its own page reads the words.
+    const subscription = VoiceNative.subscribe((value) => { if (active) { observedStatus = true; setVoiceStatus((shown) => shown && shown.available === value.available && shown.armed === value.armed && shown.modelReady === value.modelReady && shown.calibrated === value.calibrated ? shown : value) } })
     return () => {
       active = false; subscription.remove()
       if (!criticalPreparationRef.current && !isCriticalShowSession(showSession.getState())) {
