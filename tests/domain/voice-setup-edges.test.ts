@@ -89,3 +89,9 @@ describe('suggested phrases', () => {
     expect(suggest('okay\nok')).not.toContain('ok');
   });
 });
+
+describe('suggested spellings without accents', () => {
+  const suggest = (phrases: string) => resolveVoiceDirector().suggestVariants(phrases);
+  it.each(['次がはじまる', 'ゴー', 'давай', 'стой'])('never turn %s into another word', (phrase) => { expect(suggest(phrase)).toEqual([]); });
+  it.each([['décolle', 'decolle'], ['всё', 'все'], ['עֲצֹר', 'עצר'], ['أوقف', 'اوقف']])('still offer %s as %s', (phrase, plain) => { expect(suggest(phrase)).toContain(plain); });
+});

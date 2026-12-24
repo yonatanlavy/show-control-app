@@ -40,7 +40,8 @@ function setupStatus(status: VoiceStatus): VoiceStatus {
 }
 function variantsOf(phrase: string): readonly string[] {
   const canonical = phrase.normalize('NFKC').toLocaleLowerCase().replace(/[\p{P}\p{S}]/gu, ' ').replace(/\s+/g, ' ').trim();
-  const folded = canonical.normalize('NFD').replace(/[\p{M}]/gu, '').normalize('NFC');
+  // Accents and vowel points can go. The marks of が and й cannot: without them it is another letter, and another word.
+  const folded = canonical.normalize('NFD').replace(/([\u3099\u309a]|и\u0306)|\p{M}/gu, '$1').normalize('NFC');
   // Suggestions require explicit selection; they never broaden an armed rule implicitly.
   const alternatives: readonly (readonly [string, string])[] = [
     ['thank you', 'thankyou'], ['all right', 'alright'], ['okay', 'ok'], ['four', '4'], ['two', '2'],
