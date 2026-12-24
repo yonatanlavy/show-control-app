@@ -41,6 +41,14 @@ describe('a press with nothing to do', () => {
     expect(always).toBeGreaterThan(0)
     expect(context.indexOf('throw error(')).toBeGreaterThan(always)
   })
+  it('is a dropped Hit on iPhone when Pause was pressed just before it, from the screen or a remote', () => {
+    const screen = between(ios, 'case "TRIGGER_CUE", "TRIGGER_GROUP", "TRIGGER_HIT":', 'case "PAUSE":')
+    const dropped = screen.indexOf('if type == "TRIGGER_HIT", transportMode == "oms", safetyState == .normal, paused { return }')
+    expect(dropped).toBeGreaterThan(0); expect(screen.indexOf('fault(')).toBeGreaterThan(dropped)
+    const remote = between(between(ios, 'private func executeSemantic(', 'private func validateSemanticContext('), 'case "TRIGGER_HIT":', 'case "PAUSE":')
+    const refused = remote.indexOf('if transportMode == "oms", paused { throw recoverableRefusal() }')
+    expect(refused).toBeGreaterThan(0); expect(remote.indexOf('trigger(id,')).toBeGreaterThan(refused)
+  })
   it('never locks an Android show from a remote, speech or the screen', () => {
     expect(between(android, 'private fun startSelectedOms(', 'private fun advanceOms(')).toContain('val id = show.cueOrder.getOrNull(selectedIndex) ?: return')
     expect(between(android, 'internal fun dispatchSemantic(', 'private fun executeSemantic(')).not.toContain('emitFault')

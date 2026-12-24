@@ -582,6 +582,8 @@ public final class ShowAudioModule: Module {
     case "GO", "PLAY", "PREVIOUS", "SKIP", "SELECT", "START_SELECTED", "REPLAY", "SCHEDULE":
       do { try self.executeSemantic(command); accepted = true } catch { if !isRecoverableRefusal(error) { fault("SEMANTIC_REJECTED", error.localizedDescription) } }
     case "TRIGGER_CUE", "TRIGGER_GROUP", "TRIGGER_HIT":
+      // Pause and a Hit pressed together arrive before the screen can close the Hit's key. The Hit is dropped; a fault would lock the show.
+      if type == "TRIGGER_HIT", transportMode == "oms", safetyState == .normal, paused { return }
       guard safetyState == .normal, !paused, let cueId = command["cueId"] as? String else {
         fault("RECOVERY_REQUIRED", "Playback requires an explicit recovery action.")
         if hardMuted { restoreEmergencyOutputIfSafe() }
@@ -742,6 +744,7 @@ public final class ShowAudioModule: Module {
       else if paused { _ = resumeAll() } else if mainCueId == nil, !startSelectedOms() { throw recoverableRefusal() }
     case "PAUSE_RESUME": if paused { _ = resumeAll() } else if !voices.isEmpty || !pendingActions.isEmpty || rootAdmission != nil || rootHeldForGo { pauseAll(userInitiated: true) }
     case "TRIGGER_HIT":
+      if transportMode == "oms", paused { throw recoverableRefusal() }
       guard let id = command["cueId"] as? String, trigger(id, allowGroup: true, suppressAutoFollow: true, mainTransport: false) else { throw recoverableRefusal() }
     case "PAUSE":
       if !paused, !voices.isEmpty || !pendingActions.isEmpty || rootAdmission != nil || rootHeldForGo { pauseAll(userInitiated: true) }

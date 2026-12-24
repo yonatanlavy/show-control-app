@@ -1518,7 +1518,8 @@ class ShowAudioService : MediaSessionService() {
       )
     }
     if (enginePaused) {
-      throw NativeCommandException("ENGINE_PAUSED", "Resume the audio engine before triggering another cue.")
+      // Pause and a Hit pressed together arrive before the screen can close the Hit's key. The Hit is dropped; a fault would lock the show.
+      throw NativeCommandException(if (prepared?.transportMode == "oms") "RECOVERABLE_REFUSAL" else "ENGINE_PAUSED", "Resume the audio engine before triggering another cue.")
     }
     val show = prepared
       ?: throw NativeCommandException("ENGINE_NOT_PREPARED", "The native engine is not prepared.")
