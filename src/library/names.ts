@@ -117,3 +117,12 @@ export function compareFileNames(a: string, b: string): number {
   }
   return left.length - right.length || a.localeCompare(b);
 }
+
+/**
+ * A name, or what was typed to find it, as a search compares them. A phone's keyboard writes curly quotes where a
+ * file has straight ones, and nobody types accents or vowel points to find a song. Japanese voicing marks stay: they are other sounds.
+ */
+export function searchText(value: string): string {
+  return value.replace(/[\u2018\u2019\u201b\u02bc\u05f3\u00b4`]/g, "'").replace(/[\u201c\u201d\u201e\u05f4]/g, '"').replace(/\u05be/g, '-')
+    .normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f\u0591-\u05c7\u064b-\u065f\u0670]/g, '').normalize('NFC');
+}

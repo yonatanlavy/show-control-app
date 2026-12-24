@@ -1,12 +1,13 @@
 import { Keyboard, type LayoutChangeEvent, View } from 'react-native'
 import { useI18n } from '../i18n'
 import { space } from '../design'
+import { searchText } from '../library/names'
 import { AppText, Field, IconButton, uiStyles } from './primitives'
 
 export function collectionSearchMatches(query: string, ...values: (string | undefined)[]) {
   if (!query.trim()) return true
-  const text = values.join(' ').normalize('NFKC').toLowerCase()
-  return query.normalize('NFKC').trim().toLowerCase().split(/\s+/).every((word) => text.includes(word))
+  const text = searchText(values.join(' '))
+  return searchText(query).trim().split(/\s+/).every((word) => text.includes(word))
 }
 
 /** Shared preparation search; filtering never mutates the underlying collection. */
