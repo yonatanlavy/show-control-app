@@ -231,7 +231,7 @@ public final class ShowAudioModule: Module {
   private var resumePoint: ResumePoint?
   /// What one Back restores: the state before the current root cue started.
   private var undoTarget: BackTarget?
-  /// The song a fade-out or stop has just finished. Replay means that one, not the one that is ready.
+  /// The song that has just gone: played to its end, faded out or stopped. Replay means that one, not the one that is ready.
   private var leftIndex: Int?
   /// The main song that Fade out all is fading, and every voice in that fade.
   private var panicFadeCueId: String?
@@ -901,7 +901,7 @@ public final class ShowAudioModule: Module {
     // One ended by a stop or fade Hit was not, so Back still leads where it did.
     if advance { undoTarget = nil }
     let finishedIndex = selectedIndex
-    if advance { selectedIndex += 1 }
+    if advance { leftIndex = finishedIndex; selectedIndex += 1 }
     nextCueIndex = selectedIndex
     mainCueId = nil
     mainVoiceId = nil

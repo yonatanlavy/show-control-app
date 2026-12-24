@@ -308,7 +308,7 @@ class ShowAudioService : MediaSessionService() {
   private var resumePoint: ResumePoint? = null
   /** What one Back restores: the state before the current root cue started. */
   private var undoTarget: BackTarget? = null
-  /** The song a fade-out or stop has just finished. Replay means that one, not the one that is ready. */
+  /** The song that has just gone: played to its end, faded out or stopped. Replay means that one, not the one that is ready. */
   private var leftIndex: Int? = null
   /** The main song that Fade out all is fading, and every voice in that fade. */
   private var panicFadeCueId: String? = null
@@ -1219,7 +1219,7 @@ class ShowAudioService : MediaSessionService() {
     // One ended by a stop or fade Hit was not, so Back still leads where it did.
     if (advance) undoTarget = null
     val finishedIndex = selectedIndex
-    if (advance) selectedIndex += 1
+    if (advance) { leftIndex = finishedIndex; selectedIndex += 1 }
     goIndex = selectedIndex
     mainCueId = null
     mainVoiceId = null
