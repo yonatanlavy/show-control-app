@@ -20,7 +20,7 @@ const mockApp = {
   touchGuard: false, blackout: false, setTouchGuard: jest.fn(), setBlackout: jest.fn(), go: mockGo, recoverShow: mockRecoverShow, panic: mockPanic, stopAll: jest.fn(), pauseResume: jest.fn(),
   replay: jest.fn(), previous: mockPrevious, skip: jest.fn(), selectCue: mockSelect, startCue: mockStart, exitShow: jest.fn().mockResolvedValue(true),
   session: { phase: 'ready', snapshot: { ...mockCompiled.snapshot, transportMode: 'oms' }, activeVoiceCount: 0, pendingCommandIds: [], selectedCueId: 'opening', currentCueId: '', nextCueId: 'bed', countdownRemainingMs: 0, currentCueIndex: 0, nextCueIndex: 1, nativeSessionPending: false, hasPendingActions: false, detail: '', progressCueId: '', progressPositionMs: null, progressDurationMs: null },
-  currentCueId: '', nextCueId: 'bed', cueIndex: 0, preview: jest.fn(), stopPreview: jest.fn().mockResolvedValue(undefined),
+  currentCueId: '', nextCueId: 'bed', cueIndex: 0, preview: jest.fn(), setPreviewLevels: jest.fn(), previewPosition: { subscribe: () => () => undefined, get: () => null }, stopPreview: jest.fn().mockResolvedValue(undefined),
 }
 jest.mock('expo-router', () => ({
   useRouter: () => mockRouter,
@@ -259,10 +259,11 @@ describe('connected OMS UI', () => {
     fireEvent(rate, 'accessibilityAction', { nativeEvent: { actionName: 'increment' } })
     await waitFor(() => expect(mockLibrary.updateCue).toHaveBeenCalledWith(sampleShow.id, 'opening', { playbackRate: 1.05 }))
   })
-  it('rolls back failed tuning without losing an unsaved name and makes Retry visible', async () => {
-    mockLibrary.updateCue.mockRejectedValueOnce(new Error('ENOSPC')); mockApp.runTask = async (work) => { try { await work(); return true } catch { return false } }
+  it('rolls back failed tuning without losing a new name and makes Retry visible', async () => {
+    mockApp.runTask = async (work) => { try { await work(); return true } catch { return false } }
     const screen = render(wrap(<BuilderScreen />)); fireEvent.press(screen.getByRole('button', { name: messages.en['editor.open'] + ' · ' + sampleShow.cues.opening!.name })); fireEvent.press(screen.getByRole('button', { name: messages.en['use.editor.details'] })); fireEvent.changeText(screen.getByLabelText(messages.en['common.name']), 'https://example.com/song')
-    fireEvent.press(screen.getByRole('button', { name: messages.en['use.editor.audio'] }))
+    fireEvent.press(screen.getByRole('button', { name: messages.en['use.editor.audio'] })); await waitFor(() => expect(mockLibrary.updateCue).toHaveBeenCalledWith(sampleShow.id, 'opening', { name: 'https://example.com/song' }))
+    mockLibrary.updateCue.mockRejectedValueOnce(new Error('ENOSPC'))
     fireEvent(screen.getByRole('adjustable', { name: messages.en['editor.speed'] }), 'accessibilityAction', { nativeEvent: { actionName: 'increment' } })
     await waitFor(() => expect(screen.getByText(messages.en['editor.savedError'])).toBeTruthy())
     fireEvent.press(screen.getByRole('button', { name: messages.en['use.editor.details'] })); expect(screen.getByLabelText(messages.en['common.name']).props.value).toBe('https://example.com/song')
@@ -314,16 +315,14 @@ describe('connected OMS UI', () => {
     fireEvent.press(screen.getByRole('button', { name: messages.en['editor.open'] + ' · ' + sampleShow.cues.opening!.name }))
     fireEvent.press(screen.getByRole('button', { name: messages.en['use.editor.playback'] }))
     fireEvent.press(screen.getByRole('button', { name: messages.en['studio.fades'] }))
-    fireEvent.press(screen.getByRole('button', { name: messages.en['workflow.exactTiming'].replace('{name}', messages.en['editor.fadeIn']) }))
-    fireEvent.changeText(screen.getByDisplayValue('1.2'), '0.053')
-    fireEvent.press(screen.getByRole('button', { name: messages.en['common.saveField'].replace('{name}', messages.en['editor.fadeIn']) }))
+    fireEvent.changeText(screen.getByDisplayValue('1.2'), '0.053'); fireEvent(screen.getByDisplayValue('0.053'), 'blur')
     await waitFor(() => expect(mockLibrary.updateCue).toHaveBeenCalledWith(sampleShow.id, 'opening', { fadeInMs: 53 }))
   })
   it('uses canonical color names when songs are tagged manually', async () => {
     const screen = render(wrap(<BuilderScreen />))
     fireEvent.press(screen.getByRole('button', { name: messages.en['editor.open'] + ' · ' + sampleShow.cues.opening!.name }))
     fireEvent.press(screen.getByRole('button', { name: messages.en['use.editor.details'] }))
-    fireEvent.press(screen.getByRole('button', { name: messages.en['tag.red'] }))
+    fireEvent.press(screen.getByRole('button', { name: messages.en['song.tags'] })); fireEvent.press(screen.getByRole('button', { name: messages.en['tag.red'] }))
     await waitFor(() => expect(mockLibrary.updateCue).toHaveBeenCalledWith(sampleShow.id, 'opening', { colorToken: 'red' }))
   })
   it('makes recovery selection silent until a separate start action', () => {
@@ -399,9 +398,7 @@ describe('connected OMS UI', () => {
       fireEvent.press(screen.getByRole('button', { name: messages.en['use.editor.details'] }))
       fireEvent.changeText(screen.getByLabelText(messages.en['common.name']), 'Revised opening')
       fireEvent.press(screen.getAllByRole('button', { name: messages.en['workflow.backPlaylist'] })[0]!)
-      expect(alert).toHaveBeenCalledWith(messages.en['workflow.unsaved'], messages.en['workflow.unsavedHelp'], expect.any(Array))
-      const save = alert.mock.calls[0]![2]!.find((button) => button.text === messages.en['common.save'])!
-      await act(async () => save.onPress?.())
+      await waitFor(() => expect(screen.getByText(messages.en['editor.savedError'])).toBeTruthy()); expect(alert).not.toHaveBeenCalled()
       expect(screen.getByLabelText(messages.en['common.name']).props.value).toBe('Revised opening')
       expect(screen.queryByRole('button', { name: messages.en['editor.open'] + ' · ' + sampleShow.cues.bed!.name })).toBeNull()
     } finally { alert.mockRestore() }

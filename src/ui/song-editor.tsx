@@ -231,7 +231,7 @@ export function SongEditor({ cue, show, set, section, onSection, onOpenSong, onC
     const known = drawn(library).get(mediaUri)
     if (known) { setWaveform({ peaks: known, failed: false }); return undefined }
     let active = true; setWaveform(null)
-    const timer = setTimeout(() => { void library.waveform(mediaUri).then((peaks) => { drawn(library).set(mediaUri, peaks); if (active) setWaveform({ peaks, failed: false }) }).catch(() => { if (active) setWaveform({ peaks: [], failed: true }) }) }, WAVEFORM_WAIT_MS)
+    const timer = setTimeout(() => { void library.waveform(mediaUri).then((peaks) => { drawn(library).set(mediaUri, peaks); if (active) setWaveform({ peaks, failed: false }) }).catch(() => { if (active) setWaveform({ peaks: [], failed: true }) }) }, waveformVersion ? 0 : WAVEFORM_WAIT_MS)
     return () => { active = false; clearTimeout(timer) }
   }, [mediaUri, library, waveformVersion])
   useEffect(() => {
@@ -362,7 +362,7 @@ export function SongEditor({ cue, show, set, section, onSection, onOpenSong, onC
       {!keyboardVisible ? <Segments keepInline={viewport.width > viewport.height} options={(['audio', 'playback', 'details'] as const).map((value) => ({ value, label: t(`use.editor.${value}`) }))} selected={section} onChange={(value) => { commit(); onSection(value); scroll.current?.scrollTo({ y: 0, animated: false }) }} /> : null}
     </View>
     <View style={[uiStyles.row, { gap: space.md }]}><CoverTile title={draft.name} uri={artwork?.localUri} /><AppText accessibilityRole="header" accessibilityLabel={draft.name || cue.name} tone="heading" numberOfLines={2} maxFontSizeMultiplier={font.scale.stageMax} style={uiStyles.grow}>{draft.name || cue.name}</AppText></View>
-    {failure ? <StatusBanner title={t('studio.notSaved')} body={t('editor.savedError')} tone="warning"><Button label={t('common.retry')} disabled={blocked || saving} onPress={retry} />{failure.reason ? <Disclosure title={t('common.diagnostics')}><AppText selectable tone="caption">{failure.reason}</AppText></Disclosure> : null}</StatusBanner> : null}
+    {failure ? <StatusBanner title={t('studio.notSaved')} body={t('editor.savedError')} tone="warning"><Button label={t('common.retry')} disabled={blocked} onPress={retry} />{failure.reason ? <Disclosure title={t('common.diagnostics')}><AppText selectable tone="caption">{failure.reason}</AppText></Disclosure> : null}</StatusBanner> : null}
     {/* While someone types, the field itself says what is wrong; a notice above it would push it away. */}
     {stuck && !keyboardVisible ? <StatusBanner title={t(typedTiming === null ? 'song.stuckTime' : 'song.nameNeeded')} tone="warning"><Button label={t('workflow.discard')} disabled={blocked} onPress={discard} /></StatusBanner> : null}
     {playable ? null : <StatusBanner title={t('studio.missingAudio')} body={t('song.missingHelp')} tone="warning" />}

@@ -17,7 +17,7 @@ const mockLibrary = {
 const mockApp = {
   library: mockLibrary, show: sampleShow as Show, set: sampleShow.sets[0]!, busy: false, liveSession: false, error: null,
   clearError: jest.fn(), retryLastTask: jest.fn(), session: new ShowSession({ engine: null }).getState(),
-  previewState: null, preview: jest.fn(), pausePreview: jest.fn(), resumePreview: jest.fn(), scrub: jest.fn(), stopPreview: jest.fn().mockResolvedValue(undefined),
+  previewState: null, preview: jest.fn(), pausePreview: jest.fn(), resumePreview: jest.fn(), scrub: jest.fn(), setPreviewLevels: jest.fn(), previewPosition: { subscribe: () => () => undefined, get: () => null }, stopPreview: jest.fn().mockResolvedValue(undefined),
   beginRehearsal: jest.fn(), go: jest.fn(), panic: jest.fn(), stopAll: jest.fn(), pauseResume: jest.fn(), previous: jest.fn(), replay: jest.fn(), selectCue: jest.fn(), seek: jest.fn(), triggerHit: jest.fn(), exitShow: jest.fn(), prepareTouchSession: jest.fn(),
   libraryState: { status: 'ready', saving: false, shows: [] as readonly Show[], selectedShowId: '', selectedSetId: '', controllerProfiles: [], settings: DEFAULT_LIBRARY_SETTINGS },
   runTask: async (work: () => Promise<unknown>) => { try { await work(); return true } catch { return false } },
