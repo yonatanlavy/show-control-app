@@ -2146,6 +2146,8 @@ class ShowAudioService : MediaSessionService() {
     triggerGeneration = ShowAudioRuntime.nextGeneration()
     cancelPendingAutoWait()
     cancelAllDelayedActions()
+    // A Hit whose file is still being opened would begin now, after the press, and at full level. It never sounds.
+    if (contextual) voices.values.filterNot { it.player.isPlaying }.mapTo(mutableSetOf()) { it.id }.takeIf { it.isNotEmpty() }?.let { stopVoiceIds(it) }
     panicFadeCueId = fading
     if (contextual) panicFadeVoiceIds += voices.keys
     val durationMs = prepared?.panicFadeMs ?: DEFAULT_PANIC_MS
