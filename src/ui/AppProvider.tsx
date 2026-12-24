@@ -150,7 +150,8 @@ export function AppProvider({ children }: PropsWithChildren) {
   const checkStateRef = useRef(checkState)
   const [rehearsals] = useState(() => createRehearsalRecord()); const [rehearsalVersion, setRehearsalVersion] = useState(0)
   const deviceSettingsPending = useSyncExternalStore(subscribeDeviceSettingsActions, isDeviceSettingsActionPending, () => false)
-  const [pendingTaskCount, setPendingTaskCount] = useState(0); const busy = pendingTaskCount > 0 || session.nativeSessionPending === true || deviceSettingsPending; const [error, setErrorState] = useState<string | null>(null)
+  const [pendingTaskCount, setPendingTaskCount] = useState(0); const [backgroundTaskCount, setBackgroundTaskCount] = useState(0)
+  const busy = pendingTaskCount > 0 || backgroundTaskCount > 0 && libraryState.saving || session.nativeSessionPending === true || deviceSettingsPending; const [error, setErrorState] = useState<string | null>(null)
   const errorRef = useRef<string | null>(null)
   const setError = useCallback((next: string | null) => { errorRef.current = next; setErrorState(next) }, [])
   const pendingWorkRef = useRef(0); const armingRef = useRef(false); const criticalPreparationRef = useRef(false); const failedTaskRef = useRef<(() => Promise<unknown>) | null>(null)
@@ -261,13 +262,15 @@ export function AppProvider({ children }: PropsWithChildren) {
     return () => { inputs.remove(); health.remove(); scan.remove() }
   }, [libraryState.controllerProfiles, liveSession, show?.controllerProfileId, showSession])
   const runTask = useCallback(async (work: () => Promise<unknown>, options?: FeedbackOptions, preserveFeedback = false): Promise<boolean> => {
-    pendingWorkRef.current += 1; setPendingTaskCount((count) => count + 1)
+    const background = options?.background === true; const count = background ? setBackgroundTaskCount : setPendingTaskCount
+    if (!background) pendingWorkRef.current += 1
+    count((value) => value + 1)
     if (!preserveFeedback) { setError(null); setFeedback(null) }
     // Foreground download recovery may finish after a picker/import fails.
     // Only the failed operation itself can clear its stored retry callback.
     try { const result = await work(); if (!mountedRef.current) return false; if (failedTaskRef.current === work) failedTaskRef.current = null; const notice = options?.silent || result === null ? null : options?.describe?.(result) ?? (options?.message ? { message: options.message, values: options.values } : null); if (!preserveFeedback && notice) setFeedback({ id: ++feedbackId.current, at: performance.now(), ...notice, ...(options?.undo ? { undo: options.undo } : {}) }); return true }
-    catch (failure) { if (mountedRef.current) { const cancelled = failure instanceof Error && failure.name === 'AbortError'; if (!cancelled && (!preserveFeedback || (!failedTaskRef.current && errorRef.current === null))) { failedTaskRef.current = work; setError(failure instanceof Error ? failure.message : String(failure)) } else if (cancelled && failedTaskRef.current === work) failedTaskRef.current = null }; return false }
-    finally { pendingWorkRef.current -= 1; if (mountedRef.current) setPendingTaskCount((count) => Math.max(0, count - 1)) }
+    catch (failure) { if (mountedRef.current) { const cancelled = failure instanceof Error && failure.name === 'AbortError' || background && isCriticalSessionActive(); if (!cancelled && (!preserveFeedback || (!failedTaskRef.current && errorRef.current === null))) { failedTaskRef.current = work; setError(failure instanceof Error ? failure.message : String(failure)) } else if (cancelled && failedTaskRef.current === work) failedTaskRef.current = null }; return false }
+    finally { if (!background) pendingWorkRef.current -= 1; if (mountedRef.current) count((value) => Math.max(0, value - 1)) }
   }, [setError])
   const refreshControllers = useCallback(async () => {
     if (isCriticalSessionActive()) throw new Error('REMOTE_SETUP_ARMED')
@@ -297,7 +300,7 @@ export function AppProvider({ children }: PropsWithChildren) {
   }, [previewController, refreshControllers])
   useEffect(() => {
     if (libraryState.status !== 'ready') return
-    const recover = () => { if (!isCriticalSessionActive()) void runTask(() => MusicDownloads.recover(library), { silent: true }, true) }
+    const recover = () => { if (!isCriticalSessionActive()) void runTask(() => MusicDownloads.recover(library), { silent: true, background: true }, true) }
     recover()
     const subscription = AppState.addEventListener('change', (state) => { if (state === 'active') recover() })
     return () => subscription.remove()

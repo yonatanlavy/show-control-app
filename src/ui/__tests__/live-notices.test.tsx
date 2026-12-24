@@ -10,7 +10,7 @@ import { AppProvider, useApp } from '../AppProvider'
 import { useTaskFeedback } from '../feedback'
 
 const mockAudioListeners = new Set<(event: EngineEvent) => void>()
-const mockPrepare = jest.fn(); const mockShutdown = jest.fn(); const mockDispatch = jest.fn()
+const mockRecover = jest.fn(); const mockPrepare = jest.fn(); const mockShutdown = jest.fn(); const mockDispatch = jest.fn()
 let mockState: NativeRunState
 const mockEngine = { prepare: (...args: unknown[]) => mockPrepare(...args), dispatch: (...args: unknown[]) => mockDispatch(...args), shutdown: () => mockShutdown(), getState: async () => mockState,
   subscribe: (listener: (event: EngineEvent) => void) => { mockAudioListeners.add(listener); return { remove: () => { mockAudioListeners.delete(listener) } } } }
@@ -21,7 +21,7 @@ jest.mock('../../../modules/show-audio', () => ({ __esModule: true, default: { a
 jest.mock('../../../modules/show-controller', () => ({ __esModule: true, default: { isAvailable: () => false } }))
 jest.mock('../../../modules/show-voice', () => ({ VoiceNative: { getStatus: async () => ({ available: false }), subscribe: () => ({ remove: () => undefined }), disarm: async () => undefined } }))
 jest.mock('../../../modules/show-visual', () => ({ __esModule: true, default: { configure: async () => undefined } }))
-jest.mock('../../music/downloads', () => ({ MusicDownloads: { recover: async () => undefined } }))
+jest.mock('../../music/downloads', () => ({ MusicDownloads: { recover: () => mockRecover() } }))
 
 let app: ReturnType<typeof useApp>; let notices: ReturnType<typeof useTaskFeedback>
 function Probe() { const value = useApp(); const feedback = useTaskFeedback(); useEffect(() => { app = value; notices = feedback }, [value, feedback]); return null }
@@ -34,7 +34,7 @@ async function start() {
   emit(playing(2))
 }
 beforeEach(() => {
-  jest.clearAllMocks(); mockAudioListeners.clear(); mockPrepare.mockReset().mockResolvedValue(undefined); mockShutdown.mockReset().mockResolvedValue(undefined); mockDispatch.mockReset().mockResolvedValue(undefined)
+  jest.clearAllMocks(); mockAudioListeners.clear(); mockRecover.mockReset().mockResolvedValue(undefined); mockPrepare.mockReset().mockResolvedValue(undefined); mockShutdown.mockReset().mockResolvedValue(undefined); mockDispatch.mockReset().mockResolvedValue(undefined)
   mockState = playing(1, { phase: 'ready', currentCueId: '', currentCueIndex: -1, nextCueId: 'song-2', nextCueIndex: 1, activeVoiceCount: 0, mainSequenceVoiceCount: 0, generation: 3 })
   setCriticalSessionActive(false); Object.defineProperty(AppState, 'currentState', { configurable: true, value: 'active' })
 })
@@ -79,5 +79,15 @@ describe('notices during a show', () => {
     expect(app.session.phase).toBe('idle')
     await act(async () => { expect(await app.beginRehearsal()).toBe(true) })
     expect(app).toMatchObject({ blackout: false, touchGuard: false })
+  })
+  it('lets a show start while a song is still downloading, and does not report the pause of that download on stage', async () => {
+    let fail!: (error: Error) => void; mockRecover.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => { fail = reject }))
+    render(<I18nProvider><AppProvider><Probe /></AppProvider></I18nProvider>); await act(async () => undefined)
+    expect(mockRecover).toHaveBeenCalledTimes(1); expect(app.busy).toBe(false)
+    await act(async () => { expect(await app.beginRehearsal()).toBe(true) }); expect(app.session.phase).toBe('ready')
+    // The download notices the running show and steps back. It is looked at again when the show is over.
+    await act(async () => { fail(new Error('library.armed')) })
+    expect(notices.failure).toBeNull()
+    await act(async () => { expect(await app.exitShow()).toBe(true) }); expect(mockRecover).toHaveBeenCalledTimes(2)
   })
 })

@@ -9,7 +9,9 @@ export interface TaskFeedback extends TaskMessage { readonly id: number; /** Whe
  * A notice covers part of the screen, so a task shows one only when it says something the screen does not:
  * pass `message`, or `describe` when the words depend on the result. Without either it finishes quietly.
  */
-export interface FeedbackOptions { readonly message?: MessageKey; readonly values?: TranslationValues; readonly describe?: (result: unknown) => TaskMessage | null; readonly undo?: (() => Promise<unknown>) | undefined; readonly silent?: boolean }
+export interface FeedbackOptions { readonly message?: MessageKey; readonly values?: TranslationValues; readonly describe?: (result: unknown) => TaskMessage | null; readonly undo?: (() => Promise<unknown>) | undefined; readonly silent?: boolean
+  /** Work that only waits, for example for a download. It never closes a key or keeps a show from starting. */
+  readonly background?: boolean }
 export interface TaskFailure { readonly detail: string; readonly busy: boolean; readonly retry: () => void; readonly dismiss?: (() => void) | undefined }
 export const FeedbackContext = createContext<{ feedback: TaskFeedback | null; dismiss: () => void; undo: () => void; failure?: TaskFailure | null }>({ feedback: null, dismiss: () => undefined, undo: () => undefined })
 export const useTaskFeedback = () => useContext(FeedbackContext)
