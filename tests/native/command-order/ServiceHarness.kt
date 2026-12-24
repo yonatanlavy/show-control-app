@@ -48,6 +48,7 @@ internal class CommandOrderService(mode: String = "oms") {
   var refuseNext = false
   /** Runs while the next song is being prepared, like a button pressed at exactly that moment. */
   var whilePreparing: () -> Unit = {}
+  /** False sends commands that were spoken during an earlier run. */
   var contextIsCurrent = true
 
   enum class TriggerOrigin { MAIN_STACK, HIT }
@@ -68,7 +69,6 @@ internal class CommandOrderService(mode: String = "oms") {
   private fun requireSystemAudioAvailable() = Unit
   private fun updateTransportPlayback() = Unit
   private fun scheduleProgress() = Unit
-  private fun validateSemanticContext(command: JSONObject) { if (!contextIsCurrent) throw NativeCommandException("STALE_SESSION", "Replaced") }
   private fun scheduleDelayedAction(cue: Any?, delayMs: Long, generation: Long, reservationHeld: Boolean, fire: () -> Unit) { log += "later $delayMs" }
   private fun emitSemanticReceipt(command: JSONObject, result: String) { log += "$result ${command.optString("type")}" }
   private fun syncGoIndex(cueId: String) { goIndex = 1 }
@@ -93,7 +93,8 @@ internal class CommandOrderService(mode: String = "oms") {
   }
   /** A remote, the notification, the lock screen or a spoken command. Only the first three carry an epoch. */
   fun remote(type: String, epoch: Long? = NativeRemoteCoordinator.commandEpoch(type), delayMs: Long = 0) {
-    dispatchSemantic("{\"type\":\"$type\"" + (epoch?.let { ",\"controllerEpoch\":$it" } ?: "") + ",\"delayMs\":$delayMs}", {}, { _, _ -> })
+    val spokenFor = if (contextIsCurrent) "" else ",\"generation\":0"
+    dispatchSemantic("{\"type\":\"$type\"" + (epoch?.let { ",\"controllerEpoch\":$it" } ?: "") + spokenFor + ",\"delayMs\":$delayMs}", {}, { _, _ -> })
   }
   /** Runs everything that is waiting and returns what happened since the last call. */
   fun settle(): List<String> { commands.run(); main.run(); return log.toList().also { log.clear() } }
@@ -103,6 +104,8 @@ internal class CommandOrderService(mode: String = "oms") {
   // ACTUAL_EXECUTE
 
   // ACTUAL_SEMANTIC
+
+  // ACTUAL_CONTEXT
 
   // ACTUAL_ADOPT
 }

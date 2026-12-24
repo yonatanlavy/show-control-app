@@ -14,6 +14,7 @@ public final class ShowVoiceModule: Module {
   private var epoch = 0
   private var generation = -1
   private var selectedCue = ""
+  private var acceptedCommands = -1
   private var boundSnapshot: [String: String] = [:]
   private var lastAction: Double = -.greatestFiniteMagnitude
   private var observations: [NSObjectProtocol] = []
@@ -142,7 +143,7 @@ public final class ShowVoiceModule: Module {
     rules = (snapshot["voiceRules"] as? [[String: Any]] ?? []).filter { $0["enabled"] as? Bool == true && $0["locale"] as? String == language }
     guard !rules.isEmpty else {throw VoiceError.noRules}
     for key in ["showId", "setId", "revisionId"] { guard let id = snapshot[key] as? String, !id.isEmpty else { throw VoiceError.noRules }; boundSnapshot[key] = id }
-    removeTap(); model = bridge; locale = language; epoch += 1; generation = -1; selectedCue = ""; lastAction = -.greatestFiniteMagnitude
+    removeTap(); model = bridge; locale = language; epoch += 1; generation = -1; selectedCue = ""; acceptedCommands = -1; lastAction = -.greatestFiniteMagnitude
     let capturedEpoch = epoch
     let input = engine.inputNode; let source = input.outputFormat(forBus: 0)
     guard let destination = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false),
@@ -173,14 +174,14 @@ public final class ShowVoiceModule: Module {
     let window = samples; samples.removeAll(); silenceFrames = 0
     guard !pending else {captureLock.unlock(); return}; pending = true; captureLock.unlock()
     DispatchQueue.main.async {
-      let capturedGeneration = self.generation; let selection = self.selectedCue; let language = self.locale
+      let heard = self.moment(); let language = self.locale
       self.inference.async {
         let data = window.withUnsafeBufferPointer {Data(buffer: $0)}
         let result = bridge.transcribeSamples(data, language: language)
         DispatchQueue.main.async {
           self.captureLock.lock(); self.pending = false; self.captureLock.unlock()
-          guard self.armed, self.epoch == capturedEpoch, self.generation == capturedGeneration, self.selectedCue == selection else {return}
-          self.recognized(result["text"] as? String ?? "", confidence: (result["confidence"] as? NSNumber)?.doubleValue ?? 0)
+          guard self.armed, self.epoch == capturedEpoch else {return}
+          self.recognized(result["text"] as? String ?? "", confidence: (result["confidence"] as? NSNumber)?.doubleValue ?? 0, heard: heard)
         }
       }
     }
@@ -190,22 +191,25 @@ public final class ShowVoiceModule: Module {
       .components(separatedBy: CharacterSet.punctuationCharacters.union(.symbols)).joined(separator: " ")
       .components(separatedBy: .whitespacesAndNewlines).filter {!$0.isEmpty}.joined(separator: " ")
   }
-  private func recognized(_ text: String, confidence: Double) {
+  private func moment() -> SpeechMoment { SpeechMoment(generation: generation, song: selectedCue, commands: acceptedCommands) }
+  private func recognized(_ text: String, confidence: Double, heard: SpeechMoment) {
     let now = ProcessInfo.processInfo.systemUptime * 1000
     emit(["transcript": String(text.prefix(1000)), "confidence": confidence, "monotonicMs": now])
     guard confidence >= 0.45, generation >= 0 else {return}
     let phrase = " " + normalize(text) + " "
     let matching = rules.filter {rule in
       let scope = rule["cueId"] as? String
-      guard scope == nil || scope == selectedCue else {return false}
+      guard scope == nil || scope == heard.song else {return false}
       return (rule["phrases"] as? [String] ?? []).contains { let word = normalize($0); return !word.isEmpty && phrase.contains(locale == "ja" ? word : " " + word + " ") }
     }
     let scoped = matching.filter {$0["cueId"] as? String != nil}
     let matches = scoped.isEmpty ? matching : scoped
     guard matches.count == 1 else {if matches.count > 1 {detail = "Ambiguous voice phrase; no command fired"; emit()}; return}
     guard now - lastAction >= 2000, var command = matches[0]["action"] as? [String: Any] else {return}
-    lastAction = now; command["delayMs"] = matches[0]["delayMs"] as? Int ?? 0; command["eventId"] = "voice:\(epoch):\(Int(now))"; command["generation"] = generation
-    command["capturedCueId"] = selectedCue
+    let delayMs = matches[0]["delayMs"] as? Int ?? 0
+    guard phraseStillCounts(heard: heard, now: moment(), type: command["type"] as? String ?? "", delayMs: delayMs) else {return}
+    lastAction = now; command["delayMs"] = delayMs; command["eventId"] = "voice:\(epoch):\(Int(now))"; command["generation"] = heard.generation
+    command["capturedCueId"] = heard.song
     let eventId = command["eventId"] as? String ?? ""
     if awaitingReceipts.count >= 128 { awaitingReceipts.removeAll() }
     awaitingReceipts[eventId] = command["type"] as? String ?? ""
@@ -224,6 +228,7 @@ public final class ShowVoiceModule: Module {
     guard ["showId", "setId", "revisionId"].allSatisfy({ value[$0] as? String == boundSnapshot[$0] }) else { stop("Voice disarmed because the prepared playlist revision changed"); return }
     if let next = value["generation"] as? Int { generation = next }
     selectedCue = value["selectedCueId"] as? String ?? selectedCue
+    if let commands = value["nativeCommandId"] as? Int { acceptedCommands = commands }
   }
   private func removeTap() {engine.stop(); if tapped {engine.inputNode.removeTap(onBus: 0); tapped = false}}
   private func mediaServicesChanged(_ reason: String, recreateEngine: Bool) {

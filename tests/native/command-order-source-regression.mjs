@@ -33,6 +33,7 @@ try {
     .replace('  // ACTUAL_DISPATCH', () => between(source, '  internal fun dispatchCommand(', '  internal fun shutdownEngine('))
     .replace('  // ACTUAL_EXECUTE', () => between(source, '  private fun executeCommand(', '  internal fun getRunState('))
     .replace('  // ACTUAL_SEMANTIC', () => between(source, '  internal fun dispatchSemantic(', '  private fun executeSemantic('))
+    .replace('  // ACTUAL_CONTEXT', () => between(source, '  private fun validateSemanticContext(', '  private fun currentBackTarget('))
     .replace('  // ACTUAL_ADOPT', () => between(source, '  private fun adoptVoice(', '  private fun finishVoice('));
   fs.mkdirSync(path.join(root, '.native-check'), { recursive: true });
   const output = fs.mkdtempSync(path.join(root, '.native-check/command-order-source-'));
