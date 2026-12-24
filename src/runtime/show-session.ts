@@ -1,9 +1,11 @@
 import {
+  outputRoutes,
   SerializedCommandRouter,
   type AudioEngine,
   type EngineCommand,
   type EngineEvent,
   type NativeRunState,
+  type OutputRoute,
   type PreparedNativeSession,
   type ResumePoint,
   type SessionPurpose,
@@ -48,6 +50,8 @@ export interface ShowSessionState {
   readonly countdownRemainingMs: number;
   readonly nativeGeneration: number;
   readonly playbackRate: number;
+  /** Which of the phone's outputs carries the sound; empty when the phone does not say. */
+  readonly outputRoute?: OutputRoute | '';
   readonly activeVoiceCount: number;
   readonly hasPendingActions?: boolean | null;
   readonly mainSequenceVoiceCount?: number | null;
@@ -134,6 +138,7 @@ function initialState(engineAvailable: boolean, detail: string): ShowSessionStat
     countdownRemainingMs: 0,
     nativeGeneration: 0,
     playbackRate: 1,
+    outputRoute: '',
     activeVoiceCount: 0,
     hasPendingActions: null,
     mainSequenceVoiceCount: null,
@@ -784,6 +789,7 @@ export class ShowSession {
           activeVoiceCount: event.activeVoiceCount,
           countdownRemainingMs: event.phase === 'interrupted' ? 0 : event.countdownRemainingMs,
           playbackRate: event.playbackRate ?? 1,
+          outputRoute: outputRoutes.find((route) => route === event.outputRoute) ?? '',
           lastEvent: event,
         });
         return;
@@ -932,6 +938,7 @@ export class ShowSession {
       nativeGeneration: 0,
       countdownRemainingMs: 0,
       playbackRate: 1,
+      outputRoute: '',
       activeVoiceCount: 0,
       hasPendingActions: null,
       mainSequenceVoiceCount: null,

@@ -33,7 +33,7 @@ This document governs engineering behavior, QA, release evidence, and the operat
 | Audio interruption/focus loss | Follow native safe stop policy; mark interrupted; keep the measured place; require deliberate resume | Continue or resume secretly |
 | Short sound that only asks others to duck (notification chime, navigation prompt) | Keep the show playing at its own level | Stop or turn down a live song for a chime |
 | Do Not Disturb changes while media stays audible | Keep playing; stop only for muted media or total silence | Stop a healthy show because a schedule changed |
-| Route loss/change | Safe stop/fade; show old/new route and uncertainty; return through recovery/preflight | Silently reroute to speaker or resume |
+| Route loss/change | Safe stop/fade; show old/new route and uncertainty; name the output that carries the sound now; return through recovery/preflight | Silently reroute to speaker or resume |
 | Controller disconnect | Keep touch controls; warn; allow reconnect/test or continue by touch | Exit Run or disable panic |
 | Healthy app background/lock | Continue playback and supported control through iOS audio background/remote commands or Android MediaSessionService; keep exact state | Suspend merely because UI is hidden, or claim verified before device gates pass |
 | Calls/Siri/alarms/audio-focus loss | Enter Interrupted/safe state; one touch on **Get ready** prepares the same run at the same place in silence, and a separate GO starts it. While the call is active the attempt is refused and the place is kept | Auto-resume after the interruption, or let a remote alone restart sound |

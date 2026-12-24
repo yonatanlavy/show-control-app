@@ -62,6 +62,10 @@ export interface NativePreviewState {
   readonly trimOutMs: number;
 }
 
+/** Where the sound goes. Native names it; the app only repeats it. */
+export const outputRoutes = ['speaker', 'wired', 'usb', 'bluetooth', 'hdmi', 'airplay', 'other'] as const;
+export type OutputRoute = typeof outputRoutes[number];
+
 /** Cue-relative place in the immutable order. Null position means the cue's beginning. */
 export interface ResumePoint {
   readonly cueId: Id;
@@ -83,6 +87,8 @@ export interface NativeRunState {
   readonly revisionId?: Id;
   readonly transportMode: 'legacyCueStack' | 'oms';
   readonly sessionPurpose?: SessionPurpose;
+  /** Observed at preparation and whenever it changes. Absent when unknown and on older bridges. It names the phone's output, never proof that a speaker or a mixer plays. */
+  readonly outputRoute?: OutputRoute;
   readonly phase: 'ready' | 'playing' | 'paused' | 'fading' | 'stopped' | 'interrupted';
   readonly selectedCueId: Id;
   readonly currentCueId: Id;

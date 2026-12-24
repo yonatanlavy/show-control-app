@@ -207,6 +207,10 @@ class ShowAudioService : MediaSessionService() {
   private val processors = CopyOnWriteArrayList<PcmGainEnvelopeProcessor>()
   private val hasActiveVoices = AtomicBoolean(false)
   private val knownRoute = AtomicReference("unknown")
+  private var outputRoute: String? = null // Command looper.
+  private val routedAttributes by lazy {
+    android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build()
+  }
 
   private lateinit var audioManager: AudioManager
   private lateinit var transportPlayer: ExoPlayer
@@ -253,6 +257,8 @@ class ShowAudioService : MediaSessionService() {
       if (prepared == null || destroyed || shutdownRequested) return
       observeSystemAudioPolicy()
       refreshBackgroundNotification()
+      // The phone's own output switcher can move the sound without any device coming or going.
+      if (observeOutputRoute()) emitRunState()
       scheduleSystemAudioCheck()
     }
   }
@@ -642,6 +648,7 @@ class ShowAudioService : MediaSessionService() {
         // An owner that is already going away must not leave the mode on behind it.
         if (!destroyed && !shutdownRequested) ShowQuietMode.activate(this, next.quietMode && next.sessionPurpose == "performance")
         updateTransportPlayback()
+        observeOutputRoute()
         preparingSnapshot = false
         emit(mapOf("type" to "STATE", "state" to "ready"))
         emitRunState()
@@ -1467,7 +1474,8 @@ class ShowAudioService : MediaSessionService() {
       "transitionRefusal" to lastRootRefusal, "fadingCueId" to panicFadeCueId.orEmpty(),
       "resumePoint" to resumePoint?.let { mapOf("cueId" to it.cueId, "positionMs" to it.positionMs, "durationMs" to it.durationMs) },
       "backTarget" to currentBackTarget()?.let { back -> show?.cueOrder?.getOrNull(back.index)?.let { id -> mapOf("cueId" to id, "positionMs" to back.place?.positionMs, "durationMs" to back.place?.durationMs) } },
-      "countdownRemainingMs" to remaining, "playbackRate" to (mainCueId?.let { show?.audio?.get(it)?.playbackRate } ?: 1.0), "nativeCommandId" to nativeSequence)
+      "countdownRemainingMs" to remaining, "playbackRate" to (mainCueId?.let { show?.audio?.get(it)?.playbackRate } ?: 1.0), "nativeCommandId" to nativeSequence) +
+      listOfNotNull(outputRoute?.let { "outputRoute" to it })
   }
 
   private fun emitRunState() {
@@ -2745,6 +2753,7 @@ class ShowAudioService : MediaSessionService() {
     commands.postAtFrontOfQueue {
       if (destroyed || shutdownRequested || !ShowAudioRuntime.isCurrent(this)) return@postAtFrontOfQueue
       if (!interruptionGate.isCurrentInterruption(interruptionEpoch)) return@postAtFrontOfQueue
+      observeOutputRoute()
       captureInterruptionPoint()
       safeStopInternal(reason, emitInterruption = previewMode)
       recoveryRequired = true
@@ -2766,6 +2775,16 @@ class ShowAudioService : MediaSessionService() {
     .filter { it.isSink }
     .map { "type-${it.type}" }.sorted().joinToString(separator = "+")
     .ifBlank { "none" }
+
+  /** True when the sound now goes somewhere else. Naming the output must never get in the way of playing. */
+  private fun observeOutputRoute(): Boolean {
+    val routed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { audioManager.getAudioDevicesForAttributes(routedAttributes) }.getOrNull().orEmpty() else emptyList()
+    val devices = routed.ifEmpty { runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList() }.getOrNull().orEmpty() }
+    val observed = outputRouteOf(devices.map { it.type })
+    if (observed == outputRoute) return false
+    outputRoute = observed
+    return true
+  }
 
   private fun readSystemAudioObservation(): SystemAudioObservation {
     val filter = runCatching {

@@ -217,6 +217,7 @@ public final class ShowAudioModule: Module {
   private var mainCueId: String?
   private var mainVoiceId: String?
   private var mainSound = SoundingClock()
+  private var currentOutput: OutputRoute?
   /// While interrupted: where the show stopped. While Ready: where the next
   /// deliberate GO begins. Only a main start consumes it.
   private var resumePoint: ResumePoint?
@@ -535,6 +536,7 @@ public final class ShowAudioModule: Module {
       emergencyLock.unlock()
     }) else { throw error(24, "Audio was interrupted during preparation; prepare again deliberately") }
     installRemoteCommands()
+    currentOutput = outputRoute(ports: AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portType))
     preparingSnapshot = false
     updateNowPlaying(state: .paused)
     emit(["type": "STATE", "state": "ready"])
@@ -1126,7 +1128,7 @@ public final class ShowAudioModule: Module {
     let legacyPlaying = transportMode != "oms" && (!voices.isEmpty || !pendingActions.isEmpty)
     let phase = !prepared ? "stopped" : safetyState != .normal || !audioSessionGate.permitsPlayback ? "interrupted" : paused ? "paused" : transitioning ? "fading" : mainPlaying || legacyPlaying || transportMode == "oms" && mainCueId != nil ? "playing" : selected.isEmpty ? "stopped" : "ready"
     let back = currentBackTarget().flatMap { target in target.index < cueOrder.count ? ["cueId": cueOrder[target.index], "positionMs": target.place?.positionMs as Any? ?? NSNull(), "durationMs": target.place?.durationMs as Any? ?? NSNull()] as [String: Any] : nil }
-    return ["type": "RUN_STATE", "generation": runGeneration, "monotonicMs": monotonicNow * 1_000, "transportMode": transportMode, "sessionPurpose": sessionPurpose, "phase": phase,
+    var state: [String: Any] = ["type": "RUN_STATE", "generation": runGeneration, "monotonicMs": monotonicNow * 1_000, "transportMode": transportMode, "sessionPurpose": sessionPurpose, "phase": phase,
       "showId": showId, "setId": setId, "revisionId": revisionId,
       "selectedCueId": selected, "currentCueId": mainCueId ?? "", "nextCueId": nativeNextIndex < cueOrder.count ? cueOrder[nativeNextIndex] : "",
       "currentCueIndex": mainCueId == nil ? -1 : selectedIndex, "nextCueIndex": nativeNextIndex, "activeVoiceCount": voices.count,
@@ -1136,6 +1138,8 @@ public final class ShowAudioModule: Module {
       "resumePoint": resumePoint.map { ["cueId": $0.cueId, "positionMs": $0.positionMs as Any? ?? NSNull(), "durationMs": $0.durationMs as Any? ?? NSNull()] as [String: Any] } as Any? ?? NSNull(),
       "backTarget": back as Any? ?? NSNull(),
       "countdownRemainingMs": remaining * 1000, "nativeCommandId": nativeSequence, "playbackRate": mainCueId.flatMap { cues[$0] }.map { number($0, "playbackRate", default: 1).doubleValue } ?? 1]
+    if let currentOutput { state["outputRoute"] = currentOutput.rawValue }
+    return state
   }
 
   private func emitRunState() {
@@ -2413,6 +2417,9 @@ public final class ShowAudioModule: Module {
     let previous = previousRoute?.outputs.first?.portType.rawValue ?? "unknown"
     let currentRoute = AVAudioSession.sharedInstance().currentRoute
     let current = currentRoute.outputs.first?.portType.rawValue ?? "none"
+    // Last on every path, so the screen names the new output also when nothing has to stop any more.
+    let output = outputRoute(ports: currentRoute.outputs.map(\.portType))
+    defer { commandQueue.async { self.observeOutput(output) } }
     let rawReason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt ?? 0
     let reason = AVAudioSession.RouteChangeReason(rawValue: rawReason)
 
@@ -2437,6 +2444,12 @@ public final class ShowAudioModule: Module {
         "reason": reason?.rawValue ?? 0,
       ])
     }
+  }
+
+  private func observeOutput(_ output: OutputRoute?) {
+    guard prepared, output != currentOutput else { return }
+    currentOutput = output
+    emitRunState()
   }
 
   private func handleMediaServicesLost(epoch: UInt64) {
