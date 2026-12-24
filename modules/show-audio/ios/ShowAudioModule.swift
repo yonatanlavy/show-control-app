@@ -176,6 +176,9 @@ private final class RootAdmission {
 
 public final class ShowAudioModule: Module {
   private let commandQueue = DispatchQueue(label: "app.showcontrol.audio.commands", qos: .userInteractive)
+  /// Drawing the wave of a long song or checking a big file takes seconds. Expo runs the functions of every module one after another on one queue,
+  /// so there every press on the screen, Fade out all too, would wait for it.
+  private let fileQueue = DispatchQueue(label: "app.showcontrol.audio.files", qos: .userInitiated)
   private let rootPreparationQueue = DispatchQueue(label: "app.showcontrol.audio.root-preparation", qos: .userInitiated)
   private let emergencyQueue = DispatchQueue(label: "app.showcontrol.audio.emergency", qos: .userInteractive)
   private let admissionLock = NSLock()
@@ -379,9 +382,9 @@ public final class ShowAudioModule: Module {
       guard let command = try self.decodeObject(json) else { throw self.error(2, "Invalid semantic command") }
       try self.commandQueue.sync { try self.admitSemantic(command) }
     }
-    AsyncFunction("probeMedia") { (uri: String) in try self.probeMedia(uri) }
-    AsyncFunction("sha256File") { (uri: String) in try self.hashFile(uri) }
-    AsyncFunction("waveform") { (uri: String, buckets: Int) in try self.waveform(uri, buckets: buckets) }
+    AsyncFunction("probeMedia") { (uri: String) in try self.probeMedia(uri) }.runOnQueue(self.fileQueue)
+    AsyncFunction("sha256File") { (uri: String) in try self.hashFile(uri) }.runOnQueue(self.fileQueue)
+    AsyncFunction("waveform") { (uri: String, buckets: Int) in try self.waveform(uri, buckets: buckets) }.runOnQueue(self.fileQueue)
     AsyncFunction("previewCue") { (json: String, positionMs: Double, initialPaused: Bool) in
       try self.commandQueue.sync {
         guard !self.prepared || self.previewMode else { throw self.error(20, "Disarm before auditioning edits") }

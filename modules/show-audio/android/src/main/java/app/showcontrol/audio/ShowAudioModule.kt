@@ -10,11 +10,22 @@ import android.os.Looper
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.util.concurrent.Executors
 
 /** Expo bridge only. Playback ownership stays in [ShowAudioService]. */
 class ShowAudioModule : Module() {
   @Volatile private var emitterActive = true
   private val engineEmitter: (Map<String, Any?>) -> Unit = ::emit
+  private val files = Executors.newSingleThreadExecutor()
+
+  /**
+   * Drawing the wave of a long song or checking a big file takes seconds. Expo runs the functions of every module one after another on one queue, so
+   * there every press on the screen, Fade out all too, would wait for it. The words of a failure are the ones Expo gives: the app reads them.
+   */
+  private fun readFile(name: String, promise: Promise, work: (Context) -> Any) = files.execute {
+    try { promise.resolve(work(requireNotNull(appContext.reactContext).applicationContext)) }
+    catch (error: Throwable) { promise.reject("ERR_AUDIO_FILE", "Call to function 'ShowAudio.$name' has been rejected.\n→ Caused by: ${error.localizedMessage ?: error}", error) }
+  }
 
   override fun definition() = ModuleDefinition {
     Name("ShowAudio")
@@ -23,7 +34,7 @@ class ShowAudioModule : Module() {
       // A previous process may have died while its show kept the phone quiet.
       appContext.reactContext?.applicationContext?.let { context -> Thread({ ShowQuietMode.releaseAbandoned(context) }, "ShowQuietModeCleanup").start() }
     }
-    OnDestroy { emitterActive = false; ShowAudioRuntime.unbindEmitter(engineEmitter) }
+    OnDestroy { emitterActive = false; ShowAudioRuntime.unbindEmitter(engineEmitter); files.shutdown() }
 
     AsyncFunction("prepare") { snapshotJson: String, promise: Promise ->
       val context = appContext.reactContext?.applicationContext
@@ -75,9 +86,9 @@ class ShowAudioModule : Module() {
       ShowAudioRuntime.openBackgroundSettings(appContext.currentActivity, target, { promise.resolve(it) }, { code, message -> promise.reject(code, message, null) })
     }
     AsyncFunction("dispatchSemantic") { json: String, promise: Promise -> ShowAudioRuntime.semantic(json, { promise.resolve(null) }, { code, message -> promise.reject(code, message, null) }) }
-    AsyncFunction("probeMedia") { uri: String -> AudioFileTools.probe(requireNotNull(appContext.reactContext).applicationContext, uri) }
-    AsyncFunction("sha256File") { uri: String -> AudioFileTools.hash(requireNotNull(appContext.reactContext).applicationContext, uri) }
-    AsyncFunction("waveform") { uri: String, buckets: Int -> AudioFileTools.waveform(requireNotNull(appContext.reactContext).applicationContext, uri, buckets) }
+    AsyncFunction("probeMedia") { uri: String, promise: Promise -> readFile("probeMedia", promise) { AudioFileTools.probe(it, uri) } }
+    AsyncFunction("sha256File") { uri: String, promise: Promise -> readFile("sha256File", promise) { AudioFileTools.hash(it, uri) } }
+    AsyncFunction("waveform") { uri: String, buckets: Int, promise: Promise -> readFile("waveform", promise) { AudioFileTools.waveform(it, uri, buckets) } }
     AsyncFunction("previewCue") { json: String, positionMs: Double, initialPaused: Boolean, promise: Promise -> ShowAudioRuntime.preview(requireNotNull(appContext.reactContext).applicationContext, json, positionMs.toLong(), initialPaused, engineEmitter, { promise.resolve(null) }, { code, message -> promise.reject(code, message, null) }) }
     AsyncFunction("seekPreview") { positionMs: Double, promise: Promise -> ShowAudioRuntime.seekPreview(positionMs.toLong(), { promise.resolve(null) }, { code, message -> promise.reject(code, message, null) }) }
     AsyncFunction("pausePreview") { promise: Promise -> ShowAudioRuntime.setPreviewPaused(true, { promise.resolve(null) }, { code, message -> promise.reject(code, message, null) }) }
