@@ -78,6 +78,8 @@ fun main() {
     refuseNext = true; remote("GO"); expect(settle(), "rejected GO")
     remote("PREVIOUS"); expect(settle(), "PREVIOUS", "accepted PREVIOUS")
     refuseNext = true; remote("GO", epoch = null); expect(settle(), "rejected GO")
+    // So is a spoken command that was meant for the song before this one.
+    contextIsCurrent = false; remote("GO", epoch = null); expect(settle(), "rejected GO"); contextIsCurrent = true
     send(1, "GO"); expect(settle(), "GO", "ok 1")
   }
   // With no prepared show there is nothing to protect, and the ordinary refusal stands.

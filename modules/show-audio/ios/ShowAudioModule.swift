@@ -762,6 +762,8 @@ public final class ShowAudioModule: Module {
   }
 
   private func validateSemanticContext(_ command: [String: Any]) throws {
+    // A stop or fade-out is for whatever is sounding now. It must not get lost because the song just changed.
+    if ["STOP_ALL", "PANIC_FADE"].contains(command["type"] as? String ?? ""), number(command, "delayMs").doubleValue == 0 { return }
     if command["generation"] != nil, number(command, "generation").intValue != runGeneration { throw error(28, "The command belongs to a replaced run") }
     if let capturedCueId = command["capturedCueId"] as? String {
       let selectedCueId = selectedIndex < cueOrder.count ? cueOrder[selectedIndex] : ""
@@ -857,7 +859,9 @@ public final class ShowAudioModule: Module {
 
   private func recoverableRefusal() -> NSError { NSError(domain: "ShowAudio", code: 73, userInfo: [NSLocalizedDescriptionKey: "RECOVERABLE_REFUSAL: The incoming cue was refused; current playback was retained."]) }
 
-  private func isRecoverableRefusal(_ failure: Error) -> Bool { let native = failure as NSError; return native.domain == "ShowAudio" && native.code == 73 }
+  /// Nothing changed and nothing has to be recovered: there was nothing to start (73), or a spoken
+  /// command was meant for a song or run that has just been replaced (28).
+  private func isRecoverableRefusal(_ failure: Error) -> Bool { let native = failure as NSError; return native.domain == "ShowAudio" && [28, 73].contains(native.code) }
 
   @discardableResult
   private func stageOmsRoot(target: Int, startIncoming: Bool, crossfade: Voice?, undo: BackTarget) -> Bool {
