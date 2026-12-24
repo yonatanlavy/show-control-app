@@ -187,7 +187,9 @@ public final class ShowVoiceModule: Module {
     }
   }
   private func normalize(_ value: String) -> String {
-    value.precomposedStringWithCompatibilityMapping.lowercased().folding(options: .diacriticInsensitive, locale: Locale(identifier: locale))
+    // A phrase pasted from a chat or a script can carry invisible direction marks, which nobody says.
+    String(String.UnicodeScalarView(value.unicodeScalars.filter { $0.properties.generalCategory != .format }))
+      .precomposedStringWithCompatibilityMapping.lowercased().folding(options: .diacriticInsensitive, locale: Locale(identifier: locale))
       .components(separatedBy: CharacterSet.punctuationCharacters.union(.symbols)).joined(separator: " ")
       .components(separatedBy: .whitespacesAndNewlines).filter {!$0.isEmpty}.joined(separator: " ")
   }

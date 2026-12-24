@@ -12,6 +12,10 @@ internal fun phraseChecks() {
       expect(listening("ar", rule("شكرا لكم", "PANIC_FADE")).say("شكرًا لكم."), "PANIC_FADE")
       expect(listening("he", rule("עִצְרוּ עַכְשָׁיו", "STOP_ALL")).say("עצרו עכשיו!"), "STOP_ALL")
     },
+    "invisible direction marks in a pasted phrase" to {
+      expect(listening("he", rule("\u200Fעצרו\u200F", "STOP_ALL")).say("עצרו."), "STOP_ALL")
+      expect(listening("en", rule("\u202Astop\u202C now", "STOP_ALL")).say("Stop now."), "STOP_ALL")
+    },
   ).mapNotNull { (name, check) -> runCatching(check).exceptionOrNull()?.let { "$name: ${it.message}" }.also { println(if (it == null) "PASS spoken phrase: $name" else "FAIL spoken phrase: $it") } }
   check(missed.isEmpty()) { missed.joinToString("\n") }
 }
