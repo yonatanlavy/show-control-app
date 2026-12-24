@@ -13,6 +13,8 @@ export const phone = {
   root: '', documents: '', cache: '', freeSpace: 10_000_000_000, copies: 0, hashed: [] as string[], sql: [] as string[],
   /** Throw from any file or database step, by name. */
   fail: (_step: string, _detail: string): void => undefined,
+  /** Let something else happen while a file is being copied or moved. */
+  during: async (_step: string): Promise<void> => undefined,
   probe: { durationMs: 30_000, codec: 'pcm', channels: 1, sampleRate: 44_100 },
 }
 const path = (uri: string) => fileURLToPath(uri)
@@ -25,8 +27,8 @@ class PhoneFile {
   get exists() { return fs.existsSync(path(this.uri)) }
   get size() { return this.exists ? fs.statSync(path(this.uri)).size : 0 }
   create() { fs.mkdirSync(dirname(path(this.uri)), { recursive: true }); fs.writeFileSync(path(this.uri), new Uint8Array(), { flag: 'wx' }) }
-  async copy(target: PhoneFile) { phone.fail('copy', this.uri); phone.copies += 1; fs.copyFileSync(path(this.uri), path(target.uri)) }
-  async move(target: PhoneFile) { phone.fail('move', this.uri); fs.renameSync(path(this.uri), path(target.uri)); this.uri = target.uri }
+  async copy(target: PhoneFile) { await phone.during('copy'); phone.fail('copy', this.uri); phone.copies += 1; fs.copyFileSync(path(this.uri), path(target.uri)) }
+  async move(target: PhoneFile) { await phone.during('move'); phone.fail('move', this.uri); fs.renameSync(path(this.uri), path(target.uri)); this.uri = target.uri }
   delete() { phone.fail('delete', this.uri); fs.unlinkSync(path(this.uri)) }
   info() { return { modificationTime: fs.statSync(path(this.uri)).mtimeMs } }
   open() {
@@ -81,7 +83,7 @@ export const audio = () => ({ __esModule: true, default: {
 export function startPhone() {
   phone.root = fs.mkdtempSync(join(tmpdir(), 'show-phone-')); phone.documents = pathToFileURL(join(phone.root, 'documents')).href; phone.cache = pathToFileURL(join(phone.root, 'cache')).href
   fs.mkdirSync(join(phone.root, 'documents')); fs.mkdirSync(join(phone.root, 'cache', 'DocumentPicker'), { recursive: true }); fs.mkdirSync(join(phone.root, 'music'))
-  phone.freeSpace = 10_000_000_000; phone.copies = 0; phone.hashed = []; phone.sql = []; phone.fail = () => undefined
+  phone.freeSpace = 10_000_000_000; phone.copies = 0; phone.hashed = []; phone.sql = []; phone.fail = () => undefined; phone.during = async () => undefined
   phone.probe = { durationMs: 30_000, codec: 'pcm', channels: 1, sampleRate: 44_100 }
 }
 export function stopPhone() {

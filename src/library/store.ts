@@ -114,11 +114,24 @@ class PersistentLibraryStore implements LibraryStore {
     this.initialization = initialization.catch((error: unknown) => { this.initialization = undefined; throw error; });
     return this.initialization;
   };
+  /**
+   * Android can build a second screen, with its own copy of the library, while the first one is still saving. A change
+   * made on an old copy would silently undo what the other screen saved, so look before every change.
+   */
+  private async catchUp(): Promise<void> {
+    const db = this.database(); const mine = new Map(this.snapshot.shows.map((show) => [show.id, show.revisionId]));
+    const saved = await retryLibraryRead(() => db.getAllAsync<{ id: string; revision_id: string }>('SELECT id, revision_id FROM shows'));
+    if (saved.length === mine.size && saved.every((row) => mine.get(row.id) === row.revision_id)) return;
+    const { shows, profiles, preferences } = await this.readLibrary(db, { showId: null, setId: null });
+    const selected = shows.find((show) => show.id === this.snapshot.selectedShowId) ?? shows[0];
+    this.publish({ ...this.snapshot, shows, controllerProfiles: profiles, settings: portableSettings(preferences), selectedShowId: selected?.id ?? null,
+      selectedSetId: selected?.sets.find((set) => set.id === this.snapshot.selectedSetId)?.id ?? selected?.sets[0]?.id ?? null });
+  }
   private serial<T>(work: () => Promise<T>): Promise<T> {
     if (isCriticalSessionActive()) return Promise.reject(new Error('library.armed'));
     const pending = this.queue.then(async () => {
       requireIdleLibrary(); this.database(); const { error: _error, ...current } = this.snapshot; this.publish({ ...current, saving: true });
-      try { const result = await work(); const { error: _savedError, ...saved } = this.snapshot; this.publish({ ...saved, saving: false }); return result; }
+      try { await this.catchUp(); const result = await work(); const { error: _savedError, ...saved } = this.snapshot; this.publish({ ...saved, saving: false }); return result; }
       catch (error) {
         if (error instanceof Error && error.name === 'AbortError') { const { error: _error, ...previous } = this.snapshot; this.publish({ ...previous, saving: false }); }
         else this.publish({ ...this.snapshot, saving: false, error: error instanceof Error ? error.message : 'The change could not be saved.' });
@@ -140,13 +153,16 @@ class PersistentLibraryStore implements LibraryStore {
       setId: selection ? selection.setId : selected?.sets.find((set) => set.id === this.snapshot.selectedSetId)?.id ?? selected?.sets[0]?.id ?? null };
     // Save the active show's canonical selection with its revision. Older
     // libraries may still store a deleted playlist ID behind the UI fallback.
-    if (selection || show.id === this.snapshot.selectedShowId || nextSelection.showId !== this.snapshot.selectedShowId || nextSelection.setId !== this.snapshot.selectedSetId) {
-      await saveTogether(db, async (tx) => {
-        cancelled(signal); await repository.saveIn(tx, show, prompt, saved);
-        if (restoreDeleted) await tx.runAsync('DELETE FROM deleted_shows WHERE id = ?', show.id);
-        await writeSetting(tx, 'selection', nextSelection); cancelled(signal);
-      });
-    } else await repository.save(show, prompt, signal, restoreDeleted, requireIdleLibrary, saved);
+    const selects = selection || show.id === this.snapshot.selectedShowId || nextSelection.showId !== this.snapshot.selectedShowId || nextSelection.setId !== this.snapshot.selectedSetId;
+    await saveTogether(db, async (tx) => {
+      cancelled(signal);
+      const latest = await tx.getFirstAsync<{ revision_id: string }>('SELECT revision_id FROM shows WHERE id = ?', show.id);
+      if (latest?.revision_id !== saved?.revisionId) throw new Error('STALE_REVISION');
+      await repository.saveIn(tx, show, prompt, saved);
+      if (restoreDeleted) await tx.runAsync('DELETE FROM deleted_shows WHERE id = ?', show.id);
+      if (selects) await writeSetting(tx, 'selection', nextSelection);
+      cancelled(signal);
+    });
     this.publish({ ...this.snapshot, shows, selectedShowId: nextSelection.showId, selectedSetId: nextSelection.setId });
     return copyDocument(show);
   }
@@ -233,7 +249,7 @@ class PersistentLibraryStore implements LibraryStore {
       cancelled(signal); const db = this.database(); const existing = new SqliteMediaRepository(db, requireIdleLibrary);
       // Metadata and cue references commit together in persist; no intermediate visible media row.
       const importer = new MediaImportTransaction(files, existing, () => cancelled(signal));
-      const prepared = await importer.prepare(selected, signal); cancelled(signal);
+      const prepared = await importer.prepare(selected, signal); await this.catchUp(); cancelled(signal);
       const current = this.show(showId);
       // Shared media can carry a key that this show already uses for different audio (a restored
       // backup keeps its own keys). Reusing it would silently repoint this show's songs.
@@ -277,7 +293,7 @@ class PersistentLibraryStore implements LibraryStore {
         const ext = /\.([a-z0-9]{1,8})$/i.exec(selected.displayName)?.[1]?.toLowerCase() ?? (probe.kind === 'image' ? 'png' : 'mp4');
         const committed = await files.commit(staged.uri, `visuals/${checksum}.${ext}`); cancelled(signal);
         const asset: VisualAsset = { id: `visual-${checksum}`, ...probe, checksumSha256: checksum, localUri: committed.uri, bytes: committed.bytes };
-        const show = this.show(showId); await this.persist({ ...show, visualAssets: { ...show.visualAssets, [asset.id]: asset } }, undefined, signal); return asset;
+        await this.catchUp(); const show = this.show(showId); await this.persist({ ...show, visualAssets: { ...show.visualAssets, [asset.id]: asset } }, undefined, signal); return asset;
       } finally { await files.remove(staged.uri).catch(() => undefined); }
     });
   };

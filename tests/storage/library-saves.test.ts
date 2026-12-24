@@ -1,7 +1,7 @@
 import { once } from 'node:events'
 import { Worker } from 'node:worker_threads'
 import { createLibraryStore } from '../../src/library/store'
-import { libraryPath, pickedFile, startPhone, stopPhone } from '../support/phone-storage'
+import { libraryPath, phone, pickedFile, startPhone, stopPhone } from '../support/phone-storage'
 
 jest.mock('expo-crypto', () => ({ randomUUID: () => jest.requireActual<typeof import('node:crypto')>('node:crypto').randomUUID() }))
 jest.mock('expo-file-system', () => jest.requireActual<typeof import('../support/phone-storage')>('../support/phone-storage').fileSystem())
@@ -30,4 +30,24 @@ it('saves a change while the screen before it is still saving, instead of refusi
   const buttons = { id: 'buttons', name: 'Buttons', bindings: [] }; await whileAnotherSaves(150, () => store.saveControllerProfile(buttons)); await whileAnotherSaves(150, () => store.saveControllerProfile(buttons, undefined, buttons))
   await whileAnotherSaves(150, () => store.recordPrompt(show.id, { prompt: 'Slower', response: 'Done', kind: 'answer' })); await whileAnotherSaves(150, () => store.removeShow(show.id))
   expect(store.getSnapshot().shows).toEqual([])
+})
+it('keeps songs that the screen before it was still adding when the show is changed in the new screen', async () => {
+  const before = createLibraryStore(); await before.initialize(); const show = await before.createShow('Mind Show'); const setId = show.sets[0]!.id
+  const after = createLibraryStore(); await after.initialize()
+  // The first screen's import goes on behind the second one.
+  await before.importAudio(show.id, setId, pickedFile('Walk-in.mp3')); await after.renameShow(show.id, 'Renamed')
+  await before.importAudio(show.id, setId, pickedFile('Finale.mp3'))
+  const reopened = createLibraryStore(); await reopened.initialize(); const saved = reopened.getSnapshot().shows[0]!
+  expect(saved.name).toBe('Renamed'); expect(saved.sets[0]!.cueOrder.map((id) => saved.cues[id]!.name)).toEqual(['Walk-in', 'Finale'])
+  // An edit that was made on the old copy as a whole is refused, never saved over the newer show.
+  const old = after.getSnapshot().shows[0]!; await before.renameShow(show.id, 'Renamed again')
+  await expect(after.saveShow({ ...old, panicFadeMs: 500 })).rejects.toThrow('STALE_REVISION'); expect(after.getSnapshot().shows[0]!.name).toBe('Renamed again')
+})
+it('never saves over a show that changed while a long import was being copied', async () => {
+  const before = createLibraryStore(); await before.initialize(); const show = await before.createShow('Mind Show'); const setId = show.sets[0]!.id
+  const after = createLibraryStore(); await after.initialize()
+  phone.during = async (step) => { if (step === 'move') await after.renameShow(show.id, 'Renamed') }
+  await before.importAudio(show.id, setId, pickedFile('Walk-in.mp3'))
+  const reopened = createLibraryStore(); await reopened.initialize(); const saved = reopened.getSnapshot().shows[0]!
+  expect(saved.name).toBe('Renamed'); expect(saved.sets[0]!.cueOrder).toHaveLength(1)
 })
