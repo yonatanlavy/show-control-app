@@ -10,9 +10,9 @@ import { reidentifiedShowDocument } from '../library/operations';
 import type { LibrarySnapshot } from '../library/types';
 import type { PickedMedia } from './contracts';
 import { libraryPayloadUris, makeLibraryManifest, materializeLibraryShow, unboundControllerProfiles, validateLibraryManifest } from './library-bundle';
-import { beginFileJob, ensureLibraryDirectories, ExpoMediaFiles, fileReader, fileWriter, libraryDirectory, pickMedia, requireFreeSpace } from './media-files';
-import { replaceLibrary } from './sqlite';
-import { extractStoredEntry, inspectStoredZip, writeStoredZip, ZIP_LIMITS, type ZipFileSource } from './zip';
+import { beginFileJob, ensureLibraryDirectories, ExpoMediaFiles, fileReader, fileWriter, libraryDirectory, pickMedia, releasePickedCopy, requireFreeSpace } from './media-files';
+import { fileInUse, replaceLibrary } from './sqlite';
+import { checkZipLimits, extractStoredEntry, inspectStoredZip, writeStoredZip, ZIP_LIMITS, type ZipFileSource } from './zip';
 import { checkBackupCancelled, type BackupExportOptions, type BackupOptions, type BackupResult, type BackupStage } from './backup-progress';
 
 function progress(options: BackupOptions, stage: BackupStage, completedBytes = 0, totalBytes: number | null = null, completedFiles = 0, totalFiles: number | null = null) {
@@ -26,7 +26,7 @@ function result(kind: BackupResult['kind'], shows: readonly Show[], files: numbe
 export async function shareLibraryBackup(uri: string, options: BackupOptions = {}): Promise<void> {
   checkBackupCancelled(options.signal);
   const prefix = new Directory(libraryDirectory(), 'backups').uri.replace(/\/$/, '') + '/';
-  if (!uri.startsWith(prefix) || !/^Show-Control-\d{4}-\d{2}-\d{2}-[a-f0-9-]{36}\.zip$/.test(uri.slice(prefix.length))) throw new Error('Backup must be a complete app-owned archive.');
+  if (!uri.startsWith(prefix) || !savedArchive.test(uri.slice(prefix.length))) throw new Error('Backup must be a complete app-owned archive.');
   const file = new File(uri); if (!file.exists || file.size < 22) throw new Error('BACKUP_FILE_MISSING: Saved backup is missing. Create a new backup.');
   progress(options, 'sharing');
   if (!await Sharing.isAvailableAsync()) throw new Error('Backup was saved, but file sharing is unavailable on this device.');
@@ -39,11 +39,22 @@ export async function exportLibraryBackup(snapshot: LibrarySnapshot, options: Ba
   const finishJob = beginFileJob();
   try { return await buildLibraryBackup(snapshot, options); } finally { finishJob(); }
 }
+const savedArchive = /^Show-Control-\d{4}-\d{2}-\d{2}-[a-f0-9-]{36}\.zip$/;
+/** Each ZIP is as big as the library and only the newest can be shared again. The one before it stays, in case it is still being sent. */
+function removeOlderBackups(): void {
+  try {
+    const saved = new Directory(libraryDirectory(), 'backups').list().flatMap((entry) => entry instanceof File && savedArchive.test(entry.name) ? [{ entry, at: entry.info().modificationTime ?? 0 }] : []);
+    for (const { entry } of saved.sort((a, b) => b.at - a.at).slice(1)) entry.delete();
+  } catch { /* An old copy that cannot be removed must not stop a new backup. */ }
+}
 async function buildLibraryBackup(snapshot: LibrarySnapshot, options: BackupExportOptions): Promise<string> {
-  ensureLibraryDirectories();
+  ensureLibraryDirectories(); removeOlderBackups();
   const manifest = makeLibraryManifest(snapshot.shows, snapshot.controllerProfiles, snapshot.settings, snapshot.selectedShowId, snapshot.selectedSetId, randomUUID());
   const text = strToU8(JSON.stringify(manifest));
   if (text.length > ZIP_LIMITS.maxManifestBytes) throw new Error('Backup metadata exceeds the safety limit.');
+  // Validate the same domain contract used by restore, and the size, before reading gigabytes of songs.
+  const contents = [{ path: 'manifest.json', bytes: text.length }, ...manifest.files];
+  checkZipLimits(contents); validateLibraryManifest(manifest, contents.map(({ path, bytes }) => ({ path, bytes, crc32: 0, dataOffset: 0 })));
   const assets = libraryPayloadUris(snapshot.shows, manifest);
   requireFreeSpace(text.length + manifest.files.reduce((sum, value) => sum + value.bytes, 0) + 2_000_000);
   const sources: ZipFileSource[] = [{ path: 'manifest.json', bytes: text.length, read: async (offset, length) => text.slice(offset, offset + length) }];
@@ -56,8 +67,6 @@ async function buildLibraryBackup(snapshot: LibrarySnapshot, options: BackupExpo
     checkBackupCancelled(options.signal); checkedBytes += entry.bytes; checkedFiles += 1; progress(options, 'checking', checkedBytes, payloadBytes, checkedFiles, manifest.files.length);
     sources.push({ path: entry.path, bytes: entry.bytes, read: fileReader(file).read });
   }
-  // Validate the same domain contract used by restore before writing an archive.
-  validateLibraryManifest(manifest, sources.map((source) => ({ path: source.path, bytes: source.bytes, crc32: 0, dataOffset: 0 })));
   const pending = new File(libraryDirectory(), 'backups', `${manifest.exportId}.partial`);
   const output = fileWriter(pending);
   let archiveSaved = false;
@@ -65,7 +74,9 @@ async function buildLibraryBackup(snapshot: LibrarySnapshot, options: BackupExpo
     progress(options, 'writing', 0, payloadBytes + text.length, 0, sources.length);
     await writeStoredZip(sources, output.sink, { ...(options.signal ? { signal: options.signal } : {}), onProgress: (bytes, files) => progress(options, 'writing', bytes, payloadBytes + text.length, files, sources.length) }); output.close();
     checkBackupCancelled(options.signal); progress(options, 'saving');
-    const finished = new File(libraryDirectory(), 'backups', `Show-Control-${manifest.createdAt.slice(0, 10)}-${manifest.exportId}.zip`);
+    // The day on the performer's own clock: a backup made after the show, at half past midnight, is not yesterday's.
+    const today = new Date(); const day = [today.getFullYear(), today.getMonth() + 1, today.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+    const finished = new File(libraryDirectory(), 'backups', `Show-Control-${day}-${manifest.exportId}.zip`);
     await pending.move(finished); archiveSaved = true;
     const completed = result('export', snapshot.shows, manifest.files.length, finished.uri);
     observe(() => options.onSaved?.(finished.uri)); observe(() => options.onResult?.(completed));
@@ -88,7 +99,7 @@ export async function importLibraryBackup(db: SQLiteDatabase, picked?: PickedMed
   if (!/^(file|content):\/\//.test(selected.sourceUri)) throw new Error('Backup must be a local file.');
   ensureLibraryDirectories();
   const staging = new Directory(libraryDirectory(), 'staging', randomUUID()); staging.create({ intermediates: true });
-  const finishJob = beginFileJob();
+  const finishJob = beginFileJob(); const files = new ExpoMediaFiles(() => { checkBackupCancelled(options.signal); commitGuard?.(); });
   try {
     const source = new File(selected.sourceUri);
     if (!source.exists || source.size < 22 || source.size > ZIP_LIMITS.maxTotalBytes + 2_000_000) throw new Error('Backup file size is invalid.');
@@ -102,7 +113,7 @@ export async function importLibraryBackup(db: SQLiteDatabase, picked?: PickedMed
     let raw: unknown;
     try { raw = JSON.parse(strFromU8(manifestBytes)) as unknown; } catch { throw new Error('Backup manifest is invalid or from an unsupported schema.'); }
     const manifest = validateLibraryManifest(raw, entries);
-    const files = new ExpoMediaFiles(() => { checkBackupCancelled(options.signal); commitGuard?.(); }); const committed = new Map<string, string>();
+    const committed = new Map<string, string>();
     const measuredAudio = new Map<string, Partial<MediaAsset>>();
     const measuredVisual = new Map<string, Partial<VisualAsset>>();
     // Complete structural/checksum/native-decode validation before any database mutation.
@@ -114,13 +125,13 @@ export async function importLibraryBackup(db: SQLiteDatabase, picked?: PickedMed
       const staged = new File(staging, entry.path); const writer = fileWriter(staged);
       try { await extractStoredEntry(reader, entry, writer.sink, { ...(options.signal ? { signal: options.signal } : {}), onProgress: (bytes) => progress(options, 'validating', extractedBytes + bytes, totalBytes, extractedFiles, payloads.length) }); } finally { writer.close(); }
       checkBackupCancelled(options.signal);
-      if (await ShowAudio.sha256File(staged.uri) !== declaration.sha256) throw new Error('Backup SHA-256 checksum mismatch.');
+      if (await files.sha256(staged.uri) !== declaration.sha256) throw new Error('Backup SHA-256 checksum mismatch.');
       // A decoder label with surrounding spaces is the same codec, as on import; untrimmed it fails the whole restore.
       if (entry.path.startsWith('media/')) { const probe = await ShowAudio.probeMedia(staged.uri); measuredAudio.set(entry.path, typeof probe.codec === 'string' ? { ...probe, codec: probe.codec.trim() } : probe); }
       else measuredVisual.set(entry.path, await ShowVisual.probeVisual(staged.uri));
       checkBackupCancelled(options.signal); extractedBytes += entry.bytes; extractedFiles += 1; progress(options, 'validating', extractedBytes, totalBytes, extractedFiles, payloads.length);
     }
-    // Canonical files are immutable; failure here can only leave an unreferenced asset, never half a show.
+    // Canonical files are immutable; failure here can only leave unreferenced files, never half a show. They are taken back below.
     for (const declaration of manifest.files) {
       checkBackupCancelled(options.signal);
       const result = await files.commit(new File(staging, declaration.path).uri, declaration.path); committed.set(declaration.path, result.uri);
@@ -153,9 +164,9 @@ export async function importLibraryBackup(db: SQLiteDatabase, picked?: PickedMed
     const setIndex = Math.max(0, originalShow?.sets.findIndex((set) => set.id === manifest.selectedSetId) ?? 0);
     checkBackupCancelled(options.signal); progress(options, 'saving');
     await replaceLibrary(db, shows, profiles, { ...manifest.settings, externalDisplayEnabled: false }, () => { checkBackupCancelled(options.signal); commitGuard?.(); }, options.preservePreferences ? undefined : selectedShow ? { showId: selectedShow.id, setId: selectedShow.sets[setIndex]?.id ?? selectedShow.sets[0]?.id ?? null } : undefined, options.preservePreferences === true);
-    observe(() => options.onResult?.(result('restore', shows, manifest.files.length))); progress(options, 'complete', totalBytes, totalBytes, payloads.length, payloads.length);
+    releasePickedCopy(selected.sourceUri); observe(() => options.onResult?.(result('restore', shows, manifest.files.length))); progress(options, 'complete', totalBytes, totalBytes, payloads.length, payloads.length);
     return shows.length;
-  } finally {
+  } catch (error) { await files.takeBack((checksum) => fileInUse(db, checksum)); throw error; } finally {
     try { if (staging.exists) staging.delete(); } catch { /* A cleanup failure cannot report an already committed restore as failed. */ }
     finally { finishJob(); }
   }

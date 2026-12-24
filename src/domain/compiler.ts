@@ -9,6 +9,7 @@ import type {
   Show,
   ShowSet,
 } from './model';
+import { transitionBetween } from './transitions';
 
 export type CompileIssue = {
   readonly code:
@@ -265,6 +266,13 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
+/** How long one pass sounds at the saved speed. A loop has no end of its own. */
+function soundingMs(cue: ResolvedCue): number {
+  if (cue.type !== 'audio' || cue.endBehavior === 'loop') return Number.POSITIVE_INFINITY;
+  const end = cue.trimOutMs ?? cue.mediaAsset?.durationMs;
+  return end === undefined ? Number.POSITIVE_INFINITY : Math.max(1, Math.floor((end - cue.trimInMs) / (cue.playbackRate ?? 1)));
+}
+
 export function compileRunSnapshot(show: Show, setId: Id, profiles: readonly ControllerProfile[] = []): CompileResult {
   const duplicateSetIds = duplicateValues(show.sets.map((set) => set.id));
   const set = show.sets.find((candidate) => candidate.id === setId);
@@ -341,6 +349,18 @@ export function compileRunSnapshot(show: Show, setId: Id, profiles: readonly Con
   const controllerProfile = profiles.find((profile) => profile.id === show.controllerProfileId);
   issues.push(...controllerPreparationIssues(show, set, profiles));
   if (issues.length > 0) return { ok: false, issues };
+
+  // Older cue stacks keep playing exactly as they were saved.
+  if (set.transportMode === 'oms') set.cueOrder.forEach((id, index) => {
+    const nextId = set.cueOrder[index + 1]; const outgoing = cues[id]; const incoming = nextId === undefined ? undefined : cues[nextId];
+    const transition = transitionBetween(cues, id, nextId);
+    // The first version could save a crossfade of no length. That is a plain start after the song, never a cut in the middle of it.
+    if (outgoing?.type === 'audio' && outgoing.crossfadeEnabled && outgoing.crossfadeMs === 0) { cues[id] = { ...outgoing, crossfadeEnabled: false }; return; }
+    if (transition?.kind !== 'crossfade' || outgoing?.type !== 'audio' || !incoming) return;
+    // A crossfade longer than the next song would end that song before it is heard; longer than this one, it would leave a hole.
+    const longest = Math.min(soundingMs(outgoing), soundingMs(incoming));
+    if (transition.ms > longest) cues[id] = { ...outgoing, crossfadeMs: longest };
+  });
 
   const mediaById = new Map<Id, MediaAsset>();
   for (const cue of Object.values(cues)) {

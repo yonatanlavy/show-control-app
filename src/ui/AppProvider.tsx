@@ -137,6 +137,9 @@ function createPreviewController(change: (update: (shown: NativePreviewState | n
     stop: async () => { generation += 1; signature = ''; last = null; failure = null; state = null; publish(null); if (ShowAudio.availability().available) await ShowAudio.stopPreview() },
   }
 }
+/** The remote belongs to the show. Held on to, it keeps its radio link and its notification for the rest of the night. */
+function releaseRemote(): void { if (ShowController.isAvailable()) void ShowController.stop().catch(() => undefined) }
+
 export function AppProvider({ children }: PropsWithChildren) {
   const [library] = useState(createLibraryStore); const [libraryState, setLibraryState] = useState(() => library.getSnapshot())
   const [showSession] = useState(createShowSession); const [session, setSession] = useState<ShowSessionState>(() => showSession.getState())
@@ -150,10 +153,11 @@ export function AppProvider({ children }: PropsWithChildren) {
   const checkStateRef = useRef(checkState)
   const [rehearsals] = useState(() => createRehearsalRecord()); const [rehearsalVersion, setRehearsalVersion] = useState(0)
   const deviceSettingsPending = useSyncExternalStore(subscribeDeviceSettingsActions, isDeviceSettingsActionPending, () => false)
-  const [pendingTaskCount, setPendingTaskCount] = useState(0); const busy = pendingTaskCount > 0 || session.nativeSessionPending === true || deviceSettingsPending; const [error, setErrorState] = useState<string | null>(null)
+  const [pendingTaskCount, setPendingTaskCount] = useState(0); const [backgroundTaskCount, setBackgroundTaskCount] = useState(0)
+  const busy = pendingTaskCount > 0 || backgroundTaskCount > 0 && libraryState.saving || session.nativeSessionPending === true || deviceSettingsPending; const [error, setErrorState] = useState<string | null>(null)
   const errorRef = useRef<string | null>(null)
   const setError = useCallback((next: string | null) => { errorRef.current = next; setErrorState(next) }, [])
-  const pendingWorkRef = useRef(0); const armingRef = useRef(false); const criticalPreparationRef = useRef(false); const failedTaskRef = useRef<(() => Promise<unknown>) | null>(null)
+  const pendingWorkRef = useRef(0); const armingRef = useRef(false); const criticalPreparationRef = useRef(false); const failedTaskRef = useRef<{ work: () => Promise<unknown>; background?: boolean } | null>(null)
   const [feedback, setFeedback] = useState<TaskFeedback | null>(null); const feedbackId = useRef(0)
   const mountedRef = useRef(true)
   const dismissFeedback = useCallback(() => setFeedback(null), [])
@@ -181,7 +185,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       const detail = `${event.code}: ${event.message}`
       if (!previewController.fail(detail, event.generation, event.cueId)) return
       setFeedback(null); setError(`PREVIEW_FAILED: ${detail}`)
-      failedTaskRef.current = () => { if (isCriticalSessionActive()) return Promise.reject(new Error('editor.previewSafety')); return previewController.retry() }
+      failedTaskRef.current = { work: () => { if (isCriticalSessionActive()) return Promise.reject(new Error('editor.previewSafety')); return previewController.retry() } }
     })
     return () => subscription.remove()
   }, [previewController, setError])
@@ -189,17 +193,27 @@ export function AppProvider({ children }: PropsWithChildren) {
     setCriticalSessionActive(criticalPreparationRef.current || isCriticalShowSession(showSession.getState()))
     let previousNativeCue = showSession.getState().currentCueId
     let previousNativeSelection = showSession.getState().selectedCueId
+    let previousRefusal = ''; let previousEvent = showSession.getState().lastEvent
     const subscription = showSession.subscribe((next) => {
       setCriticalSessionActive(criticalPreparationRef.current || isCriticalShowSession(next)); if (sessionClock.accept(next)) setSession(next)
-      const event = next.lastEvent
+      // The state keeps its last event through changes that no event caused, such as getting ready again. An old one is not news.
+      const event = next.lastEvent === previousEvent ? null : next.lastEvent
+      // However a show ends, its dark and locked stage ends with it.
+      if (!next.snapshot) { setTouchGuard(false); setBlackoutState(false) }
+      previousEvent = next.lastEvent
       const rootChanged = event?.type === 'RUN_STATE' && event.currentCueId !== previousNativeCue
       const selectionChanged = rootChanged || event?.type === 'RUN_STATE' && event.selectedCueId !== previousNativeSelection
       if (event?.type === 'RUN_STATE') { previousNativeCue = event.currentCueId; previousNativeSelection = event.selectedCueId }
+      // Native repeats its last refusal with every report until a song starts. Only a new one opens a notice the performer has closed.
+      const refusal = event?.type === 'RUN_STATE' ? event.phase !== 'interrupted' && event.transitionRefusal ? `${event.transitionRefusal.code}: ${event.transitionRefusal.message}` : '' : previousRefusal
+      const refusedAnew = refusal !== '' && refusal !== previousRefusal
+      previousRefusal = refusal
       if (event?.type === 'CAPACITY_REFUSAL') setError('CAPACITY_REFUSAL')
-      else if (event?.type === 'TRANSITION_REFUSED') setError('TRANSITION_REFUSED')
-      else if (event?.type === 'RUN_STATE' && event.phase !== 'interrupted' && event.transitionRefusal) setError('TRANSITION_REFUSED')
+      // An effect that cannot be read must not send the performer to GO: the next song is fine.
+      else if (event?.type === 'TRANSITION_REFUSED') setError(event.mainTransport === false ? `HIT_DECODE: ${event.code}` : 'TRANSITION_REFUSED')
+      else if (refusedAnew) setError('TRANSITION_REFUSED')
       else if (event?.type === 'RUN_STATE' && selectionChanged) {
-        if (errorRef.current === 'TRANSITION_REFUSED' || errorRef.current === 'CAPACITY_REFUSAL') setError(null)
+        if (/^(TRANSITION_REFUSED$|CAPACITY_REFUSAL$|HIT_DECODE:)/.test(errorRef.current ?? '')) setError(null)
       }
       else if (event?.type === 'ROUTE_CHANGE') setError('ROUTE_CHANGE')
       else if (event?.type === 'INTERRUPTION' || event?.type === 'FAULT') setError(`PLAYBACK_FAULT: ${next.detail}`)
@@ -222,7 +236,8 @@ export function AppProvider({ children }: PropsWithChildren) {
       catch { if (active && !observedStatus) setVoiceStatus({ available: false, armed: false, modelReady: false, calibrated: false, detail: '' }) }
     }
     void readStatus()
-    const subscription = VoiceNative.subscribe((value) => { if (active) { observedStatus = true; setVoiceStatus(value) } })
+    // Every sentence that is heard comes as a report too. The stage only needs to know whether voice is on; its own page reads the words.
+    const subscription = VoiceNative.subscribe((value) => { if (active) { observedStatus = true; setVoiceStatus((shown) => shown && shown.available === value.available && shown.armed === value.armed && shown.modelReady === value.modelReady && shown.calibrated === value.calibrated ? shown : value) } })
     return () => {
       active = false; subscription.remove()
       if (!criticalPreparationRef.current && !isCriticalShowSession(showSession.getState())) {
@@ -251,13 +266,15 @@ export function AppProvider({ children }: PropsWithChildren) {
     return () => { inputs.remove(); health.remove(); scan.remove() }
   }, [libraryState.controllerProfiles, liveSession, show?.controllerProfileId, showSession])
   const runTask = useCallback(async (work: () => Promise<unknown>, options?: FeedbackOptions, preserveFeedback = false): Promise<boolean> => {
-    pendingWorkRef.current += 1; setPendingTaskCount((count) => count + 1)
+    const background = options?.background === true; const count = background ? setBackgroundTaskCount : setPendingTaskCount
+    if (!background) pendingWorkRef.current += 1
+    count((value) => value + 1)
     if (!preserveFeedback) { setError(null); setFeedback(null) }
     // Foreground download recovery may finish after a picker/import fails.
     // Only the failed operation itself can clear its stored retry callback.
-    try { const result = await work(); if (!mountedRef.current) return false; if (failedTaskRef.current === work) failedTaskRef.current = null; const notice = options?.silent || result === null ? null : options?.describe?.(result) ?? (options?.message ? { message: options.message, values: options.values } : null); if (!preserveFeedback && notice) setFeedback({ id: ++feedbackId.current, at: performance.now(), ...notice, ...(options?.undo ? { undo: options.undo } : {}) }); return true }
-    catch (failure) { if (mountedRef.current) { const cancelled = failure instanceof Error && failure.name === 'AbortError'; if (!cancelled && (!preserveFeedback || (!failedTaskRef.current && errorRef.current === null))) { failedTaskRef.current = work; setError(failure instanceof Error ? failure.message : String(failure)) } else if (cancelled && failedTaskRef.current === work) failedTaskRef.current = null }; return false }
-    finally { pendingWorkRef.current -= 1; if (mountedRef.current) setPendingTaskCount((count) => Math.max(0, count - 1)) }
+    try { const result = await work(); if (!mountedRef.current) return false; if (failedTaskRef.current?.work === work) failedTaskRef.current = null; const notice = options?.silent || result === null ? null : options?.describe?.(result) ?? (options?.message ? { message: options.message, values: options.values } : null); if (!preserveFeedback && notice) setFeedback({ id: ++feedbackId.current, at: performance.now(), ...notice, ...(options?.undo ? { undo: options.undo } : {}) }); return true }
+    catch (failure) { if (mountedRef.current) { const cancelled = failure instanceof Error && failure.name === 'AbortError' || background && isCriticalSessionActive(); if (!cancelled && (!preserveFeedback || (!failedTaskRef.current && errorRef.current === null))) { failedTaskRef.current = { work, background }; setError(failure instanceof Error ? failure.message : String(failure)) } else if (cancelled && failedTaskRef.current?.work === work) failedTaskRef.current = null }; return false }
+    finally { if (!background) pendingWorkRef.current -= 1; if (mountedRef.current) count((value) => Math.max(0, value - 1)) }
   }, [setError])
   const refreshControllers = useCallback(async () => {
     if (isCriticalSessionActive()) throw new Error('REMOTE_SETUP_ARMED')
@@ -287,7 +304,7 @@ export function AppProvider({ children }: PropsWithChildren) {
   }, [previewController, refreshControllers])
   useEffect(() => {
     if (libraryState.status !== 'ready') return
-    const recover = () => { if (!isCriticalSessionActive()) void runTask(() => MusicDownloads.recover(library), { silent: true }, true) }
+    const recover = () => { if (!isCriticalSessionActive()) void runTask(() => MusicDownloads.recover(library), { silent: true, background: true }, true) }
     recover()
     const subscription = AppState.addEventListener('change', (state) => { if (state === 'active') recover() })
     return () => subscription.remove()
@@ -338,7 +355,7 @@ export function AppProvider({ children }: PropsWithChildren) {
             await ShowController.stop(); ensureTouchCurrent()
             await ShowController.configureProfile({ id: 'unassigned', name: '', bindings: [] }); ensureTouchCurrent()
           } else {
-            try { await ShowController.stop(); ensureMounted(); if (assignedProfile) { await ShowController.configure({ background: true }); ensureMounted(); await ShowController.configureProfile(assignedProfile); ensureMounted(); controllerConfigured = true } }
+            try { await ShowController.stop(); ensureMounted(); if (assignedProfile) { await ShowController.configure({ background: true }); ensureMounted(); await ShowController.configureProfile(assignedProfile, fresh.settings.locale); ensureMounted(); controllerConfigured = true } }
             catch (failure) { ensureMounted(); setError(`CONTROLLER_SETUP_FAILED: ${failure instanceof Error ? failure.message : String(failure)}`) }
           }
         }
@@ -350,6 +367,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         ShowAudio.configureQuietMode?.(fresh.settings.quietMode)
         const result = await showSession.prepareShow(runtimeShow, selectedSet.id, fresh.controllerProfiles, purpose, ...(place ? [place] as const : []))
         if (!mountedRef.current) { showSession.detach(); ensureMounted() }
+        if (!result.ok && result.replaced) throw new DOMException('Cancelled', 'AbortError')
         if (!result.ok || !result.nativePrepared) throw new Error(result.ok ? showSession.getState().detail : result.detail)
         if (controllerConfigured) {
           try { await ShowController.start(); ensureMounted(); const health = await ShowController.health(); ensureMounted(); setControllerHealth(health) }
@@ -370,9 +388,12 @@ export function AppProvider({ children }: PropsWithChildren) {
       try {
         const result = await showSession.recoverShow(fromBeginning)
         if (!mountedRef.current) { showSession.detach(); throw new DOMException('Cancelled', 'AbortError') }
+        if (!result.ok && result.replaced) throw new DOMException('Cancelled', 'AbortError')
         if (!result.ok || !result.nativePrepared) throw new Error(result.ok ? showSession.getState().detail : result.detail)
       } finally {
         armingRef.current = false; criticalPreparationRef.current = false
+        // Fade out all can end the show while it is still getting ready again.
+        if (!showSession.getState().snapshot) releaseRemote()
         if (latestSessionInterface === showSession && mountedRef.current) setCriticalSessionActive(isCriticalShowSession(showSession.getState()))
       }
     }, { silent: true })
@@ -392,7 +413,8 @@ export function AppProvider({ children }: PropsWithChildren) {
       // A cancelled picker returns before the store starts another transaction.
       // Acknowledge its previous durable error before the deliberate retry.
       library.clearError()
-      return runTask(retry)
+      // A download that is tried again is still only a download.
+      return runTask(retry.work, retry.background ? { silent: true, background: true } : undefined)
     }, clearError: () => { failedTaskRef.current = null; setError(null); library.clearError() }, setTouchGuard,
     setBlackout: (next) => { setBlackoutState(next); if (next) setTouchGuard(true) },
     toggleCheck: (key) => {
@@ -415,7 +437,14 @@ export function AppProvider({ children }: PropsWithChildren) {
     replay: () => showSession.replay('touch:replay'), previous: () => showSession.previous('touch:previous'), skip: () => showSession.skip('touch:skip'),
     startCue: (id) => showSession.startCue(id, `touch:start:${id}`), selectCue: (id) => showSession.select(id, `touch:select:${id}`),
     seek: (id, position) => showSession.seekRehearsal(id, position, `touch:seek:${id}:${position}`), triggerHit: (id) => showSession.triggerHit(id, `touch:hit:${id}`),
-    pauseResume: () => showSession.pauseResume('touch:pause'), exitShow: async () => { const { snapshot, sessionPurpose } = showSession.getState(); const exited = await showSession.exitRun(); if (exited && snapshot && sessionPurpose === 'performance') clearRunCheckpoint(); if (exited) { setTouchGuard(false); setBlackoutState(false); setError(null) }; return exited },
+    pauseResume: () => showSession.pauseResume('touch:pause'), exitShow: async () => {
+      const { snapshot, sessionPurpose } = showSession.getState(); const exited = await showSession.exitRun()
+      if (!exited) return false
+      if (snapshot && sessionPurpose === 'performance') clearRunCheckpoint()
+      setTouchGuard(false); setBlackoutState(false); setError(null)
+      releaseRemote()
+      return true
+    },
     previewLibrarySong: async (showId, cueId) => {
       if (isCriticalSessionActive() || liveSession || session.snapshot) throw new Error('editor.previewSafety')
       const fresh = readableLibrary(library)

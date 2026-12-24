@@ -30,6 +30,7 @@ import java.io.File
 import java.text.Normalizer
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.sqrt
 
 internal object WhisperNative {
@@ -100,6 +101,8 @@ internal object VoiceRuntime {
   }
   fun arm(context: Context, snapshotJson: String, language: String, modelUri: String): Map<String, Any> {
     require(calibrated && !armed.get()) { "Calibrate the microphone before arming" }
+    // Unplugged since then: say so now, not by going silent a moment after voice was said to be on.
+    if (externalInput(context) == null) { calibrated = false; detail = "The calibrated microphone is no longer connected"; emit(); throw IllegalStateException("Connect the external microphone again and calibrate it") }
     require(language in listOf("en", "he", "es", "fr", "de", "it", "pt", "ru", "ja", "ar")) { "Unsupported speech language" }
     val file = File(android.net.Uri.parse(modelUri).path ?: "").canonicalFile
     require(modelUri.startsWith("file://") && file.path.startsWith(context.filesDir.canonicalPath + File.separator) && file.isFile) { "Speech model must be in app storage" }
@@ -126,25 +129,36 @@ internal object VoiceRuntime {
         if (NoiseSuppressor.isAvailable()) suppression = NoiseSuppressor.create(capture.audioSessionId)?.also {it.enabled = true}
         capture.startRecording(); detail = "Local voice recognition armed"; emit()
         val frame = ShortArray(1600); val speech = ArrayList<Float>(16000 * 8); var silenceFrames = 0
-        val busy = AtomicBoolean(false)
+        val waiting = AtomicReference<Triple<FloatArray, SpeechMoment, Long>?>(null)
+        var reads = 0; var reached = false
         while (armed.get() && epoch == capturedEpoch) {
           val count = capture.read(frame, 0, frame.size); if (count <= 0) throw IllegalStateException("Microphone capture stopped")
+          // An unplugged microphone does not end the recording: Android goes on with the phone's own, in a pocket, tuned for another sound.
+          // Asked once a second. Only leaving the chosen microphone counts, never a slow start on it.
+          if (reads++ % 10 == 0) {
+            val through = capture.routedDevice?.id
+            if (through == capture.preferredDevice?.id) reached = true
+            else if (reached && through != null) { calibrated = false; stop("Voice disarmed because the microphone changed"); break }
+          }
           val level = rms(frame, count); val voiced = level > maxOf(0.012, noiseFloor * 3)
           if (voiced) silenceFrames = 0 else silenceFrames++
           if (voiced || speech.isNotEmpty()) for (index in 0 until count) speech.add(frame[index] / 32768f)
           else noiseFloor = (noiseFloor * 0.99 + level * 0.01).coerceIn(0.002, 0.15)
           if (speech.size >= 16000 && (silenceFrames >= 5 || speech.size >= 16000 * 8)) {
             val data = speech.toFloatArray(); speech.clear(); silenceFrames = 0
-            val heard = moment(); val sequence = ++utterance
-            if (busy.compareAndSet(false, true)) worker.execute {
-              try {
-                val result = WhisperNative.transcribe(model, data, locale); val confidence = result.getOrNull(1)?.toDoubleOrNull() ?: 0.0
+            // Working out a sentence takes longer than saying the next one. The newest words wait for their turn; older ones give way.
+            if (waiting.getAndSet(Triple(data, moment(), ++utterance)) == null) worker.execute {
+              waiting.getAndSet(null)?.let { (words, heard, sequence) ->
+                val result = WhisperNative.transcribe(model, words, locale); val confidence = result.getOrNull(1)?.toDoubleOrNull() ?: 0.0
                 if (armed.get() && epoch == capturedEpoch) recognized(owner, result[0], confidence, sequence, heard)
-              } finally { busy.set(false) }
+              }
             }
           }
         }
-      } catch (_: Exception) { stop("Microphone/inference unavailable; manual controls remain active") }
+      } catch (_: Exception) {
+        // Letting the microphone go also ends its last read. Voice that is already off keeps the reason it was given.
+        if (armed.get() && epoch == capturedEpoch) stop("Microphone/inference unavailable; manual controls remain active")
+      }
       finally { recorder?.let {runCatching {it.stop()}; it.release()}; recorder = null; echo?.release(); suppression?.release() }
     }, "ShowVoiceCapture").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 }.start()
   }
@@ -164,19 +178,35 @@ internal object VoiceRuntime {
     if (event.has("nativeCommandId")) acceptedCommands = event.optLong("nativeCommandId")
   }
   private fun moment() = SpeechMoment(runGeneration, selectedCue, acceptedCommands)
-  private fun normalized(value: String) = Normalizer.normalize(value.lowercase(java.util.Locale.ROOT), Normalizer.Form.NFKC).replace(Regex("[\\p{P}\\p{S}\\p{M}]"), " ").replace(Regex("\\s+"), " ").trim()
+  /**
+   * Vowel points, accents and invisible direction marks sit inside a word, so they are taken out, also from letters that
+   * hold theirs in one piece, like é and أ: few people type them. In Japanese such a mark makes another word.
+   * Punctuation stands between words and becomes a space, except in Japanese, which has none.
+   */
+  private fun normalized(value: String) = Normalizer.normalize(value.lowercase(java.util.Locale.ROOT), if (locale == "ja") Normalizer.Form.NFKC else Normalizer.Form.NFKD).replace(Regex("[\\p{M}\\p{Cf}]"), "").replace(Regex("[\\p{P}\\p{S}]"), " ").replace(Regex("\\s+"), if (locale == "ja") "" else " ").trim()
+  /** What is heard besides speech is written down as [Music] or (applause). The song itself must not start the rule for the word "music". */
+  private val namedSounds = Regex("\\[[^\\]]*\\]|\\([^)]*\\)|（[^）]*）|【[^】]*】|\\*[^*]*\\*|♪[^♪]*♪")
+  private fun stopsAtOnce(rule: JSONObject) = rule.getJSONObject("action").getString("type") in listOf("STOP_ALL", "PANIC_FADE") && rule.optLong("delayMs") == 0L
   private fun recognized(context: Context, text: String, confidence: Double, sequence: Long, heard: SpeechMoment) {
     emit(mapOf("transcript" to text.take(1000), "confidence" to confidence, "monotonicMs" to SystemClock.elapsedRealtime()))
     if (confidence < 0.45 || runGeneration < 0) return
-    val utteranceText = " ${normalized(text)} "
-    val matches = rules.filter { rule -> val scope = rule.optString("cueId"); if (scope.isNotEmpty() && scope != heard.song) false else {
-      val phrases = rule.optJSONArray("phrases"); (0 until (phrases?.length() ?: 0)).any { val phrase = normalized(phrases!!.getString(it)); phrase.isNotEmpty() && utteranceText.contains(if (locale == "ja") phrase else " $phrase ") }
-    } }.sortedByDescending { it.optString("cueId").isNotEmpty() }
-    if (matches.isEmpty()) return
-    val scoped = matches.filter {it.optString("cueId").isNotEmpty()}; val candidates = if (scoped.isNotEmpty()) scoped else matches
-    if (candidates.size != 1) { detail = "Ambiguous voice phrase; no command fired"; emit(); return }
-    val now = SystemClock.elapsedRealtime(); if (now - lastActionMs < 2000) return
+    val utteranceText = " ${normalized(text.replace(namedSounds, " "))} "
+    // Words said over a song can be written between notes, like sung ones. Those start nothing, but a stop must still be heard.
+    val overMusic = " ${normalized(text.replace("♪", " ").replace(namedSounds, " "))} "
+    fun whole(words: String) = if (locale == "ja") words else " $words "
+    val said = rules.mapNotNull { rule -> val scope = rule.optString("cueId"); if (scope.isNotEmpty() && scope != heard.song) null else {
+      val phrases = rule.optJSONArray("phrases"); (0 until (phrases?.length() ?: 0)).map { normalized(phrases!!.getString(it)) }
+        .filter { it.isNotEmpty() && (if (stopsAtOnce(rule)) overMusic else utteranceText).contains(whole(it)) }.maxByOrNull { it.length }?.let { rule to it }
+    } }
+    if (said.isEmpty()) return
+    val scoped = said.filter {it.first.optString("cueId").isNotEmpty()}; val matches = if (scoped.isNotEmpty()) scoped else said
+    // "Stop the music" also holds the phrase "stop" of another rule. The longer one is what was said.
+    val candidates = matches.filter { (_, words) -> matches.none { (_, longer) -> longer.length > words.length && whole(longer).contains(whole(words)) } }.map { it.first }
+    if (candidates.distinctBy { "${it.getJSONObject("action")}:${it.optLong("delayMs")}" }.size != 1) { detail = "Ambiguous voice phrase; no command fired"; emit(); return }
+    val now = SystemClock.elapsedRealtime()
     val rule = candidates[0]; val command = JSONObject(rule.getJSONObject("action").toString())
+    // The pause between two commands swallows an echo of the same words. It must never swallow a stop.
+    if (!stopsAtOnce(rule) && now - lastActionMs < 2000) return
     if (!phraseStillCounts(heard, moment(), command.getString("type"), rule.optLong("delayMs"))) return
     lastActionMs = now
     command.put("delayMs", rule.optLong("delayMs")); command.put("eventId", "voice:$epoch:$sequence"); command.put("generation", heard.generation)
@@ -191,6 +221,8 @@ internal object VoiceRuntime {
     val old = model; model = 0; if (old != 0L) { WhisperNative.cancel(old); worker.execute { WhisperNative.destroy(old) } }
     main.post {service?.stopForeground(Service.STOP_FOREGROUND_REMOVE); service?.stopSelf(); service = null}; emit()
   }
+  /** A show that is ready goes on without its screen, and voice with it. With no show there is nothing left to listen for. */
+  fun appClosed() { if (armed.get() && runGeneration < 0) stop("Voice disarmed because the app was closed") }
   /** A disarm already stopped capture and stopped this service: keep its reason visible. */
   fun serviceDestroyed(owner: ShowVoiceService) {
     if (armed.get()) stop("Microphone service stopped") else main.post { if (service === owner) service = null }
@@ -212,5 +244,6 @@ class ShowVoiceService : Service() {
   }
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int { VoiceRuntime.begin(this); return START_NOT_STICKY }
   override fun onBind(intent: Intent?): IBinder? = null
+  override fun onTaskRemoved(rootIntent: Intent?) { VoiceRuntime.appClosed(); super.onTaskRemoved(rootIntent) }
   override fun onDestroy() { runCatching {unregisterReceiver(receiver)}; VoiceRuntime.serviceDestroyed(this); super.onDestroy() }
 }

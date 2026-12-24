@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="show_controller_channel">أجهزة التحكم</string>
+  <string name="show_controller_active">يبقى جهاز التحكم متصلًا طوال العرض</string>
+</resources>

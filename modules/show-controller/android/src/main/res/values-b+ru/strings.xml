@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="show_controller_channel">Пульты</string>
+  <string name="show_controller_active">Пульт остаётся подключённым во время шоу</string>
+</resources>

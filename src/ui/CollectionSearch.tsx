@@ -1,12 +1,20 @@
 import { Keyboard, type LayoutChangeEvent, View } from 'react-native'
 import { useI18n } from '../i18n'
 import { space } from '../design'
+import { searchText } from '../library/names'
 import { AppText, Field, IconButton, uiStyles } from './primitives'
 
+/** A list asks for every song at every letter that is typed. What a name looks like to a search is worked out once. */
+const prepared = new Map<string, string>(); const preparedLimit = 5000
+function preparedText(value: string): string {
+  let text = prepared.get(value)
+  if (text === undefined) { text = searchText(value); if (prepared.size >= preparedLimit) prepared.clear(); prepared.set(value, text) }
+  return text
+}
 export function collectionSearchMatches(query: string, ...values: (string | undefined)[]) {
   if (!query.trim()) return true
-  const text = values.join(' ').normalize('NFKC').toLowerCase()
-  return query.normalize('NFKC').trim().toLowerCase().split(/\s+/).every((word) => text.includes(word))
+  const text = preparedText(values.join(' '))
+  return preparedText(query).trim().split(/\s+/).every((word) => text.includes(word))
 }
 
 /** Shared preparation search; filtering never mutates the underlying collection. */

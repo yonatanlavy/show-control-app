@@ -6,7 +6,9 @@ export interface ZipReader { readonly size: number; read(offset: number, length:
 export interface ZipWriter { write(bytes: Uint8Array): Promise<void> }
 export interface ZipFileSource { readonly path: string; readonly bytes: number; read(offset: number, length: number): Promise<Uint8Array> }
 export interface StoredZipEntry { readonly path: string; readonly bytes: number; readonly crc32: number; readonly dataOffset: number }
-export const ZIP_LIMITS = { maxFiles: 501, maxFileBytes: 1_000_000_000, maxTotalBytes: 4_000_000_000, maxManifestBytes: 8_000_000 } as const;
+// One file may fill the archive: a three-hour WAV is 1.9 GB, and a song that can be added must not stop every backup.
+// Neither must the five hundredth: the format itself has room for 65,535 files, and 5,000 names stay far below the directory bound.
+export const ZIP_LIMITS = { maxFiles: 5_001, maxFileBytes: 4_000_000_000, maxTotalBytes: 4_000_000_000, maxManifestBytes: 8_000_000 } as const;
 export function safeArchivePath(path: string): boolean {
   return path.length > 0 && path.length <= 1024 && path.normalize('NFC') === path && !path.includes('\\') &&
     !/[\u0000-\u001f\u007f:]/.test(path) && !path.startsWith('/') &&
@@ -33,8 +35,8 @@ async function crcFile(source: ZipFileSource, signal?: AbortSignal): Promise<num
   checkBackupCancelled(signal);
   return (crc ^ 0xffffffff) >>> 0;
 }
-export async function writeStoredZip(files: readonly ZipFileSource[], sink: ZipWriter, options: ZipOperationOptions = {}): Promise<void> {
-  checkBackupCancelled(options.signal);
+/** Everything about an archive that its file list alone can rule out. */
+export function checkZipLimits(files: readonly Pick<ZipFileSource, 'path' | 'bytes'>[]): void {
   if (files.length > ZIP_LIMITS.maxFiles) throw new Error('Backup has too many files.');
   const names = new Set<string>(); let total = 0;
   for (const file of files) {
@@ -43,6 +45,9 @@ export async function writeStoredZip(files: readonly ZipFileSource[], sink: ZipW
     total += file.bytes; names.add(file.path.toLowerCase());
   }
   if (total > ZIP_LIMITS.maxTotalBytes) throw new Error('Backup exceeds the size limit.');
+}
+export async function writeStoredZip(files: readonly ZipFileSource[], sink: ZipWriter, options: ZipOperationOptions = {}): Promise<void> {
+  checkBackupCancelled(options.signal); checkZipLimits(files);
   const central: Uint8Array[] = []; let offset = 0; let completedBytes = 0; let completedFiles = 0;
   for (const file of files) {
     checkBackupCancelled(options.signal);

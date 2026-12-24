@@ -10,7 +10,9 @@ import { isMusicCategory, type MusicCategory } from './categories';
 
 const CONNECTION_KEY = 'showcontrol.download-helper.connection';
 const activeStages = new Set(['queued', 'resolving', 'downloading', 'extracting']);
-const sourceSchema = z.object({ url: z.string().max(4096), title: z.string().min(1).max(200), uploader: z.string().max(200), durationSeconds: z.number().finite().min(0).max(7200).nullable() }).strict();
+/** Neither the phone nor the helper downloads anything longer. */
+const LONGEST_SECONDS = 7200;
+const sourceSchema = z.object({ url: z.string().max(4096), title: z.string().min(1).max(200), uploader: z.string().max(200), durationSeconds: z.number().finite().min(0).max(LONGEST_SECONDS).nullable() }).strict();
 const sourceListSchema = z.object({ sources: z.array(sourceSchema).max(5) }).strict();
 const retainedFailureCodes = new Set([
   'DOWNLOAD_URL', 'DOWNLOAD_INVALID', 'DOWNLOAD_BUSY', 'DOWNLOAD_HISTORY_FULL', 'DOWNLOAD_NOT_FOUND', 'DOWNLOAD_NOT_READY',
@@ -149,13 +151,31 @@ export async function attachCompletedDownload(library: LibraryStore, job: Downlo
   if (Platform.OS === 'ios') void helper('/jobs/' + job.id, { method: 'DELETE' }).catch(() => undefined);
   return 'attached';
 }
+/** Songs whose download stepped aside for a show. They are fetched when it is over. */
+const postponed = new Map<string, DownloadJob>();
+/** On Android the phone itself loads and converts the song. That work must not run beside a show. */
+async function stepAside(id: string): Promise<void> {
+  const job = Platform.OS === 'android' ? (await NativeDownloads.getJobs()).find((item) => item.id === id) : undefined;
+  if (!job || !activeStages.has(job.stage)) return;
+  NativeDownloads.cancel(id); postponed.set(id, job);
+}
+/** How often in a row the helper may not answer: a phone that changes its Wi-Fi is back within seconds, and the helper works on meanwhile. */
+const HELPER_MISSES = 20;
 async function waitForDownload(library: LibraryStore, id: string, signal?: AbortSignal, onProgress?: (job: DownloadJob) => void): Promise<'attached' | 'retained'> {
+  let misses = 0; let missingSince = 0;
   for (;;) {
+    if (!signal?.aborted && isCriticalSessionActive()) await stepAside(id);
     active(signal);
     let job = (await NativeDownloads.getJobs()).find((item) => item.id === id);
     if (!job) throw new Error('DOWNLOAD_NOT_FOUND');
     if (Platform.OS === 'ios' && activeStages.has(job.stage) && !job.receiving) {
-      const raw = await helper('/jobs/' + id, { ...(signal ? { signal } : {}) });
+      let raw: unknown;
+      try { raw = await helper('/jobs/' + id, { ...(signal ? { signal } : {}) }); misses = 0; } catch (error) {
+        if (misses === 0) missingSince = performance.now();
+        misses += 1;
+        if (!(error instanceof Error) || error.message !== 'DOWNLOAD_HELPER_OFFLINE' || misses > HELPER_MISSES || performance.now() - missingSince > 45_000) throw error;
+        await pause(signal); continue;
+      }
       const status = z.object({ stage: z.enum(['queued', 'resolving', 'downloading', 'extracting', 'ready', 'cancelled', 'error', 'interrupted']), percent: z.number().finite().min(0).max(100).nullable(), errorCode: z.string().optional() }).passthrough().parse(raw);
       active(signal);
       if (status.stage === 'ready') {
@@ -181,6 +201,14 @@ function follow(library: LibraryStore, id: string, signal?: AbortSignal, onProgr
   const result = waitForDownload(library, id, cancellation.signal, onProgress).finally(() => { signal?.removeEventListener('abort', abort); pending.delete(id); });
   pending.set(id, { promise: result, cancellation }); return result;
 }
+/** As many downloads as both phones keep in their list. */
+const HISTORY = 200;
+/** The list only remembers. Its oldest entry whose file is no longer needed makes room for the next song. */
+async function makeRoom(): Promise<void> {
+  const jobs = await NativeDownloads.getJobs(); if (jobs.length < HISTORY) return;
+  const oldest = [...jobs].filter((job) => job.stage !== 'ready' && !activeStages.has(job.stage)).sort((a, b) => a.createdAt - b.createdAt)[0];
+  if (oldest) await NativeDownloads.remove(oldest.id).catch(() => undefined);
+}
 export const MusicDownloads = {
   jobs: () => NativeDownloads.getJobs(),
   async testHelper(url: string, token: string, signal?: AbortSignal): Promise<void> {
@@ -197,7 +225,8 @@ export const MusicDownloads = {
     signal?.addEventListener('abort', cancel);
     try {
       active(signal);
-      const sources = Platform.OS === 'android' ? await NativeDownloads.search(input, id) : sourceListSchema.parse(await helper('/search', { method: 'POST', data: { id, query: input }, ...(signal ? { signal } : {}) })).sources;
+      // A phone's search also finds mixes of many hours. One of those must not spoil the songs beside it.
+      const sources = Platform.OS === 'android' ? (await NativeDownloads.search(input, id)).filter((item) => (item.durationSeconds ?? 0) <= LONGEST_SECONDS) : sourceListSchema.parse(await helper('/search', { method: 'POST', data: { id, query: input }, ...(signal ? { signal } : {}) })).sources;
       active(signal);
       // Rows are keyed and downloaded by link; a repeated link is one source.
       const seen = new Set<string>();
@@ -215,6 +244,7 @@ export const MusicDownloads = {
     const cancel = () => { NativeDownloads.cancel(job.id); if (Platform.OS === 'ios') void helper('/jobs/' + job.id + '/cancel', { method: 'DELETE' }).catch(() => undefined); };
     signal?.addEventListener('abort', cancel);
     try {
+      await makeRoom(); active(signal);
       if (Platform.OS === 'android') await NativeDownloads.start(job);
       else {
         await NativeDownloads.registerExternal(job); active(signal);
@@ -223,7 +253,8 @@ export const MusicDownloads = {
       if (signal?.aborted) { cancel(); active(signal); }
       return await follow(library, job.id, signal, onProgress);
     } catch (error) {
-      if (Platform.OS === 'ios' && !signal?.aborted) await NativeDownloads.updateExternal(job.id, 'error', null, retainedFailureCode(error)).catch(() => undefined);
+      // A show is no failure: the computer goes on meanwhile, and the song is picked up afterwards.
+      if (Platform.OS === 'ios' && !signal?.aborted && !isCriticalSessionActive()) await NativeDownloads.updateExternal(job.id, 'error', null, retainedFailureCode(error)).catch(() => undefined);
       throw error;
     } finally { signal?.removeEventListener('abort', cancel); }
   },
@@ -232,6 +263,14 @@ export const MusicDownloads = {
     // One failed or cancelled job must not strand the other recovered downloads.
     let failure: unknown; let failed = false;
     for (const job of await NativeDownloads.getJobs()) {
+      const waiting = postponed.get(job.id);
+      if (waiting && postponed.delete(job.id) && job.stage === 'cancelled' && isMusicCategory(job.category)) {
+        try {
+          await NativeDownloads.remove(job.id);
+          await MusicDownloads.download(library, { url: job.url, title: job.title, uploader: '', durationSeconds: null }, { showId: job.showId, setId: job.setId, category: job.category });
+        } catch (error) { active(); if (!failed) { failed = true; failure = error; } }
+        continue;
+      }
       if (job.stage === 'cancelled') {
         // Recovery may finish bookkeeping only when SQL already contains the
         // attachment. It must never import a deliberately cancelled download.

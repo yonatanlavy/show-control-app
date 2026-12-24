@@ -1,3 +1,5 @@
+import type { AppLocale } from '../domain';
+
 /** Authoring bound; existing imported documents retain their own schema bounds. */
 export const LIBRARY_NAME_MAX_LENGTH = 200;
 
@@ -27,6 +29,21 @@ export function copiedLibraryName(name: string, suffix = ' copy', maxLength = LI
   return (prefix.trimEnd() + ending).trim();
 }
 
+/** What a copied playlist or song is called, in the app's language: it is saved in the show and read out loud. */
+const copyWord: Readonly<Record<AppLocale, string>> = { en: 'copy', he: 'עותק', es: 'copia', fr: 'copie', de: 'Kopie', it: 'copia', pt: 'cópia', ru: 'копия', ja: 'コピー', ar: 'نسخة' };
+export const copySuffix = (locale: AppLocale): string => ` ${copyWord[locale]}`;
+
+/** The same name, with a number behind it when another show, playlist or song already has it. */
+export function freeName(name: string, taken: readonly string[], maxLength = LIBRARY_NAME_MAX_LENGTH): string {
+  let free = name;
+  for (let number = 2; taken.includes(free); number += 1) free = copiedLibraryName(name, ` ${number}`, maxLength);
+  return free;
+}
+
+/** Direction marks, zero-width characters and line breaks: Hebrew and Arabic names bring them along from documents and messages. */
+const unseen = '\\u200b\\u200e\\u200f\\u061c\\u202a-\\u202e\\u2060\\u2066-\\u2069\\ufeff';
+const marks = new RegExp(`[${unseen}]`, 'g'); const edges = new RegExp(`^[\\s${unseen}]+|[\\s${unseen}]+$`, 'g');
+
 /**
  * A new song's name from its file name. Surrounding spaces are not a name, so a
  * file called "   .mp3" is named Audio instead of failing after its media was copied.
@@ -34,7 +51,7 @@ export function copiedLibraryName(name: string, suffix = ' copy', maxLength = LI
  */
 export function importedSongName(displayName: string, fallback = 'Audio'): string {
   // Only a real extension goes: "Mr. Blue Sky" or "Version 2.0" from a provider without one keeps its name.
-  const base = displayName.replace(/\.(?=[a-z0-9]*[a-z])[a-z0-9]{1,8}$/i, '').trim().normalize('NFC');
+  const base = displayName.replace(/\.(?=[a-z0-9]*[a-z])[a-z0-9]{1,8}$/i, '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').replace(edges, '').normalize('NFC');
   let name = '';
   for (const character of base) {
     if (name.length + character.length > LIBRARY_NAME_MAX_LENGTH) break;
@@ -43,16 +60,19 @@ export function importedSongName(displayName: string, fallback = 'Audio'): strin
   return name.trim() || fallback;
 }
 
+/** An Arabic keyboard types ٠١٢ or ۰۱۲. They number a file as much as 012 does, one character for one. */
+const plainDigits = (text: string): string => text.replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (digit) => String(digit.charCodeAt(0) & 15));
+
 /** The number a file name starts with, when a title is left behind it: "01 Walk-in", "1. Walk-in", "10 Bows". */
 function leadingNumber(name: string) {
-  const match = /^\s*(\d+)(\s*[.\-_–—)]\s*|\s+)(?=(.*))/su.exec(name);
+  const bare = name.replace(edges, ''); const match = /^(\d+)(\s*[.\-_–—)]\s*|\s+)(?=(.*))/su.exec(plainDigits(bare));
   if (!match) return null;
   const [taken, digits, separator, rest] = match as unknown as [string, string, string, string];
   if (!/[^\d\s.\-_–—)]/u.test(rest)) return null;
   const zero = digits.startsWith('0'); const spaced = /\s/.test(separator); const mark = separator.trim();
   // "3-Way Split" and "1.5 Miles" are titles.
   const title = /^[\-–—]$/.test(mark) && !zero && !spaced || Boolean(mark) && !spaced && /^\d/.test(rest);
-  return { value: Number(digits), width: digits.length, zero, title: name.slice(taken.length).trim(), sure: !title && (zero || Boolean(mark)), bare: !mark && !zero };
+  return { value: Number(digits), width: digits.length, zero, title: bare.slice(taken.length).replace(edges, ''), sure: !title && (zero || Boolean(mark)), bare: !mark && !zero };
 }
 
 /**
@@ -81,7 +101,7 @@ export function songTitle(name: string, position: number, numbered?: ReadonlySet
 
 /** Performers number their files "1", "2" … "10". Number runs compare by value, everything else as text. */
 export function compareFileNames(a: string, b: string): number {
-  const parts = (name: string) => name.normalize('NFKC').toLowerCase().match(/\d+|\D+/g) ?? [];
+  const parts = (name: string) => plainDigits(name.normalize('NFKC')).replace(marks, '').toLowerCase().match(/\d+|\D+/g) ?? [];
   const left = parts(a); const right = parts(b);
   for (let index = 0; index < Math.min(left.length, right.length); index += 1) {
     const one = left[index]!; const two = right[index]!;
@@ -96,4 +116,13 @@ export function compareFileNames(a: string, b: string): number {
     }
   }
   return left.length - right.length || a.localeCompare(b);
+}
+
+/**
+ * A name, or what was typed to find it, as a search compares them. A phone's keyboard writes curly quotes where a
+ * file has straight ones, and nobody types accents or vowel points to find a song. Japanese voicing marks stay: they are other sounds.
+ */
+export function searchText(value: string): string {
+  return value.replace(/[\u2018\u2019\u201b\u02bc\u05f3\u00b4`]/g, "'").replace(/[\u201c\u201d\u201e\u05f4]/g, '"').replace(/\u05be/g, '-')
+    .normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f\u0591-\u05c7\u064b-\u065f\u0670]/g, '').normalize('NFC');
 }

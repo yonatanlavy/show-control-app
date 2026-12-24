@@ -135,7 +135,8 @@ private final class DeviceDownloads: NSObject, URLSessionDownloadDelegate {
   func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
     guard let id = downloadTask.taskDescription else { downloadTask.cancel(); return }
     if totalBytesWritten > maximum || totalBytesExpectedToWrite > maximum { downloadTask.cancel(); fail(id, "DOWNLOAD_SIZE"); return }
-    try? synchronized { try load(); let i = try index(id); if records[i]["stage"] as? String == "cancelled" { downloadTask.cancel(); return }; records[i]["percent"] = totalBytesExpectedToWrite > 0 ? Double(totalBytesWritten) * 100 / Double(totalBytesExpectedToWrite) : NSNull(); try save() }
+    // Progress is read from memory. Only a new step is worth writing the whole list for.
+    try? synchronized { try load(); let i = try index(id); if records[i]["stage"] as? String == "cancelled" { downloadTask.cancel(); return }; records[i]["percent"] = totalBytesExpectedToWrite > 0 ? Double(totalBytesWritten) * 100 / Double(totalBytesExpectedToWrite) : NSNull() }
   }
   func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
     guard let id = downloadTask.taskDescription else { return }

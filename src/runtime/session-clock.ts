@@ -21,6 +21,8 @@ export interface SessionClock {
 const lineSteps = 400
 
 const sameIds = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((id, index) => id === b[index])
+/** Every report from the phone brings its places as new objects. Only another song or another moment in it is news. */
+const samePlace = (a: ShowSessionState['backTarget'], b: ShowSessionState['backTarget']) => !!a && !!b && a.cueId === b.cueId && a.positionMs === b.positionMs && a.durationMs === b.durationMs
 
 /** Everything about the run except how far the song has come. */
 export function sameRun(a: ShowSessionState, b: ShowSessionState): boolean {
@@ -31,6 +33,9 @@ export function sameRun(a: ShowSessionState, b: ShowSessionState): boolean {
     // The first measured place makes the clock known, and with it the seek keys. Later ones only move it.
     if (key === 'progressPositionMs' && (a.progressPositionMs === null) === (b.progressPositionMs === null)) continue
     if (key === 'pendingCommandIds' && sameIds(a.pendingCommandIds, b.pendingCommandIds)) continue
+    // A wait is shown, and closes GO, by its whole seconds. Zero stays apart from the last of them.
+    if (key === 'countdownRemainingMs' && Math.ceil(a[key] / 1000) === Math.ceil(b[key] / 1000)) continue
+    if ((key === 'backTarget' || key === 'resumePoint') && samePlace(a[key], b[key])) continue
     return false
   }
   return true

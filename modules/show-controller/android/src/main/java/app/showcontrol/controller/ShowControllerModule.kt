@@ -39,7 +39,7 @@ class ShowControllerModule : Module() {
       ShowControllerRuntime.installMediaHandler()
       keyboard.start(appContext.currentActivity)
       // Paired HID keyboards do not need this app's Bluetooth scan permission.
-      if (ShowControllerRuntime.hasBluetoothPermissions(context)) {
+      if (ShowControllerRuntime.mayConnect(context)) {
         if (backgroundRequested) ShowControllerService.start(context, staleQueueMaxAgeMs)
         else ShowControllerRuntime.start(context)
       }

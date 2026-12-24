@@ -42,8 +42,8 @@ export type EngineEvent =
       readonly reason?: string;
     }
   | { readonly type: 'CAPACITY_REFUSAL'; readonly cueId: Id; readonly activeVoices: number; readonly limit: 8 }
-  /** Incoming preparation was refused without disturbing the outgoing root. */
-  | { readonly type: 'TRANSITION_REFUSED'; readonly code: string; readonly message: string; readonly cueId?: Id; readonly generation?: number; readonly monotonicMs?: number }
+  /** Incoming preparation was refused without disturbing the outgoing root. `mainTransport: false` is an effect that could not be played; the next song was not refused. */
+  | { readonly type: 'TRANSITION_REFUSED'; readonly code: string; readonly message: string; readonly cueId?: Id; readonly mainTransport?: boolean; readonly generation?: number; readonly monotonicMs?: number }
   /** Isolated editor audition failure; it must never alter the armed transport. */
   | { readonly type: 'PREVIEW_ERROR'; readonly code: string; readonly message: string; readonly generation?: number; readonly cueId?: Id }
   | { readonly type: 'FAULT'; readonly code: string; readonly message: string };

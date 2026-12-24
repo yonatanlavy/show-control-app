@@ -55,8 +55,11 @@ internal object DownloadRuntime {
   }
   @Synchronized private fun update(context: Context, id: String, stage: String, percent: Double? = null, error: String? = null) {
     val job = records[id] ?: return
-    if (job.optString("stage") == "cancelled") return
+    val before = job.optString("stage")
+    if (before == "cancelled") return
     job.put("stage", stage).put("percent", percent ?: JSONObject.NULL)
+    // Progress comes many times a second and is read from memory. Only a new step is worth writing the whole list for.
+    if (before == stage && error == null) return
     if (error != null) job.put("errorCode", error)
     save(context)
   }

@@ -93,6 +93,8 @@ it('keeps an existing imported playlist name editable and blocks invalid rename/
   fireEvent.changeText(fields[0]!, 'Renamed playlist')
   fireEvent.press(screen.getByRole('button', { name: messages.en['common.save'] }))
   await waitFor(() => expect(mockLibrary.renameSet).toHaveBeenCalledWith(mockApp.show.id, mockApp.set.id, 'Renamed playlist'))
+  // The rename field closes when the save is through; then one name field is left.
+  await waitFor(() => expect(screen.getAllByLabelText(messages.en['common.name'])).toHaveLength(1))
   fireEvent.changeText(screen.getByLabelText(messages.en['common.name']), 'p'.repeat(201))
   expect(screen.getByRole('button', { name: messages.en['library.newPlaylist'] })).toBeDisabled()
   expect(mockLibrary.createSet).not.toHaveBeenCalled()

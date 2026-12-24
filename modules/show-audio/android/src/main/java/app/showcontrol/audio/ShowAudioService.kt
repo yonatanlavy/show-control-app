@@ -119,12 +119,14 @@ class ShowAudioService : MediaSessionService() {
     val mainTransport: Boolean = true,
     val rootEpoch: Long? = null,
     val onCancel: (() -> Unit)? = null,
+    val runsInPause: Boolean = false,
     var dueAtMonotonicMs: Long = 0,
     var callback: Runnable? = null,
   )
   private class FadeOperation(
     val remainingVoiceIds: MutableSet<String>,
     val stopAtEnd: Boolean,
+    var patienceMs: Long,
   )
   private class OmsCrossfadeTransition(val outgoingVoiceId: String, val generation: Long) {
     var incomingStarted = false
@@ -299,13 +301,14 @@ class ShowAudioService : MediaSessionService() {
   private val activeFades = linkedMapOf<Long, FadeOperation>()
   private var nextFadeOperationId = 0L
   private var enginePaused = false
+  private var lastClockAtMs = 0L
   private var recoveryRequired = false
   /** While interrupted: where the show stopped. While Ready: where the next
    * deliberate GO begins. It is never consumed by anything but a main start. */
   private var resumePoint: ResumePoint? = null
   /** What one Back restores: the state before the current root cue started. */
   private var undoTarget: BackTarget? = null
-  /** The song a fade-out or stop has just finished. Replay means that one, not the one that is ready. */
+  /** The song that has just gone: played to its end, faded out or stopped. Replay means that one, not the one that is ready. */
   private var leftIndex: Int? = null
   /** The main song that Fade out all is fading, and every voice in that fade. */
   private var panicFadeCueId: String? = null
@@ -808,11 +811,7 @@ class ShowAudioService : MediaSessionService() {
             mainCueId = cueId
           }
         }
-        "TRIGGER_HIT" -> trigger(
-          cueId = command.requireString("cueId"),
-          generation = triggerGeneration,
-          origin = TriggerOrigin.HIT,
-        )
+        "TRIGGER_HIT" -> triggerHit(command.requireString("cueId"))
         // A tap can cross the end of a song or of Back's fade. In a playlist that is nothing to do, never a fault.
         "PAUSE" -> if (prepared?.transportMode == "oms") executeSemantic(JSONObject().put("type", type)) else pauseAll()
         "RESUME" -> if (prepared?.transportMode == "oms") executeSemantic(JSONObject().put("type", type)) else resumeAll()
@@ -982,7 +981,7 @@ class ShowAudioService : MediaSessionService() {
       try {
         require(gainDb.isFinite() && playbackRate.isFinite() && playbackRate in 0.7..2.0) { "The audition needs a finite level and a speed from 0.7 to 2." }
         val cue = voice.cue.copy(gain = cueGain(gainDb), playbackRate = playbackRate)
-        voice.envelope.changeCueLevels(cue.gain, cue.fadeInMs, fadeOutStart(cue), cue.fadeOutMs, playbackRate)
+        voice.envelope.changeCueLevels(cue.gain, cue.fadeInMs, fadeOutStart(cue), ownFadeOutMs(cue), playbackRate)
         voice.player.playbackParameters = PlaybackParameters(playbackRate.toFloat(), 1f)
         main.post { resolve(true) }
       } catch (error: Exception) { main.post { reject("PREVIEW_FAILED", error.message ?: "Cannot change the audition.") } }
@@ -1028,8 +1027,11 @@ class ShowAudioService : MediaSessionService() {
         require(delay in 0..86_400_000) { "Invalid command delay." }
         if (delay > 0 && command.optString("type") != "SCHEDULE") {
           val capturedIndex = selectedIndex
-          scheduleDelayedAction(null, delay, triggerGeneration, false) {
-            if (selectedIndex == capturedIndex) { executeSemantic(command); emitRunState() }
+          val contextual = prepared?.transportMode == "oms"
+          // GO said during a pause means Resume. By hand that can come first, and then this must not skip the song.
+          val said = if (contextual && enginePaused && type == "GO") JSONObject(command.toString()).put("type", "RESUME") else command
+          scheduleDelayedAction(null, delay, triggerGeneration, false, runsInPause = contextual && delayRunsInPause(enginePaused, type)) {
+            if (selectedIndex == capturedIndex) { executeSemantic(said); emitRunState() }
           }
         } else executeSemantic(command)
         nativeSequence += 1
@@ -1074,7 +1076,7 @@ class ShowAudioService : MediaSessionService() {
       }
       "PLAY" -> if (command.has("cueId")) executeSemantic(JSONObject().put("type", "START_SELECTED").put("cueId", command.requireString("cueId"))) else if (enginePaused) resumeAll() else if (mainCueId == null) startSelectedOms()
       "PAUSE_RESUME" -> if (enginePaused) resumeAll() else if (voices.isNotEmpty() || pendingDelayedActions.isNotEmpty() || pendingAutoWait != null || rootAdmission != null || rootHeldForGo) pauseAll()
-      "TRIGGER_HIT" -> trigger(command.requireString("cueId"), triggerGeneration, TriggerOrigin.HIT)
+      "TRIGGER_HIT" -> triggerHit(command.requireString("cueId"))
       "PAUSE" -> if (!enginePaused && (voices.isNotEmpty() || pendingDelayedActions.isNotEmpty() || pendingAutoWait != null || rootAdmission != null || rootHeldForGo)) pauseAll()
       "RESUME" -> if (enginePaused) resumeAll()
       "PREVIOUS", "SKIP", "SELECT", "START_SELECTED", "REPLAY" -> {
@@ -1102,7 +1104,11 @@ class ShowAudioService : MediaSessionService() {
         leftIndex = null
         selectedIndex = target
         goIndex = target
-        if (type == "START_SELECTED" || type == "REPLAY") startSelectedOms(undo ?: BackTarget(target))
+        if (type == "START_SELECTED" || type == "REPLAY") {
+          // A paused effect keeps the pause alive after its song is gone. A song chosen to start now ends the pause, or it would wait in silence.
+          if (oms && enginePaused) resumeAll()
+          startSelectedOms(undo ?: BackTarget(target))
+        }
       }
       else -> throw NativeCommandException("UNKNOWN_COMMAND", "Unknown semantic command.")
     }
@@ -1213,7 +1219,7 @@ class ShowAudioService : MediaSessionService() {
     // One ended by a stop or fade Hit was not, so Back still leads where it did.
     if (advance) undoTarget = null
     val finishedIndex = selectedIndex
-    if (advance) selectedIndex += 1
+    if (advance) { leftIndex = finishedIndex; selectedIndex += 1 }
     goIndex = selectedIndex
     mainCueId = null
     mainVoiceId = null
@@ -1330,6 +1336,7 @@ class ShowAudioService : MediaSessionService() {
     if (!rootAdmissionIsCurrent(admission) || !admission.gate.refuse(triggerGeneration, mainRootEpoch)) return
     refusedAutomaticCrossfadeVoiceId = admission.crossfade?.id
     cancelRootAdmission()
+    releaseIdleFocus()
     rootHeldForGo = mainCueId != null
     transitioning = false
     lastRootRefusal = mapOf("code" to code, "message" to message)
@@ -1354,6 +1361,8 @@ class ShowAudioService : MediaSessionService() {
     val outgoing = admission.outgoingVoiceIds.mapNotNull(voices::get)
     val delay = if (admission.crossfade != null) admission.entries.firstOrNull()?.delayMs ?: 0 else outgoing.maxOfOrNull { it.cue.fadeOutMs } ?: 0
     if (admission.crossfade == null) outgoing.forEach { fadeVoiceIds(setOf(it.id), it.cue.fadeOutMs, it.cue.curve, true) }
+    // Without a fade the old song is gone already, and with it this change is done.
+    if (rootAdmission !== admission) return
     scheduleDelayedAction(null, delay, triggerGeneration, false, rootEpoch = mainRootEpoch,
       onCancel = { if (rootAdmission === admission) { cancelRootAdmission(); transitioning = false; rootHeldForGo = mainCueId != null } }) {
       admission.exitDelayElapsed = true
@@ -1476,7 +1485,7 @@ class ShowAudioService : MediaSessionService() {
     val show = prepared
     val selected = show?.cueOrder?.getOrNull(selectedIndex) ?: ""
     val now = SystemClock.elapsedRealtime()
-    val remaining = if (transitioning) pendingDelayedActions.filter { it.mainTransport }.minOfOrNull { if (enginePaused) it.remainingMs else (it.dueAtMonotonicMs - now).coerceAtLeast(0) } ?: 0 else 0
+    val remaining = if (transitioning) pendingDelayedActions.filter { it.mainTransport }.minOfOrNull { if (it.callback == null) it.remainingMs else (it.dueAtMonotonicMs - now).coerceAtLeast(0) } ?: 0 else 0
     val legacy = show?.transportMode != "oms"
     val nextIndex = if (legacy) goIndex else selectedIndex + 1
     val legacyPlaying = legacy && (voices.isNotEmpty() || pendingDelayedActions.isNotEmpty() || pendingAutoWait != null)
@@ -1504,6 +1513,23 @@ class ShowAudioService : MediaSessionService() {
     sendRunBroadcast(state)
   }
 
+  /** An effect that cannot be opened or decoded stays silent and says which one it was. A fault would lock the show while its song plays on. */
+  private fun isHitFailure(code: String): Boolean = prepared?.transportMode == "oms" && !previewMode && !recoveryRequired && !interruptionGate.isBlocked &&
+    code in setOf("MEDIA_NOT_LOCAL", "AUDIO_FOCUS_DENIED", "CUE_START_FAILED", "DECODE_FAILED")
+
+  /** Never kept as the next song's refusal. */
+  private fun announceHitFailure(code: String, message: String, cueId: String?) =
+    emit(mapOf("type" to "TRANSITION_REFUSED", "code" to code, "message" to message, "cueId" to cueId, "mainTransport" to false))
+
+  private fun triggerHit(cueId: String) {
+    try { trigger(cueId, triggerGeneration, TriggerOrigin.HIT) }
+    catch (error: NativeCommandException) {
+      if (!isHitFailure(error.code)) throw error
+      announceHitFailure(error.code, error.message, cueId)
+      throw NativeCommandException("RECOVERABLE_REFUSAL", error.message)
+    }
+  }
+
   private fun trigger(cueId: String, generation: Long, origin: TriggerOrigin, fromStart: Boolean = false) {
     if (generation != triggerGeneration) {
       throw NativeCommandException("STALE_TRIGGER", "The cue belongs to a cancelled run generation.")
@@ -1515,7 +1541,8 @@ class ShowAudioService : MediaSessionService() {
       )
     }
     if (enginePaused) {
-      throw NativeCommandException("ENGINE_PAUSED", "Resume the audio engine before triggering another cue.")
+      // Pause and a Hit pressed together arrive before the screen can close the Hit's key. The Hit is dropped; a fault would lock the show.
+      throw NativeCommandException(if (prepared?.transportMode == "oms") "RECOVERABLE_REFUSAL" else "ENGINE_PAUSED", "Resume the audio engine before triggering another cue.")
     }
     val show = prepared
       ?: throw NativeCommandException("ENGINE_NOT_PREPARED", "The native engine is not prepared.")
@@ -1563,21 +1590,9 @@ class ShowAudioService : MediaSessionService() {
     val admission = rootAdmission
     if (independent && admission != null && !rootFutureCapacity(voices.values.count { !it.belongsToMainSequence },
         pendingDelayedActions.count { it.reservationHeld && !it.mainTransport }, admission.entries.count { it.cue != null }, cues.size)) {
-      refuseRootCommand("CAPACITY_REFUSAL", "The Hit would use a voice slot reserved for the incoming cue.", cues.first().id)
+      refuseCapacity(cues, true, "The Hit would use a voice slot reserved for the incoming cue.")
     }
-    if (admittedVoiceCount + cues.size > VOICE_LIMIT) {
-      emit(
-        mapOf(
-          "type" to "CAPACITY_REFUSAL",
-          "cueId" to cues.first().id,
-          "activeVoices" to voices.size,
-          "pendingVoices" to reservedVoiceCount,
-          "requestedVoices" to cues.size,
-          "limit" to VOICE_LIMIT,
-        ),
-      )
-      refuseRootCommand("CAPACITY_REFUSAL", "The cue needs ${cues.size} voice slot(s), but only ${VOICE_LIMIT - admittedVoiceCount} remain.", cues.first().id)
-    }
+    if (admittedVoiceCount + cues.size > VOICE_LIMIT) refuseCapacity(cues, independent, "The cue needs ${cues.size} voice slot(s), but only ${VOICE_LIMIT - admittedVoiceCount} remain.")
     cues.forEach { cue ->
       if (!cue.file.isFile || !isAppOwned(cue.file)) {
         throw NativeCommandException(
@@ -1592,6 +1607,22 @@ class ShowAudioService : MediaSessionService() {
     reservedVoiceCount += cues.size
     updateActiveSignal()
     updateTransportPlayback()
+  }
+
+  /** One effect too many says only that. The next song was not refused, and "press GO again" would leave the song that plays. */
+  private fun refuseCapacity(cues: List<AudioCueSpec>, independent: Boolean, message: String): Nothing {
+    emit(
+      mapOf(
+        "type" to "CAPACITY_REFUSAL",
+        "cueId" to cues.first().id,
+        "activeVoices" to voices.size,
+        "pendingVoices" to reservedVoiceCount,
+        "requestedVoices" to cues.size,
+        "limit" to VOICE_LIMIT,
+      ),
+    )
+    if (independent && prepared?.transportMode == "oms") throw NativeCommandException("RECOVERABLE_REFUSAL", message)
+    refuseRootCommand("CAPACITY_REFUSAL", message, cues.first().id)
   }
 
   private fun admitAndScheduleGroup(show: PreparedShow, group: GroupSpec, generation: Long, origin: TriggerOrigin) {
@@ -1660,6 +1691,7 @@ class ShowAudioService : MediaSessionService() {
     mainTransport: Boolean = true,
     rootEpoch: Long? = null,
     onCancel: (() -> Unit)? = null,
+    runsInPause: Boolean = false,
     fire: (PendingDelayedAction) -> Unit,
   ) {
     val pending = PendingDelayedAction(
@@ -1671,13 +1703,14 @@ class ShowAudioService : MediaSessionService() {
       mainTransport = mainTransport,
       rootEpoch = rootEpoch,
       onCancel = onCancel,
+      runsInPause = runsInPause,
     )
     pendingDelayedActions += pending
-    if (!enginePaused) armDelayedAction(pending)
+    if (!enginePaused || runsInPause) armDelayedAction(pending)
   }
 
   private fun armDelayedAction(pending: PendingDelayedAction) {
-    if (!pendingDelayedActions.contains(pending)) return
+    if (!pendingDelayedActions.contains(pending) || pending.callback != null) return
     val callback = Runnable {
       if (!pendingDelayedActions.remove(pending)) return@Runnable
       pending.callback = null
@@ -1695,11 +1728,12 @@ class ShowAudioService : MediaSessionService() {
         transitioning = false
         val message = error.message ?: "A delayed native cue could not start."
         val code = (error as? NativeCommandException)?.code ?: "DELAYED_CUE_FAILED"
-        if (code != "RECOVERABLE_REFUSAL") {
+        if (!pending.mainTransport && isHitFailure(code)) announceHitFailure(code, message, pending.cue?.id)
+        else if (code != "RECOVERABLE_REFUSAL") {
           if (pending.rootEpoch != null) safeStopInternal("root_action_failed", true)
           emitFault(code, message)
         }
-        if (voices.isEmpty() && reservedVoiceCount == 0) abandonAudioFocus()
+        releaseIdleFocus()
         emitAuthoritativeState()
       }
     }
@@ -1730,7 +1764,7 @@ class ShowAudioService : MediaSessionService() {
       startVoice(cue, generation, origin, startAtMs, onStarted)
     } finally {
       consumeVoiceReservation(reservation)
-      if (voices.isEmpty() && reservedVoiceCount == 0) abandonAudioFocus()
+      releaseIdleFocus()
     }
   }
 
@@ -1763,6 +1797,10 @@ class ShowAudioService : MediaSessionService() {
     return (effectiveDurationMs - (cue.fadeOutMs * cue.playbackRate).toLong()).coerceAtLeast(0)
   }
 
+  /** A sound shorter than its fade-out spends all of itself fading. Without this limit it would end in the middle of the fade, as a cut. */
+  private fun ownFadeOutMs(cue: AudioCueSpec): Long =
+    minOf(cue.fadeOutMs, (((cue.trimOutMs ?: cue.sourceDurationMs) - cue.trimInMs).coerceAtLeast(0) / cue.playbackRate).toLong())
+
   /** Quiet players stay outside active voices, events, visuals and system clocks. */
   private fun createVoice(cue: AudioCueSpec, origin: TriggerOrigin, rootEpoch: Long?, voiceId: String = UUID.randomUUID().toString()): Voice {
     val envelope = PcmGainEnvelopeProcessor(interruptionGate)
@@ -1770,7 +1808,7 @@ class ShowAudioService : MediaSessionService() {
       baseGain = cue.gain,
       fadeInMs = cue.fadeInMs,
       fadeOutStartMs = fadeOutStart(cue),
-      fadeOutDurationMs = cue.fadeOutMs,
+      fadeOutDurationMs = ownFadeOutMs(cue),
       curve = cue.curve,
       rate = cue.playbackRate,
     )
@@ -1846,6 +1884,11 @@ class ShowAudioService : MediaSessionService() {
           if (voice.rootEpoch != null) {
             safeStopInternal("decode_failed", true)
             emitFault("DECODE_FAILED", "A main cue could not be decoded. Prepare again before continuing.")
+            return
+          }
+          if (!voice.belongsToMainSequence && isHitFailure("DECODE_FAILED")) {
+            announceHitFailure("DECODE_FAILED", "This sound could not be decoded. The show goes on without it.", cue.id)
+            finishVoice(voiceId, naturalEnd = false)
             return
           }
           if (isPrimaryMainVoice(voice.id, mainVoiceId, voice.mayAutoFollowMainStack)) { captureInterruptionPoint(); transitioning = false; mainCueId = null; mainVoiceId = null; recoveryRequired = true }
@@ -2031,6 +2074,7 @@ class ShowAudioService : MediaSessionService() {
 
   private fun pausePendingDelayedActions() {
     pendingDelayedActions.forEach { pending ->
+      if (pending.runsInPause) return@forEach
       val callback = pending.callback ?: return@forEach
       commands.removeCallbacks(callback)
       pending.callback = null
@@ -2066,7 +2110,7 @@ class ShowAudioService : MediaSessionService() {
       }
     }
     selected.forEach(::cancelDelayedAction)
-    if (voices.isEmpty() && reservedVoiceCount == 0) abandonAudioFocus()
+    releaseIdleFocus()
     checkRootCompletion()
   }
 
@@ -2106,6 +2150,7 @@ class ShowAudioService : MediaSessionService() {
     if (voices.isNotEmpty() && !requestAudioFocus()) {
       throw NativeCommandException("AUDIO_FOCUS_DENIED", "Android did not grant audio focus.")
     }
+    val rested = clockRestsInPause()
     enginePaused = false
     mainSound.resume(SystemClock.elapsedRealtime())
     resumePendingAutoWait()
@@ -2115,11 +2160,13 @@ class ShowAudioService : MediaSessionService() {
     checkRootCompletion()
     updateTransportPlayback()
     emit(mapOf("type" to "STATE", "state" to "playing"))
+    if (rested) scheduleProgress()
   }
 
   private fun panicFade() {
     val contextual = prepared?.transportMode == "oms"
-    val fading = mainCueId.takeIf { contextual && voices.values.any { it.belongsToMainSequence } }
+    // A second press comes when the song has no name of its own any more; it is still the one that fades.
+    val fading = (mainCueId ?: panicFadeCueId).takeIf { contextual && voices.values.any { it.belongsToMainSequence } }
     leaveSongOnStop()
     keepPendingUndo()
     invalidateRootTransport()
@@ -2138,6 +2185,8 @@ class ShowAudioService : MediaSessionService() {
     triggerGeneration = ShowAudioRuntime.nextGeneration()
     cancelPendingAutoWait()
     cancelAllDelayedActions()
+    // A Hit whose file is still being opened would begin now, after the press, and at full level. It never sounds.
+    if (contextual) voices.values.filterNot { it.player.isPlaying }.mapTo(mutableSetOf()) { it.id }.takeIf { it.isNotEmpty() }?.let { stopVoiceIds(it) }
     panicFadeCueId = fading
     if (contextual) panicFadeVoiceIds += voices.keys
     val durationMs = prepared?.panicFadeMs ?: DEFAULT_PANIC_MS
@@ -2176,7 +2225,7 @@ class ShowAudioService : MediaSessionService() {
       return
     }
     val operationId = ++nextFadeOperationId
-    activeFades[operationId] = FadeOperation(selectedIds.toMutableSet(), stopAtEnd)
+    activeFades[operationId] = FadeOperation(selectedIds.toMutableSet(), stopAtEnd, durationMs + HANGING_FADE_MS)
     voices.values.filter { selectedIds.contains(it.id) }.forEach { voice ->
       voice.envelope.scheduleFadeToSilence(
         durationMs = durationMs,
@@ -2203,6 +2252,18 @@ class ShowAudioService : MediaSessionService() {
         commands.postDelayed(selectionFadeGuard, OUTPUT_BUFFER_MS)
       } else emitAuthoritativeState()
     }
+  }
+
+  /**
+   * A fade counts the sound that was really played, so when the phone's sound output hangs without an error it never ends: the show stays "fading", GO
+   * stays closed, and the song comes back when the output does. Back's short
+   * fade has a guard of its own.
+   */
+  private fun endHangingFades() {
+    val now = SystemClock.elapsedRealtime(); val passed = (now - lastClockAtMs).coerceIn(0, PROGRESS_INTERVAL_MS); lastClockAtMs = now
+    if (enginePaused || prepared?.transportMode != "oms") return
+    val hanging = activeFades.values.filter { it.stopAtEnd }.onEach { it.patienceMs -= passed }.filter { it.patienceMs <= 0 }.flatMapTo(mutableSetOf()) { it.remainingVoiceIds }
+    if (hanging.isNotEmpty()) { stopVoiceIds(hanging); emitAuthoritativeState() }
   }
 
   private fun invalidateFadeTracking(voiceIds: Set<String>) {
@@ -2254,13 +2315,15 @@ class ShowAudioService : MediaSessionService() {
     // Rehearsal seeks address only the currently admitted primary main voice.
     val selected = voices.values.filter { it.cue.id == cueId && isPrimaryMainVoice(it.id, mainVoiceId, it.mayAutoFollowMainStack) }
     if (selected.isEmpty()) {
-      throw NativeCommandException("CUE_NOT_ACTIVE", "Cue $cueId is not active and cannot be sought.")
+      // The song ended while the finger was still on its way, for example after the first of two quick jumps near its end. There is nothing left to move.
+      throw NativeCommandException(if (prepared?.transportMode == "oms") "RECOVERABLE_REFUSAL" else "CUE_NOT_ACTIVE", "Cue $cueId is not active and cannot be sought.")
     }
     selected.forEach {
       val source = positionMs.coerceIn(it.cue.trimInMs, (it.cue.trimOutMs ?: it.cue.sourceDurationMs) - 1)
       val relative = sourceToCuePosition(source, it.cue.trimInMs, it.cue.trimOutMs ?: it.cue.sourceDurationMs)
       it.player.seekTo(relative)
       it.envelope.seekCueTimeline(relative)
+      if (clockRestsInPause()) emitProgress(it)
     }
   }
 
@@ -2382,9 +2445,7 @@ class ShowAudioService : MediaSessionService() {
     if (voices.isEmpty() && pendingDelayedActions.isEmpty() && rootAdmission == null && !rootLaunching && !rootAwaitingFirstStart) transitioning = false
     updateActiveSignal()
     updateTransportPlayback()
-    if (voices.isEmpty() && reservedVoiceCount == 0) {
-      abandonAudioFocus()
-    }
+    releaseIdleFocus()
     emitAuthoritativeState()
     checkRootCompletion()
   }
@@ -2589,19 +2650,20 @@ class ShowAudioService : MediaSessionService() {
     if (voices.isNotEmpty() || pendingDelayedActions.isNotEmpty() || pendingAutoWait != null) commands.post(progressTick)
   }
 
+  private fun emitProgress(voice: Voice) = emit(mapOf("type" to "PROGRESS", "cueId" to voice.cue.id, "voiceId" to voice.id, "mainTransport" to voice.mayAutoFollowMainStack,
+    "positionMs" to voice.player.currentPosition, "durationMs" to voice.player.duration.coerceAtLeast(0)))
+
+  /** The screen and the pictures follow the song. Nobody asks where an effect is, and a looping one would say it ten times a second all evening. */
+  private fun isPlaceShown(voice: Voice): Boolean = voice.mayAutoFollowMainStack || previewMode || prepared?.transportMode != "oms"
+
+  /** Nothing moves in a pause, and a pause can last an hour. One look a second is enough for a screen that opens in it. */
+  private fun clockRestsInPause(): Boolean = enginePaused && prepared?.transportMode == "oms"
+
   private val progressTick = object : Runnable {
     override fun run() {
+      endHangingFades()
       voices.values.toList().forEach { voice ->
-        emit(
-          mapOf(
-            "type" to "PROGRESS",
-            "cueId" to voice.cue.id,
-            "voiceId" to voice.id,
-            "mainTransport" to voice.mayAutoFollowMainStack,
-            "positionMs" to voice.player.currentPosition,
-            "durationMs" to voice.player.duration.coerceAtLeast(0),
-          ),
-        )
+        if (isPlaceShown(voice)) emitProgress(voice)
         if (prepared?.transportMode == "oms" && isPrimaryMainVoice(voice.id, mainVoiceId, voice.mayAutoFollowMainStack) && !transitioning && voice.id != refusedAutomaticCrossfadeVoiceId && voice.cue.endBehavior != "loop") {
           val next = prepared?.cueOrder?.getOrNull(selectedIndex + 1)?.let { prepared?.audio?.get(it) }
           val remaining = (voice.player.duration - voice.player.currentPosition) / voice.cue.playbackRate
@@ -2613,7 +2675,7 @@ class ShowAudioService : MediaSessionService() {
         }
       }
       emitRunState()
-      if (voices.isNotEmpty() || pendingDelayedActions.isNotEmpty() || pendingAutoWait != null) commands.postDelayed(this, PROGRESS_INTERVAL_MS)
+      if (voices.isNotEmpty() || pendingDelayedActions.isNotEmpty() || pendingAutoWait != null) commands.postDelayed(this, if (clockRestsInPause()) PAUSED_INTERVAL_MS else PROGRESS_INTERVAL_MS)
     }
   }
 
@@ -2910,6 +2972,11 @@ class ShowAudioService : MediaSessionService() {
     focusGranted.set(admitted)
     if (granted && !admitted) abandonAudioFocus()
     return admitted
+  }
+
+  /** Silence before a song that is on its way, like the wait after a crossfade, still belongs to the show. */
+  private fun releaseIdleFocus() {
+    if (voices.isEmpty() && reservedVoiceCount == 0 && rootAdmission == null) abandonAudioFocus()
   }
 
   private fun abandonAudioFocus() {
@@ -3213,6 +3280,9 @@ class ShowAudioService : MediaSessionService() {
     const val VOICE_LIMIT = 8
     const val DEFAULT_PANIC_MS = 2_000L
     const val PROGRESS_INTERVAL_MS = 100L
+    const val PAUSED_INTERVAL_MS = 1_000L
+    /** So much longer than its own time a fade may take. */
+    const val HANGING_FADE_MS = 2_000L
     const val SYSTEM_AUDIO_CHECK_INTERVAL_MS = 1_000L
     const val BACKGROUND_CHECK_INTERVAL_MS = 30_000L
     const val ENGINE_STARTUP_TIMEOUT_MS = 15_000L

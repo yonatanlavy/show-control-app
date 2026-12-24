@@ -105,7 +105,9 @@ export function LibraryScreen({ promotion }: { promotion?: ReactNode } = {}) {
     const all = buildShowIdentities([...(libraryState.shows ?? []), ...deletedShows], locale, t, { fullReferences: true })
     return new Map(deletedShows.map((show) => [show.id, all.get(show.id)]))
   }, [deletedShows, libraryState.shows, locale, t])
-  useEffect(() => { let active = true; if (libraryState.status === 'ready') void library.trash().then((shows) => { if (active) setDeletedShows(shows) }).catch(() => undefined); return () => { active = false } }, [library, libraryState.shows, libraryState.status])
+  // Every deleted show is read whole, and this page stays alive under the playlist. So look again when a show comes or goes, not at every change to a song.
+  const onHand = useMemo(() => (libraryState.shows ?? []).map((show) => show.id).sort().join('\n'), [libraryState.shows])
+  useEffect(() => { let active = true; if (libraryState.status === 'ready') void library.trash().then((shows) => { if (active) setDeletedShows(shows) }).catch(() => undefined); return () => { active = false } }, [library, onHand, libraryState.status])
   const selectionScope = JSON.stringify([libraryState.selectedShowId ?? null, libraryState.selectedSetId ?? null])
   const [searchScope, setSearchScope] = useState(selectionScope)
   if (searchScope !== selectionScope) { setSearchScope(selectionScope); setSearch('') }
@@ -200,7 +202,7 @@ function BuilderContent({ promotion }: { promotion?: ReactNode }) {
   const busy = working && !moving
   // Slider steps can store binary float noise (1.1500000000000001); rows show at most two decimals.
   const rate = useMemo(() => new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }), [locale])
-  const [playlistName, setPlaylistName] = useState(''); const [editingCueId, setEditingCueId] = useState<string | null>(null); const [playlistsOpen, setPlaylistsOpen] = useState(false); const [manageTarget, setManageTarget] = useState<{ id: string; asHit: boolean } | null>(null); const [deletingId, setDeletingId] = useState<string | null>(null); const [search, setSearch] = useState(''); const [searching, setSearching] = useState(false)
+  const [playlistName, setPlaylistName] = useState(''); const [editingCueId, setEditingCueId] = useState<string | null>(null); const [lastEdited, setLastEdited] = useState<string>(); const [playlistsOpen, setPlaylistsOpen] = useState(false); const [manageTarget, setManageTarget] = useState<{ id: string; asHit: boolean } | null>(null); const [deletingId, setDeletingId] = useState<string | null>(null); const [search, setSearch] = useState(''); const [searching, setSearching] = useState(false)
   const [playlistDrafts, setPlaylistDrafts] = useState<Record<string, string>>({})
   const searchOffset = useRef(0)
   const [transitionFrom, setTransitionFrom] = useState<string | null>(null)
@@ -209,15 +211,16 @@ function BuilderContent({ promotion }: { promotion?: ReactNode }) {
   const mutate = useOneMutation(runTask)
   const importing = useSongImport(show && set ? { showId: show.id, setId: set.id } : null)
   const numbered = useMemo(() => numberedFiles((set?.cueOrder ?? []).map((id) => show?.cues[id]?.name)), [show, set])
+  const places = useMemo(() => { const placed = (ids: readonly string[] = []) => ids.map((id, index) => ({ id, index })); return { songs: placed(set?.cueOrder), hits: placed(set?.hitCueIds) } }, [set])
   if (!show) return <EmptySelection />
   const editing = editingCueId ? show.cues[editingCueId] : undefined
-  if (set && editing?.type === 'audio' && [...set.cueOrder, ...set.hitCueIds].includes(editing.id)) return <AppShell key={'editor-' + editing.id} current="/builder" scroll={false} hideNavigation><OperationStatus suppressLoading /><SongEditor key={editing.id} cue={editing} show={show} set={set} section={editorSection} onSection={setEditorSection} onOpenSong={setEditingCueId} onClose={() => { setEditingCueId(null); setEditorSection('audio') }} /></AppShell>
+  if (set && editing?.type === 'audio' && [...set.cueOrder, ...set.hitCueIds].includes(editing.id)) return <AppShell key={'editor-' + editing.id} current="/builder" scroll={false} hideNavigation><OperationStatus suppressLoading /><SongEditor key={editing.id} cue={editing} show={show} set={set} section={editorSection} onSection={setEditorSection} onOpenSong={setEditingCueId} onClose={() => { setLastEdited(editing.id); setEditingCueId(null); setEditorSection('audio') }} /></AppShell>
   const managed = manageTarget ? show.cues[manageTarget.id] : undefined; const managedOrder = (manageTarget?.asHit ? set?.hitCueIds : set?.cueOrder) ?? []; const managedIndex = managed ? managedOrder.indexOf(managed.id) : -1
   const duplicateLabel = t(manageTarget?.asHit && managed && set?.cueOrder.includes(managed.id) ? 'use.library.duplicateInOrder' : 'common.duplicate')
   const filtering = Boolean(search.trim())
   const validPlaylistName = !playlistName.trim() || validLibraryName(playlistName)
-  const visibleCues = (set?.cueOrder ?? []).map((id, index) => ({ id, index })).filter(({ id }) => { const cue = show.cues[id]; return cue && searchMatches(search, cue.name, cue.notes) })
-  const visibleHits = (set?.hitCueIds ?? []).map((id, index) => ({ id, index })).filter(({ id }) => { const cue = show.cues[id]; return cue && searchMatches(search, cue.name, cue.notes) })
+  const visibleCues = places.songs.filter(({ id }) => { const cue = show.cues[id]; return cue && searchMatches(search, cue.name, cue.notes) })
+  const visibleHits = places.hits.filter(({ id }) => { const cue = show.cues[id]; return cue && searchMatches(search, cue.name, cue.notes) })
   const move = (asHit: boolean, from: number, to: number) => {
     const order = [...(asHit ? set?.hitCueIds : set?.cueOrder) ?? []]; const id = order[from]
     if (!set || working || moving || id === undefined || to < 0 || to >= order.length || from === to) return false
@@ -264,8 +267,8 @@ function BuilderContent({ promotion }: { promotion?: ReactNode }) {
     <Disclosure title={t('library.history')} leading={<LeadIcon icon="history" />}><HistoryPanel hosted /></Disclosure>
   </View>
   return <AppShell key={'playlist-' + set?.id} current="/builder" scroll={false} footer={promotion} hideActionBarWithKeyboard actionBar={set ? <ActionPair><Button label={t('polish.import')} accessibilityLabel={t('builder.import')} fit icon="plus" variant={empty ? 'primary' : 'secondary'} disabled={busy} onPress={() => importing.start()} /><Button label={t('polish.find')} accessibilityLabel={t('finder.title')} fit icon="search" disabled={busy} onPress={() => router.push({ pathname: '/find-music' as never, params: { showId: show.id, setId: set.id } })} /></ActionPair> : undefined}>
-    <CollectionViewport sections={sections} header={header} footer={footer} resetKey={search} scopeKey={show.id + ':' + (set?.id ?? '')} getResetOffset={() => searchOffset.current} keyExtractor={(item) => item.id}
-      movable={!filtering && !working && !moving && !liveSession} onMove={(sectionKey, from, to) => move(sectionKey === 'hits', from, to)}
+    <CollectionViewport sections={sections} header={header} footer={footer} startAt={lastEdited} resetKey={search} scopeKey={show.id + ':' + (set?.id ?? '')} getResetOffset={() => searchOffset.current} keyExtractor={(item) => item.id}
+      movable={!filtering && !working && !moving && !liveSession} onMove={(sectionKey, from, to) => move(sectionKey === 'hits', from, to)} drawnFrom={[show, set, working, moving, filtering, visibleCues.length, visibleHits.length, t, rate]}
       renderItem={(item, index, sectionKey, hold) => cueRow(item, index, sectionKey === 'hits' ? visibleHits.length : visibleCues.length, sectionKey === 'hits', hold)}
       renderBelow={(item, _index, sectionKey) => set && gapBelow(item, sectionKey === 'hits') ? <TransitionGap show={show} set={set} cueId={item.id} disabled={busy} onPress={() => setTransitionFrom(item.id)} /> : null} />
     {playlistsOpen ? <WorkflowDialog title={t('library.playlists')} dismissDisabled={busy} onDismiss={() => { setPlaylistsOpen(false); setPlaylistDrafts({}) }}><ControllerRepairNotice expectedShow={show} onReview={() => setPlaylistsOpen(false)} />{show.sets.map((candidate) => <PlaylistCard key={candidate.id} show={show} set={candidate} selected={candidate.id === set?.id} draftName={playlistDrafts[candidate.id]} onDraftName={(value) => setPlaylistDrafts((current) => { const { [candidate.id]: discarded, ...rest } = current; void discarded; return value === undefined ? rest : { ...rest, [candidate.id]: value } })} onSelected={() => setPlaylistsOpen(false)} />)}<View style={[uiStyles.gap, styles.newPlaylist]}><AppText tone="label" accessibilityRole="header">{t('library.newPlaylist')}</AppText><Field label={t('common.name')} placeholder={t('library.newPlaylistName')} value={playlistName} onChange={setPlaylistName} invalid={!validPlaylistName} {...(validPlaylistName ? {} : { helper: t('use.library.nameLimit') })} maxLength={1000} /><Button label={t('library.newPlaylist')} variant="primary" disabled={busy || !validPlaylistName} onPress={() => { void mutate(() => library.createSet(show.id, checkedName(playlistName.trim() || t('library.newPlaylistName')))).then((ok) => { if (ok) { setPlaylistName(''); setPlaylistsOpen(false) } }) }} /></View></WorkflowDialog> : null}

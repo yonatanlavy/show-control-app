@@ -2,8 +2,8 @@ package app.showcontrol.voice
 
 import org.json.JSONObject
 
-private fun expect(actual: List<String>, vararg expected: String) = check(actual == expected.toList()) { "Expected ${expected.toList()} but got $actual" }
-private fun rule(words: String, type: String, song: String? = null, delayMs: Long = 0) = JSONObject(
+internal fun expect(actual: List<String>, vararg expected: String) = check(actual == expected.toList()) { "Expected ${expected.toList()} but got $actual" }
+internal fun rule(words: String, type: String, song: String? = null, delayMs: Long = 0) = JSONObject(
   mapOf("phrases" to listOf(words), "action" to mapOf("type" to type), "delayMs" to delayMs) + (song?.let { mapOf("cueId" to it) } ?: emptyMap()))
 
 fun main() {
@@ -37,5 +37,6 @@ fun main() {
   // A stop that already ran, or another playlist, ends listening. Nothing comes late.
   expect(during("opening").say("stop now") { safetyStop() })
   expect(during("opening").say("stop now") { player("finale", commands = 1, revision = "edited") })
+  phraseChecks()
   println("PASS spoken stop: automatic song changes, pressed GO, song rules, delays and replaced playlists")
 }

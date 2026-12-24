@@ -25,10 +25,10 @@ class InputDevice(val descriptor: String = "keyboard-one", val isExternal: Boole
     fun getDevice(id: Int): InputDevice? = InputDevice()
   }
 }
-class KeyEvent(val action: Int, val keyCode: Int, val repeatCount: Int = 0, val device: InputDevice? = InputDevice()) {
+class KeyEvent(val action: Int, val keyCode: Int, val repeatCount: Int = 0, val device: InputDevice? = InputDevice(), val scanCode: Int = 0) {
   companion object {
     const val ACTION_DOWN = 0; const val ACTION_UP = 1
-    const val KEYCODE_SPACE = 62; const val KEYCODE_ENTER = 66
+    const val KEYCODE_UNKNOWN = 0; const val KEYCODE_SPACE = 62; const val KEYCODE_ENTER = 66
     const val KEYCODE_VOLUME_UP = 24; const val KEYCODE_VOLUME_DOWN = 25; const val KEYCODE_VOLUME_MUTE = 164; const val KEYCODE_MUTE = 91
     const val KEYCODE_MEDIA_PLAY_PAUSE = 85; const val KEYCODE_MEDIA_PLAY = 126; const val KEYCODE_MEDIA_PAUSE = 127
     const val KEYCODE_MEDIA_NEXT = 87; const val KEYCODE_MEDIA_PREVIOUS = 88; const val KEYCODE_MEDIA_STOP = 86

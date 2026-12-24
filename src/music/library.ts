@@ -1,5 +1,6 @@
 import type { AudioCue, MediaAsset, Show, VisualAsset } from '../domain';
 import { categoryTags, songCategories, type MusicCategory } from './categories';
+import { compareFileNames, searchText } from '../library/names';
 import { copyDocument, editSet, type IdFactory } from '../library/operations';
 export interface LibrarySong {
   readonly id: string; readonly showId: string; readonly cueId: string; readonly name: string;
@@ -17,11 +18,11 @@ export function librarySongs(shows: readonly Show[]): LibrarySong[] {
       id: contentId, showId: show.id, cueId: cue.id, name: cue.name, categories, durationMs: asset.durationMs, cue,
     });
   }
-  return [...songs.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return [...songs.values()].sort((a, b) => compareFileNames(a.name, b.name));
 }
 export function filterLibrarySongs(songs: readonly LibrarySong[], query: string, category?: MusicCategory): LibrarySong[] {
-  const words = query.normalize('NFKC').toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
-  return songs.filter((song) => (!category || song.categories.includes(category)) && words.every((word) => song.name.normalize('NFKC').toLocaleLowerCase().includes(word)));
+  const words = searchText(query).trim().split(/\s+/).filter(Boolean);
+  return songs.filter((song) => (!category || song.categories.includes(category)) && words.every((word) => searchText(song.name).includes(word)));
 }
 /** Reconcile identifiers rather than overwriting media already referenced by a show. */
 export function copySongToSection(show: Show, source: Show, cueId: string, setId: string, id: IdFactory, category?: MusicCategory): Show {

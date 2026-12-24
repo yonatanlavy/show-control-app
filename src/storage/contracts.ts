@@ -91,18 +91,20 @@ function validateProbe(probe: ProbedMedia): void {
   if (!Number.isSafeInteger(probe.channels) || probe.channels < 1 || probe.channels > 32) throw new Error('Decoded channel count is invalid');
   if (!Number.isSafeInteger(probe.sampleRate) || probe.sampleRate < 1 || probe.sampleRate > 384_000) throw new Error('Decoded sample rate is invalid');
 }
+/** The performer's own Cancel. Its name keeps it out of the error notice. */
+export function importCancelled(): Error { const error = new Error('Import cancelled.'); error.name = 'AbortError'; return error; }
 export class MediaImportTransaction {
   constructor(private readonly files: MediaImportPort, private readonly assets: MediaAssetRepository, private readonly assertCurrent?: () => void) {}
   async import(picked: PickedMedia, signal?: AbortSignal): Promise<MediaAsset> {
     const asset = await this.prepare(picked, signal);
-    if (signal?.aborted) throw new Error('Import cancelled.');
+    if (signal?.aborted) throw importCancelled();
     this.assertCurrent?.();
     await this.assets.save(asset);
     return asset;
   }
   /** Returns a durable inspected asset for an enclosing show+media SQLite transaction. */
   async prepare(picked: PickedMedia, signal?: AbortSignal): Promise<MediaAsset> {
-    const checkCancelled = () => { if (signal?.aborted) throw new Error('Import cancelled.'); this.assertCurrent?.(); };
+    const checkCancelled = () => { if (signal?.aborted) throw importCancelled(); this.assertCurrent?.(); };
     checkCancelled();
     if (!picked.sourceUri || !picked.displayName) throw new Error('Picked media is invalid');
     if (picked.declaredBytes !== undefined && !isPositiveSafeInteger(picked.declaredBytes)) throw new Error('Declared file size is invalid');

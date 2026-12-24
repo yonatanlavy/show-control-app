@@ -25,10 +25,10 @@ export function HelpScreen() {
     { title: 'settings.backup', icon: 'folder', body: ['backup.restoreHelp', 'library.rebind'], actions: [{ label: 'more.settings', route: '/settings' }] },
     { title: 'run.guard', icon: 'lock', body: ['guide.guard', 'run.unlock'] },
     { title: 'timer.title', icon: 'clock', body: ['guide.timer'] },
+    { title: 'setup.optional', icon: 'sparkle', body: ['voice.permission', 'ai.keyHelp', 'ai.cancelHelp'] },
   ]
   const matches = guides.filter((guide) => [t(guide.title), ...guide.body.map((key) => t(key))].join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
   return <AppShell current="/more" navigationRoute="/help"><SectionHeader title={t('help.title')} subtitle={t('guide.intro')} /><Field hideLabel icon="search" placeholder={t('use.help.search')} label={t('use.help.search')} value={query} onChange={setQuery} maxLength={256} />{query ? <Button label={t('use.clearSearch')} variant="ghost" onPress={() => setQuery('')} /> : null}
-    {!matches.length ? <AppText muted>{t('use.help.noMatches')}</AppText> : <View style={{ gap: space.xs }}>{matches.map((guide, index) => <GuideCard key={guide.title + Boolean(query.trim())} title={t(guide.title)} icon={guide.icon} initiallyOpen={Boolean(query.trim()) || index === 0}>{guide.body.map((key) => <AppText key={key}>{t(key)}</AppText>)}{guide.actions?.map((action) => <TaskRow key={action.route} label={t(action.label)} onPress={() => router.push(action.route as never)} />)}</GuideCard>)}
-    <Disclosure title={t('setup.optional')} leading={<LeadIcon icon="sparkle" />}><Surface><AppText>{t('voice.permission')}</AppText><AppText>{t('ai.keyHelp')}</AppText><AppText>{t('ai.cancelHelp')}</AppText></Surface></Disclosure></View>}
+    {!matches.length ? <AppText muted>{t('use.help.noMatches')}</AppText> : <View style={{ gap: space.xs }}>{matches.map((guide, index) => <GuideCard key={guide.title + Boolean(query.trim())} title={t(guide.title)} icon={guide.icon} initiallyOpen={Boolean(query.trim()) || index === 0}>{guide.body.map((key) => <AppText key={key}>{t(key)}</AppText>)}{guide.actions?.map((action) => <TaskRow key={action.route} label={t(action.label)} onPress={() => router.push(action.route as never)} />)}</GuideCard>)}</View>}
   </AppShell>
 }

@@ -44,7 +44,7 @@ try {
   const java = option('java', process.platform === 'win32' ? 'C:/Program Files/Android/Android Studio/jbr/bin/java.exe' : 'java');
   const classpath = jars.join(path.delimiter); const classes = path.join(output, 'classes');
   const compiled = spawnSync(java, ['-cp', classpath, 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler', '-no-stdlib', '-no-reflect', '-jvm-target', '17', '-classpath', classpath, '-d', classes,
-    path.join(androidRoot, 'SpeechMoment.kt'), ...['Json.kt', 'SpokenStopRegression.kt'].map((file) => path.join(root, 'tests/native/spoken-stop', file)), harnessPath], { encoding: 'utf8' });
+    path.join(androidRoot, 'SpeechMoment.kt'), ...['Json.kt', 'SpokenStopRegression.kt', 'PhraseChecks.kt'].map((file) => path.join(root, 'tests/native/spoken-stop', file)), harnessPath], { encoding: 'utf8' });
   assert.equal(compiled.status, 0, `Android method compilation failed: ${compiled.error ?? compiled.stderr}`);
   const ran = spawnSync(java, ['-cp', [classes, classpath].join(path.delimiter), 'app.showcontrol.voice.SpokenStopRegressionKt'], { encoding: 'utf8' });
   process.stdout.write(ran.stdout ?? '');
