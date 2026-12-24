@@ -41,6 +41,14 @@ fun main() {
       eventually("voice notices that it hears another microphone") { told("armed") == false }
       expect(told("calibrated"), false)
     },
+    "the app swiped away with no show" to {
+      armed(); val service = ContextCompat.started!!
+      service.onTaskRemoved(null)
+      expect(told("armed"), false); check(service.stopped) { "The microphone service still runs" }
+      // A show that is ready keeps running without its screen, and so does its voice control.
+      armed(); showIsReady(); ContextCompat.started!!.onTaskRemoved(null)
+      expect(told("armed"), true)
+    },
   ).mapNotNull { (name, check) ->
     Microphones.plugged = listOf(Microphones.headset, Microphones.phone)
     val failure = runCatching(check).exceptionOrNull()

@@ -219,6 +219,8 @@ internal object VoiceRuntime {
     val old = model; model = 0; if (old != 0L) { WhisperNative.cancel(old); worker.execute { WhisperNative.destroy(old) } }
     main.post {service?.stopForeground(Service.STOP_FOREGROUND_REMOVE); service?.stopSelf(); service = null}; emit()
   }
+  /** A show that is ready goes on without its screen, and voice with it. With no show there is nothing left to listen for. */
+  fun appClosed() { if (armed.get() && runGeneration < 0) stop("Voice disarmed because the app was closed") }
   /** A disarm already stopped capture and stopped this service: keep its reason visible. */
   fun serviceDestroyed(owner: ShowVoiceService) {
     if (armed.get()) stop("Microphone service stopped") else main.post { if (service === owner) service = null }
@@ -240,5 +242,6 @@ class ShowVoiceService : Service() {
   }
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int { VoiceRuntime.begin(this); return START_NOT_STICKY }
   override fun onBind(intent: Intent?): IBinder? = null
+  override fun onTaskRemoved(rootIntent: Intent?) { VoiceRuntime.appClosed(); super.onTaskRemoved(rootIntent) }
   override fun onDestroy() { runCatching {unregisterReceiver(receiver)}; VoiceRuntime.serviceDestroyed(this); super.onDestroy() }
 }
