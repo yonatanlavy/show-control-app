@@ -214,9 +214,11 @@ public final class ShowVoiceModule: Module {
     let matches = matching.filter {one in !matching.contains {$0.words.count > one.words.count && whole($0.words).contains(whole(one.words))}}.map {$0.rule}
     let wishes = Set(matches.map {rule -> String in let action = rule["action"] as? [String: Any]; return "\(action?["type"] ?? ""):\(action?["cueId"] ?? ""):\(rule["delayMs"] ?? 0)"})
     guard wishes.count == 1 else {if wishes.count > 1 {detail = "Ambiguous voice phrase; no command fired"; emit()}; return}
-    guard now - lastAction >= 2000, var command = matches[0]["action"] as? [String: Any] else {return}
-    let delayMs = matches[0]["delayMs"] as? Int ?? 0
-    guard phraseStillCounts(heard: heard, now: moment(), type: command["type"] as? String ?? "", delayMs: delayMs) else {return}
+    guard var command = matches[0]["action"] as? [String: Any] else {return}
+    let delayMs = matches[0]["delayMs"] as? Int ?? 0; let type = command["type"] as? String ?? ""
+    // The pause between two commands swallows an echo of the same words. It must never swallow a stop.
+    guard now - lastAction >= 2000 || delayMs == 0 && (type == "STOP_ALL" || type == "PANIC_FADE") else {return}
+    guard phraseStillCounts(heard: heard, now: moment(), type: type, delayMs: delayMs) else {return}
     lastAction = now; command["delayMs"] = delayMs; command["eventId"] = "voice:\(epoch):\(Int(now))"; command["generation"] = heard.generation
     command["capturedCueId"] = heard.song
     let eventId = command["eventId"] as? String ?? ""

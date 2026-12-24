@@ -182,8 +182,11 @@ internal object VoiceRuntime {
     // "Stop the music" also holds the phrase "stop" of another rule. The longer one is what was said.
     val candidates = matches.filter { (_, words) -> matches.none { (_, longer) -> longer.length > words.length && whole(longer).contains(whole(words)) } }.map { it.first }
     if (candidates.distinctBy { "${it.getJSONObject("action")}:${it.optLong("delayMs")}" }.size != 1) { detail = "Ambiguous voice phrase; no command fired"; emit(); return }
-    val now = SystemClock.elapsedRealtime(); if (now - lastActionMs < 2000) return
+    val now = SystemClock.elapsedRealtime()
     val rule = candidates[0]; val command = JSONObject(rule.getJSONObject("action").toString())
+    // The pause between two commands swallows an echo of the same words. It must never swallow a stop.
+    val stopsNow = command.getString("type") in listOf("STOP_ALL", "PANIC_FADE") && rule.optLong("delayMs") == 0L
+    if (!stopsNow && now - lastActionMs < 2000) return
     if (!phraseStillCounts(heard, moment(), command.getString("type"), rule.optLong("delayMs"))) return
     lastActionMs = now
     command.put("delayMs", rule.optLong("delayMs")); command.put("eventId", "voice:$epoch:$sequence"); command.put("generation", heard.generation)

@@ -29,4 +29,7 @@ describe('phrases on iPhone', () => {
     for (const part of ['action?["type"]', 'action?["cueId"]', 'rule["delayMs"]']) expect(between(recognized, 'let wishes = Set(matches.map', '\n')).toContain(part)
     expect(recognized).toContain('guard wishes.count == 1 else')
   })
+  it('that stop at once never wait for the pause between two commands', () => {
+    expect(between(voice, 'private func recognized(', 'private func runState(')).toContain('guard now - lastAction >= 2000 || delayMs == 0 && (type == "STOP_ALL" || type == "PANIC_FADE") else {return}')
+  })
 })

@@ -39,6 +39,13 @@ internal fun phraseChecks() {
       expect(listening("en", rule("stop now", "STOP_ALL"), rule("that's enough", "STOP_ALL")).say("Stop now, that's enough."), "STOP_ALL")
       expect(listening("en", rule("stop now", "STOP_ALL"), rule("that's enough", "STOP_ALL", delayMs = 3_000)).say("Stop now, that's enough."))
     },
+    "a stop right after another spoken command" to {
+      for ((words, type) in listOf("stop now" to "STOP_ALL", "fade it" to "PANIC_FADE")) listening("en", rule("next one", "GO"), rule(words, type)).run {
+        expect(say("next one"), "GO")
+        expect(say("next one", after = 1_500))
+        expect(say(words, after = 400), type)
+      }
+    },
   ).mapNotNull { (name, check) -> runCatching(check).exceptionOrNull()?.let { "$name: ${it.message}" }.also { println(if (it == null) "PASS spoken phrase: $name" else "FAIL spoken phrase: $it") } }
   check(missed.isEmpty()) { missed.joinToString("\n") }
 }
