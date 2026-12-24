@@ -79,3 +79,13 @@ describe('a speech download that fails', () => {
     ['too much data', () => answer(MODEL_BYTES, 1)],
   ])('asks to check the internet after %s', async (_name, arrange) => { arrange(); expect(await shown()).toBe('error.downloadFailed'); });
 });
+
+describe('suggested phrases', () => {
+  const suggest = (phrases: string) => resolveVoiceDirector().suggestVariants(phrases);
+  it('are made for each line, never for all of them run together', () => {
+    expect(suggest('okay\nlights')).toEqual(['ok']);
+    expect(suggest('Thank you\r\n\nokay')).toEqual(['thank you', 'thankyou', 'ok']);
+    // A suggestion that is already one of the lines is no suggestion.
+    expect(suggest('okay\nok')).not.toContain('ok');
+  });
+});

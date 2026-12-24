@@ -38,6 +38,22 @@ function setupStatus(status: VoiceStatus): VoiceStatus {
   try { const file = modelFile(); modelReady = file.exists && file.size === MODEL_BYTES; } catch { /* Missing/unreadable setup is unavailable. */ }
   return { ...status, modelReady };
 }
+function variantsOf(phrase: string): readonly string[] {
+  const canonical = phrase.normalize('NFKC').toLocaleLowerCase().replace(/[\p{P}\p{S}]/gu, ' ').replace(/\s+/g, ' ').trim();
+  const folded = canonical.normalize('NFD').replace(/[\p{M}]/gu, '').normalize('NFC');
+  // Suggestions require explicit selection; they never broaden an armed rule implicitly.
+  const alternatives: readonly (readonly [string, string])[] = [
+    ['thank you', 'thankyou'], ['all right', 'alright'], ['okay', 'ok'], ['four', '4'], ['two', '2'],
+    ['מוזיקה', 'מוסיקה'], ['יאללה', 'יאלה'], ['בסדר', 'ב סדר'], ['اوكي', 'أوكي'],
+    ['d accord', 'daccord'], ['va bene', 'vabene'], ['поехали', 'по ехали'], ['オーケー', 'ok'],
+  ];
+  // Spaced scripts match whole words ("ok" is not inside "look"); CJK text has no spaces.
+  const padded = ` ${canonical} `; const cjk = (term: string) => /[\u3040-\u30ff\u3400-\u9fff]/.test(term);
+  const has = (term: string) => cjk(term) ? canonical.includes(term) : padded.includes(` ${term} `);
+  const swap = (from: string, to: string) => cjk(from) ? canonical.replace(from, to) : padded.replace(` ${from} `, ` ${to} `).trim();
+  const variants = alternatives.flatMap(([left, right]) => has(left) ? [swap(left, right)] : has(right) ? [swap(right, left)] : []);
+  return [canonical, folded, ...variants].filter((text) => text && text !== phrase);
+}
 export function resolveVoiceDirector() {
   return {
     getStatus: async (): Promise<VoiceStatus> => { dropAbandonedDownload(); return setupStatus(await VoiceNative.getStatus()); },
@@ -83,21 +99,10 @@ export function resolveVoiceDirector() {
       finally { signal?.removeEventListener('abort', forward); try { reader?.releaseLock(); } catch { /* Keep the original download error. */ } }
       } finally { modelDownloadInProgress = false; }
     },
-    suggestVariants(phrase: string): readonly string[] {
-      const canonical = phrase.normalize('NFKC').toLocaleLowerCase().replace(/[\p{P}\p{S}]/gu, ' ').replace(/\s+/g, ' ').trim();
-      const folded = canonical.normalize('NFD').replace(/[\p{M}]/gu, '').normalize('NFC');
-      // Suggestions require explicit selection; they never broaden an armed rule implicitly.
-      const alternatives: readonly (readonly [string, string])[] = [
-        ['thank you', 'thankyou'], ['all right', 'alright'], ['okay', 'ok'], ['four', '4'], ['two', '2'],
-        ['מוזיקה', 'מוסיקה'], ['יאללה', 'יאלה'], ['בסדר', 'ב סדר'], ['اوكي', 'أوكي'],
-        ['d accord', 'daccord'], ['va bene', 'vabene'], ['поехали', 'по ехали'], ['オーケー', 'ok'],
-      ];
-      // Spaced scripts match whole words ("ok" is not inside "look"); CJK text has no spaces.
-      const padded = ` ${canonical} `; const cjk = (term: string) => /[\u3040-\u30ff\u3400-\u9fff]/.test(term);
-      const has = (term: string) => cjk(term) ? canonical.includes(term) : padded.includes(` ${term} `);
-      const swap = (from: string, to: string) => cjk(from) ? canonical.replace(from, to) : padded.replace(` ${from} `, ` ${to} `).trim();
-      const variants = alternatives.flatMap(([left, right]) => has(left) ? [swap(left, right)] : has(right) ? [swap(right, left)] : []);
-      return [...new Set([canonical, folded, ...variants])].filter((text) => text && text !== phrase).slice(0, 8);
+    /** One phrase per line, as the rule form takes them. */
+    suggestVariants(phrases: string): readonly string[] {
+      const lines = phrases.split('\n').map((line) => line.trim()).filter(Boolean);
+      return [...new Set(lines.flatMap(variantsOf))].filter((text) => !lines.includes(text)).slice(0, 8);
     },
   };
 }
