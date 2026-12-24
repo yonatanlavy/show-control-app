@@ -56,21 +56,23 @@ export class SqliteShowRepository implements ShowRepository {
     const row = await this.db.getFirstAsync<{ document_json: string }>('SELECT document_json FROM shows WHERE id = ?', id);
     return row ? parseShow(row.document_json) : null;
   }
-  async save(show: Show, prompt?: string, signal?: AbortSignal, restoreDeleted = false, commitGuard?: () => void): Promise<void> {
+  async save(show: Show, prompt?: string, signal?: AbortSignal, restoreDeleted = false, commitGuard?: () => void, saved?: Show): Promise<void> {
     await this.db.withExclusiveTransactionAsync(async (tx) => {
       commitGuard?.();
       if (signal?.aborted) throw new Error('Import cancelled.');
-      await this.saveIn(tx, show, prompt);
+      await this.saveIn(tx, show, prompt, saved);
       if (restoreDeleted) await tx.runAsync('DELETE FROM deleted_shows WHERE id = ?', show.id);
       if (signal?.aborted) throw new Error('Import cancelled.');
       commitGuard?.();
     });
   }
-  async saveIn(tx: SQLConnection, show: Show, prompt?: string): Promise<void> {
+  /** `saved` is the version this one replaces: its files are on record already, and a long show has hundreds. */
+  async saveIn(tx: SQLConnection, show: Show, prompt?: string, saved?: Show): Promise<void> {
     const json = JSON.stringify(show);
     await tx.runAsync('INSERT OR REPLACE INTO shows (id, revision_id, name, updated_at, document_json) VALUES (?, ?, ?, ?, ?)', show.id, show.revisionId, show.name, show.updatedAt, json);
     await tx.runAsync('INSERT OR IGNORE INTO show_revisions (id, show_id, created_at, prompt, document_json) VALUES (?, ?, ?, ?, ?)', show.revisionId, show.id, show.updatedAt, prompt ?? null, json);
-    for (const asset of Object.values(show.media)) await tx.runAsync('INSERT OR REPLACE INTO media_assets (id, checksum_sha256, local_uri, bytes, metadata_json) VALUES (?, ?, ?, ?, ?)', asset.id, asset.checksumSha256, asset.localUri, asset.bytes, JSON.stringify(asset));
+    const known = (id: string) => saved && Object.prototype.hasOwnProperty.call(saved.media, id) ? JSON.stringify(saved.media[id]) : undefined;
+    for (const [id, asset] of Object.entries(show.media)) { const record = JSON.stringify(asset); if (record !== known(id)) await tx.runAsync('INSERT OR REPLACE INTO media_assets (id, checksum_sha256, local_uri, bytes, metadata_json) VALUES (?, ?, ?, ?, ?)', asset.id, asset.checksumSha256, asset.localUri, asset.bytes, record); }
   }
   async delete(id: string, commitGuard?: () => void): Promise<void> {
     await this.db.withExclusiveTransactionAsync(async (tx) => {

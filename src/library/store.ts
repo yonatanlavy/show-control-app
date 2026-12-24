@@ -132,7 +132,7 @@ class PersistentLibraryStore implements LibraryStore {
     const show = revised(value, randomUUID, now);
     validateLocalShow(show, this.snapshot.controllerProfiles);
     cancelled(signal);
-    const db = this.database(); const repository = new SqliteShowRepository(db);
+    const db = this.database(); const repository = new SqliteShowRepository(db); const saved = this.snapshot.shows.find((existing) => existing.id === show.id);
     if (selection && selection.setId !== null && !show.sets.some((set) => set.id === selection.setId)) throw new Error('Set does not exist in the selected show.');
     const shows = [show, ...this.snapshot.shows.filter((existing) => existing.id !== show.id)].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     const selected = shows.find((candidate) => candidate.id === (selection ? show.id : this.snapshot.selectedShowId)) ?? shows[0];
@@ -142,11 +142,11 @@ class PersistentLibraryStore implements LibraryStore {
     // libraries may still store a deleted playlist ID behind the UI fallback.
     if (selection || show.id === this.snapshot.selectedShowId || nextSelection.showId !== this.snapshot.selectedShowId || nextSelection.setId !== this.snapshot.selectedSetId) {
       await db.withExclusiveTransactionAsync(async (tx) => {
-        cancelled(signal); await repository.saveIn(tx, show, prompt);
+        cancelled(signal); await repository.saveIn(tx, show, prompt, saved);
         if (restoreDeleted) await tx.runAsync('DELETE FROM deleted_shows WHERE id = ?', show.id);
         await writeSetting(tx, 'selection', nextSelection); cancelled(signal);
       });
-    } else await repository.save(show, prompt, signal, restoreDeleted, requireIdleLibrary);
+    } else await repository.save(show, prompt, signal, restoreDeleted, requireIdleLibrary, saved);
     this.publish({ ...this.snapshot, shows, selectedShowId: nextSelection.showId, selectedSetId: nextSelection.setId });
     return copyDocument(show);
   }
@@ -318,7 +318,7 @@ class PersistentLibraryStore implements LibraryStore {
         // Failure cannot leave testable mappings absent from the prepared show.
         await tx.runAsync('INSERT OR REPLACE INTO controller_profiles (id, profile_json) VALUES (?, ?)', candidate.id, JSON.stringify(candidate));
         requireIdleLibrary();
-        if (committed.show) await new SqliteShowRepository(db).saveIn(tx, committed.show);
+        if (committed.show) await new SqliteShowRepository(db).saveIn(tx, committed.show, undefined, committed.show);
         requireIdleLibrary();
       });
       const linked = committed.show;
