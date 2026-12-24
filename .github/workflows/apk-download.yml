@@ -1,0 +1,34 @@
+name: Android download
+
+# Offers the tested app file as one direct download, under a clear name.
+on:
+  push:
+    branches: ['download/apk']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  download:
+    name: Offer the file
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RUN: '51673227739'
+      SHA: cbe863276f764a5248135c7814279569e3d16d9a840631aeec29b6d068bb0302
+      FILE: show-control-0.1.0-2026-12-24.apk
+    steps:
+      - name: Take the tested file and make sure that it is the same one
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --name apk-arm64-v8a --dir in
+          mv in/show-control-arm64-v8a.apk "$FILE"
+          echo "$SHA  $FILE" | sha256sum --check
+          ls -l "$FILE"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ env.FILE }}
+          archive: false
+          retention-days: 90
