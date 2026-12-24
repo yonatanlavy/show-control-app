@@ -307,16 +307,22 @@ Run is the reason for everything else. It has its own rules, and they win.
 3. **What comes next:** the name, and what the end of this song will do. If it will happen by itself, that line is in the accent color.
 4. **Back** and **Fade out all**, side by side, above GO.
 5. **GO:** the one light, across the full width.
-6. **Tools:** quiet keys below.
+6. **Tools:** quiet keys below: Pause, Timer and Songs. Hits and Voice appear only in a show that uses them.
 
 - The keys have fixed heights and sit at the bottom. The song and the clock take the room above them, and their own lines have fixed heights too. A long name, a warning or another language cannot move a key.
 - The clock comes in three sizes: `clock`, `clockSmall` and `time`. `stageClock` picks the biggest one that fits whole, from the size of the screen alone, so it never changes size during a song.
 - In the last ten seconds of a song that ends, the clock turns amber. Only its color changes. Loops, paused songs and sounds under twenty seconds stay white.
 - The stopwatch is one slim row under the status. Opening it gives it a place of its own above the song, so it covers nothing. It can still be dragged by its time to another place.
 - Nothing decorative: no covers as backdrops, meters, pulses or animated numbers.
-- Stage blackout paints true black and dims every key in place, except Fade and the way out.
+- **GO acts as the finger lands**, once per touch. Every other key acts on release, and so does GO within 32 dp of the side edges, where the phone's own back swipe starts. A key that has just appeared or changed its meaning takes no touch for half a second.
+- While Fade out all is at work, GO says which song is fading and which one waits. Fading never leaves the stage.
+- Only the clock, its line and the countdown redraw while a song plays (`useSessionClock`). Everything else reads `session`, which changes when something happens.
+- Names stand beside their number everywhere on stage ("05 Book test"), and a number the file carries is not said twice.
+- The status line names the phone's output. Amber means look at it: the sound comes from the phone itself, or the phone does not say.
+- Blackout paints true black and dims every key in its place. The song's name and its time left stay, at the same low light. Leaving takes a hold.
 - Clocks and progress run left to right in every language.
-- Recovery and prepared Rehearsal follow the same rules. Their stop keys never scroll.
+- **Rehearsal is the same stage.** `StageKeys` lays out both, so Back, Fade out all, GO and Pause have one place each. Rehearsal puts −10 s and +10 s where Run has Touch guard and Blackout.
+- **Songs** is the list during a show. A tap marks a song and changes nothing, one key gets it ready and returns to the stage. Stop all and Fade all never scroll. Ending a running show asks twice. After a call or a fault the same page is called Recovery and leads with the way back.
 
 ## 10. Hebrew, Arabic and other languages
 

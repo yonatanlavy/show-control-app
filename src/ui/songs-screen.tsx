@@ -125,10 +125,10 @@ export function RecoveryScreen() {
   const title = t(recoveryRequired ? 'recovery.title' : 'practice.songs')
   const back = recoveryRequired ? null : <Button label={t('recovery.armed')} disabled={playbackDisabled} onPress={() => { if (currentIntent()) toStage() }} />
   // One key or one line, always of the same height, so the stop keys below never move.
-  const dock = recoveryRequired ? null : <View style={styles.dock}>{marked
+  const dock = recoveryRequired ? null : <View style={[styles.dock, landscape && uiStyles.grow]}>{marked
     ? <Button variant="primary" stageSafe label={t('stage.getReady', { number: copy.number(marked) })} detail={playing ? t('stage.fadesFirst', { number: copy.number(playing) }) : copy.bareTitle(marked)} accessibilityLabel={[t('stage.getReady', { number: copy.number(marked) }), snapshot!.cues[marked]!.name].join(' · ')} accessibilityHint={t('practice.selectionHelp')} disabled={playbackDisabled || pending} onPress={markedReady} />
     : <AppText tone="caption" muted numberOfLines={2} adjustsFontSizeToFit maxFontSizeMultiplier={font.scale.stageMax} style={styles.help}>{t('stage.songsHelp')}</AppText>}</View>
-  return <AppShell current="/more" scroll={false} hideNavigation allowCriticalKeyboard footer={<View style={[styles.footer, typing && { paddingVertical: 0 }]}>{dock}<View style={styles.safety}><View style={uiStyles.grow}><Button stageSafe label={t('recovery.stop')} variant="danger" onPress={stopAll} /></View><View style={uiStyles.grow}><Button stageSafe label={t('recovery.fade')} variant="danger" onPress={panic} /></View></View></View>}>
+  return <AppShell current="/more" scroll={false} hideNavigation allowCriticalKeyboard footer={<View style={[styles.footer, landscape && styles.footerRow, typing && { paddingVertical: 0 }]}>{dock}<View style={[styles.safety, landscape && uiStyles.grow]}><View style={uiStyles.grow}><Button stageSafe label={t('recovery.stop')} variant="danger" onPress={stopAll} /></View><View style={uiStyles.grow}><Button stageSafe label={t('recovery.fade')} variant="danger" onPress={panic} /></View></View></View>}>
     <View style={typing ? { gap: 0 } : uiStyles.gap}>{typing ? null : landscape ? <View style={uiStyles.row}><AppText tone="label" accessibilityRole="header" style={uiStyles.grow}>{title}</AppText><Badge label={t(`state.${phase}` as MessageKey)} tone={recoveryRequired ? 'warning' : 'neutral'} />{back}</View> : <SectionHeader title={title} action={back ?? <Badge label={t(`state.${phase}` as MessageKey)} tone="warning" />} />}<CollectionSearch compact={typing || landscape} value={query} onChange={(value) => setFilter({ scope, query: value })} label={t('finder.search')} resultCount={matches.length} totalCount={order.length} /></View>
     <View style={[uiStyles.grow, keyboardOnly && { display: 'none' }]} accessibilityElementsHidden={keyboardOnly} importantForAccessibility={keyboardOnly ? 'no-hide-descendants' : 'auto'}>
     <CollectionViewport sections={[{ key: 'recovery', data: matches, heading: !matches.length && query.trim() ? <View style={uiStyles.gap}><AppText muted>{t('use.library.noCues')}</AppText><AppText tone="caption" muted>{t('use.library.searchHelp')}</AppText></View> : null }]} resetKey={`${query}:${typing}`} scopeKey={scope} getResetOffset={() => query.trim() ? recoveryHeaderHeight.current : 0} header={header} footer={tools}
@@ -147,6 +147,8 @@ const styles = StyleSheet.create({
   number: { minWidth: size.icon, fontVariant: ['tabular-nums'] },
   tools: { paddingTop: space.md, paddingBottom: space.sm },
   footer: { gap: space.xs, paddingHorizontal: space.gutter, paddingVertical: space.sm, width: '100%', maxWidth: size.contentMax, alignSelf: 'center' },
+  // Sideways the songs need the height, so the three keys share one row.
+  footerRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   dock: { minHeight: size.controlLarge, justifyContent: 'center' }, help: { textAlign: 'center' },
   safety: { flexDirection: 'row', direction: 'ltr', gap: space.sm },
 })

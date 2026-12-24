@@ -86,7 +86,7 @@ export function RunScreen() {
       {hasRemote ? <BadgeButton label={t('run.remoteUnverified')} tone="warning" hint={t('live.remoteHelp')} onPress={() => explain('remote')} /> : null}
       <BadgeButton label={session.outputRoute ? t(`stage.output.${session.outputRoute}`) : t('run.outputUnverified')} tone={outputUnsure ? 'warning' : 'neutral'} hint={badgeHelp} onPress={() => explain('output')} /></View>
       {dim ? <DarkDeck name={finished ? t('common.complete') : stageCue ? copy.titleOf(onStage) : t('common.ready')} loop={stageCue?.type === 'audio' && stageCue.endBehavior === 'loop'} compact={compact} />
-        : <>{timer && docked ? <View style={{ height: stopwatchRoom(compact) }} /> : null}<CueDeck height={deckHeight - (timer && docked ? stopwatchRoom(compact) + space.xs : 0)} width={deckWidth} fontScale={viewport.fontScale} feedback={compact ? urgentHint ?? undefined : undefined} finished={finished} /></>}
+        : <>{timer && docked ? <View style={{ height: stopwatchRoom(compact) }} /> : null}<CueDeck height={deckHeight - (timer && docked ? stopwatchRoom(compact) + space.xs : 0)} width={deckWidth} fontScale={viewport.fontScale} feedback={compact && !session.fadingCueId ? urgentHint ?? undefined : undefined} finished={finished} /></>}
     </View>
     <StageKeys copy={copy} fadeMs={snapshot?.panicFadeMs ?? 2000} compact={compact} wrapped={wrapped} dimmed={dim} locked={touchGuard} hint={actionHint} style={landscapePane}
       // Fading out never leaves the stage: the next song waits on GO, and Back returns to the one that faded.

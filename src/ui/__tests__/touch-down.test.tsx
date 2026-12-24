@@ -124,7 +124,7 @@ describe('a dark stage', () => {
     for (const button of screen.UNSAFE_getAllByType(Button)) expect(button.props.dimmed).toBe(true)
   })
   it('is left by holding, never by a tap', async () => {
-    const screen = await dark(); const leave = key(screen, /^Stage blackout on/)
+    const screen = await dark(); const leave = key(screen, /^Blackout on/)
     act(() => { leave.props.onPress() }); expect(mockApp.setBlackout).not.toHaveBeenCalled(); expect(mockApp.setTouchGuard).not.toHaveBeenCalled()
     act(() => { leave.props.onLongPress() }); expect(mockApp.setBlackout).toHaveBeenCalledWith(false); expect(mockApp.setTouchGuard).toHaveBeenCalledWith(false)
   })

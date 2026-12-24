@@ -64,7 +64,7 @@ The [Rehearsal workspace](rehearsal-workspace-2026-10-24.md) places Playback, si
 
 ### Preflight
 
-Group blocking failures, warnings, passed observations, and unobservable operator checks. Avoid a wall of green checks. Ask one question that only the performer can answer: whether this show was rehearsed on this phone. The answer is remembered on the phone and asked again only when the songs, their order, their trims or what starts by itself change. Each failure names the object and repair. Arm deliberately. Its fixed promo uses only bundled/verified cache and cannot move checks/actions or start network work.
+Titled Before the show. One short page: what needs a look first, then the rehearsal question with the automatic result under it, the device's own settings (one row when they are fine), sound and calls, and the rest folded. Avoid a wall of green checks. Ask one question that only the performer can answer: whether this show was rehearsed on this phone. The answer is remembered on the phone and asked again only when the songs, their order, their trims or what starts by itself change. Each failure names the object and repair. Arm deliberately. Its fixed promo uses only bundled/verified cache and cannot move checks/actions or start network work.
 
 ### Run / Armed
 
@@ -75,15 +75,19 @@ The motor map is fixed and bottom weighted:
 3. quieter NEXT card naming the next song and, on its own line, what the end of this song does: it waits for GO, crossfades or starts the next song (with a countdown), loops, or is the last one;
 4. Back beside the panic fade, both above `GO` and separated from it. Back undoes the last GO, or returns to the song that Fade out all has just ended; it never starts anything;
 5. near-white `GO`, at least 96 dp high (104 dp token), across the thumb zone. On the last song it reads End show;
-6. tools below: Pause, Timer and Recovery always, Hits and Voice only when this show uses them.
+6. tools below: Pause, Timer and Songs always, Hits and Voice only when this show uses them. After a call or a fault Songs is called Recovery.
+
+`GO` acts on touch-down, once per touch: the release does nothing, and neither does sliding off and back. A press without a touch (screen reader, keyboard, switch) acts as a plain press. Beside the side edges the release decides, because the phone's back swipe starts there. A key that has just appeared, or has just changed what it does, takes no touch for 500 ms, so a double tap on Start show mode cannot start the first song. The engine ignores a second GO within 400 ms of a song's first sound.
 
 There is no double tap on `GO`: a single press would have to wait for a possible second one, so every GO would feel late.
 
 Cue names, language, progress, controller state, lock/background state, and warnings cannot move `GO` or panic. Bound text regions with accessible full labels. No promotions, promotional fetches, decorative meters, particles, pulsing ornaments, gradients, or scrolling text.
 
-### Recovery
+### Songs, and Recovery
 
-Prioritize fade/stop, replay, previous, skip, choose cue, controller reconnect test, preflight, and no-audio continuation. A selected cue is not triggered until a separate deliberate action. Opening it changes nothing: what is playing goes on until the performer chooses. The count of active sounds is in Diagnostics here and in the Hits panel. Recovery never contains a promotion.
+One page with two jobs. During a show it is the song list: current song in sight, search above, and one docked key. A tap marks a song and changes nothing. "Get 07 ready" fades out what plays, makes that song ready and returns to the stage, where GO starts it. Nothing on this page starts the marked song.
+
+After a call, a changed output or a fault the same page is called Recovery and leads with the way back: get ready at the kept place, from the start, or check again. Fade all and Stop all stay docked in both. Replay, Skip, the two exits and the count of active sounds are folded under More tools. Ending a show that is still running asks twice. Opening the page changes nothing: what is playing goes on until the performer chooses. It never contains a promotion.
 
 ### Controllers and Settings
 
@@ -114,7 +118,7 @@ Every interactive primitive defines default, pressed, focused, selected/toggled,
 
 Touch Guard blocks casual screen input while supported external/lock controls continue. Use a documented accessible exit distinct from `GO`; never trap screen-reader/switch users.
 
-Stage Blackout renders near-black/low-light UI without stopping audio. Exit is distinct from `GO`, panic, and guard unlock. Critical route/interruption/panic state may break blackout visibly. It does not control external displays until stage 04.
+Blackout renders near-black/low-light UI without stopping audio. It turns Touch Guard on, and leaving both takes one hold on its own key, so a pocket or a sleeve cannot light the phone up. A screen reader's activate leaves at once. Critical route/interruption/panic state may break blackout visibly. It does not control external displays until stage 04.
 
 ## Promotion component
 
@@ -195,7 +199,7 @@ Playlist rows show compact behavior indicators and trim/rate-adjusted playable d
 - **Fitted text:** `AppText` enforces the shrink floor itself (default 0.72×) and ellipsizes below it. React Native's New Architecture ignores `minimumFontScale`, so fitted text could otherwise reach 4 pt.
 - **Focus:** a layout-neutral outline ring on every interactive primitive, so focus never moves content or the GO box.
 - **Horizontal groups:** segments and theme previews stack when a label would split mid-word.
-- **Stage Blackout:** dims GO and routine tools in place. Panic, Guard and the blackout exit keep their treatment.
+- **Blackout:** dims every key in place, Fade and Guard included. The song and its time left stay at the same low light.
 - **Run clocks:** stay left-to-right with the progress bar, and remaining time rounds up.
 - **User names:** isolated for bidirectional text in RTL locales.
 
