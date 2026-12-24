@@ -16,6 +16,7 @@ import { historyEnglish } from './history-messages'
 import { edgeEnglish } from './edge-messages'
 import { polishEnglish } from './polish-messages'
 import { liveEnglish } from './live-messages'
+import { playlistEnglish } from './playlist-messages'
 
 export const baseEnglish = {
   'common.appName': 'Show Control',
@@ -63,7 +64,6 @@ export const baseEnglish = {
   'builder.more': 'Song actions',
   'rehearsal.title': 'Rehearsal',
   'rehearsal.label': 'REHEARSAL',
-  'rehearsal.subtitle': 'The live layout, with safe audition controls.',
   'rehearsal.start': 'Start here',
   'rehearsal.back': 'Back 10s',
   'rehearsal.forward': 'Forward 10s',
@@ -168,7 +168,6 @@ export const baseHebrew: Record<keyof typeof baseEnglish, string> = {
   'builder.more': 'פעולות לשיר',
   'rehearsal.title': 'חזרה',
   'rehearsal.label': 'חזרה',
-  'rehearsal.subtitle': 'פריסת המופע החי עם פקדי בדיקה בטוחים.',
   'rehearsal.start': 'התחלה מכאן',
   'rehearsal.back': '10 שנ׳ אחורה',
   'rehearsal.forward': '10 שנ׳ קדימה',
@@ -227,5 +226,5 @@ export const baseHebrew: Record<keyof typeof baseEnglish, string> = {
   'more.settings': 'הגדרות',
 }
 
-export const english = { ...baseEnglish, ...omsEnglish, ...musicEnglish, ...workflowEnglish, ...remoteEnglish, ...studioEnglish, ...backupEnglish, ...visualEnglish, ...practiceEnglish, ...refinementEnglish, ...usabilityEnglish, ...usabilityLibraryEnglish, ...usabilityEditorEnglish, ...usabilityRemoteEnglish, ...backgroundEnglish, ...historyEnglish, ...edgeEnglish, ...polishEnglish, ...liveEnglish }
+export const english = { ...baseEnglish, ...omsEnglish, ...musicEnglish, ...workflowEnglish, ...remoteEnglish, ...studioEnglish, ...backupEnglish, ...visualEnglish, ...practiceEnglish, ...refinementEnglish, ...usabilityEnglish, ...usabilityLibraryEnglish, ...usabilityEditorEnglish, ...usabilityRemoteEnglish, ...backgroundEnglish, ...historyEnglish, ...edgeEnglish, ...polishEnglish, ...liveEnglish, ...playlistEnglish }
 export type MessageKey = keyof typeof english

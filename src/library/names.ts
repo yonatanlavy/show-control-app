@@ -43,6 +43,31 @@ export function importedSongName(displayName: string, fallback = 'Audio'): strin
   return name.trim() || fallback;
 }
 
+/**
+ * A song's name for a place that already shows its number: "01 Walk-in" at place 1 reads "Walk-in".
+ * Display only, the saved name never changes. A number that disagrees with the place stays, because that
+ * difference matters, and so does every number that may belong to the title: "7 Rings", "3-Way Split", "1.5 Miles".
+ * `padded` says that this playlist numbers its files 01, 02, … (`numbersFiles`): only then is the "10" of
+ * "10 Bows" at place 10 a file number too, since there is no zero left to show it.
+ */
+export function songTitle(name: string, position: number, padded = false): string {
+  const match = /^\s*(\d+)(\s*[.\-_–—)]\s*|\s+)(?=(.*))/su.exec(name);
+  if (!match) return name;
+  const [taken, digits, separator, rest] = match as unknown as [string, string, string, string];
+  if (Number(digits) !== position || !/[^\d\s.\-_–—)]/u.test(rest)) return name;
+  const zero = digits.startsWith('0');
+  const spaced = /\s/.test(separator); const mark = separator.trim();
+  if (!mark && !zero && !(padded && position >= 10)) return name;
+  if (/^[\-–—]$/.test(mark) && !zero && !spaced) return name;
+  if (mark && !spaced && /^\d/.test(rest)) return name;
+  return name.slice(taken.length).trim();
+}
+
+/** Whether a playlist's files carry their own places with a zero in front, for `songTitle`. */
+export function numbersFiles(names: readonly (string | undefined)[]): boolean {
+  return names.some((name, index) => name !== undefined && /^\s*0/.test(name) && songTitle(name, index + 1) !== name);
+}
+
 /** Performers number their files "1", "2" … "10". Number runs compare by value, everything else as text. */
 export function compareFileNames(a: string, b: string): number {
   const parts = (name: string) => name.normalize('NFKC').toLowerCase().match(/\d+|\D+/g) ?? [];

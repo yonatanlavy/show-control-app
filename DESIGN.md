@@ -143,6 +143,7 @@ Two weights: 400 for sentences, 600 for names, headings and keys. There is no bo
 <!-- /tokens:size -->
 
 - Content starts one `gutter` from the screen edge and never grows wider than `contentMax`.
+- The playlist belongs to its songs: the show, the playlist and its facts share the height of one row with a cover (56), and search waits behind a key. At 412 × 915 at least four songs with their lines are in view, at 360 × 640 at least two and a half.
 - Order on every preparation screen: title, what you are working on, the main action, the list, extras. Extras are closed rows at the end.
 - **Lists sit straight on the dark room** with hairlines between rows. The hairline starts at the text, so covers read as one column.
 - **A box is for a group of controls that change one thing.** Do not box a single sentence, a list, a title or another box.
@@ -194,6 +195,7 @@ Every song, playlist and show has one. If the user added artwork, it is that art
 | --- | --- | --- |
 | A key | sinks to 0.97 and back | a tick when it changes a choice |
 | A list row | fills with `surfacePressed` behind it | nothing |
+| A song, held for a moment | comes along with the finger, in the same fill, and carries its new number | a tick when it lifts |
 | GO, Back, fade, any stage key | changes fill at once, never moves | a firm tap, after the command is sent |
 | A switch, segment or chip | the new state at once | a tick |
 
@@ -202,6 +204,7 @@ Every song, playlist and show has one. If the user added artwork, it is that art
 - A sheet rises over 320 ms on a curve that starts fast and settles (`0.2, 0.8, 0.2, 1`), and the room darkens with it. It can be used from the first frame. It leaves in 200 ms, by its close button, the dark area, Back or a pull down on its handle.
 - A section opens at its full height and its content fades in over 160 ms, so nothing slides away from under a finger.
 - A notice rises 8 dp and fades in over 160 ms.
+- Songs step aside in 160 ms for the one that is carried. The lines between songs are gone while one is in the air, because what follows what is not decided yet.
 - A preparation page fades in. Tabs switch at once.
 - **Run and Recovery do not move.** The only thing that changes by itself is the clock and its line.
 - With reduced motion, everything appears at once. Nothing is explained by movement alone.
@@ -257,7 +260,11 @@ States, the same for every key:
 
 ### Rows
 
-A song row is number, cover (56), name in `label`, facts in `caption`, and one round menu key. The whole row opens the song. The line below it says what happens before the next song and opens that choice. Automatic transitions are in the accent color with a solid rail, because they will happen by themselves.
+A song row is number, cover (56), name in `label`, facts in `caption`, and one round menu key. The whole row opens the song. The line below it says what happens before the next song and opens that choice, in 32 dp of list with a 48 dp target. Automatic transitions are in the accent color with a solid rail, because they will happen by themselves.
+
+A song has one number. Where its place is shown, a file number that says the same is left out of the name (`songTitle`): "01 Walk-in" in place 1 reads "Walk-in". A number that differs from the place stays, and speech always gets the saved name.
+
+A held song can be carried to another place (`CollectionViewport` with `onMove`). The same move is in the song's menu and in its spoken actions, and it can be undone.
 
 A row that opens something ends in a chevron. A row that is chosen ends in a check in the accent color. A row never has both.
 

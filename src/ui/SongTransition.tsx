@@ -43,11 +43,11 @@ export function TransitionGap({ show, set, cueId, disabled, onPress }: { show: D
   const automatic = transition.kind !== 'wait' && !copy.loops(cueId)
   const text = copy.ending(cueId)
   const ink = automatic ? colors.accent : colors.textMuted
-  return <Pressable testID={`transition-${cueId}`} accessibilityRole="button" accessibilityLabel={`${t('transition.title', { name: show.cues[cueId]?.name ?? cueId })}: ${text}`} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} {...focusHandlers}
-    style={({ pressed }) => [styles.gap, pressed && { backgroundColor: colors.surfacePressed }, focused && [uiStyles.focusRing, styles.innerRing], disabled && { opacity: opacity.disabled }]}>
-    <View style={styles.rail}><View style={[styles.line, { backgroundColor: automatic ? colors.accent : colors.border }]} /></View>
-    <AppText tone={automatic ? 'eyebrow' : 'caption'} style={{ color: ink, flexShrink: 1 }}>{text}</AppText><AppIcon name="chevron-down" small tint={ink} />
-  </Pressable>
+  return <Pressable testID={`transition-${cueId}`} accessibilityRole="button" accessibilityLabel={`${t('transition.title', { name: show.cues[cueId]?.name ?? cueId })}: ${text}`} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} {...focusHandlers} style={styles.gap}>{({ pressed }) =>
+    <View style={[styles.gapLine, pressed && { backgroundColor: colors.surfacePressed }, focused && [uiStyles.focusRing, styles.innerRing], disabled && { opacity: opacity.disabled }]}>
+      <View style={styles.rail}><View style={[styles.line, { backgroundColor: automatic ? colors.accent : colors.border }]} /></View>
+      <AppText tone={automatic ? 'eyebrow' : 'caption'} style={{ color: ink, flexShrink: 1 }}>{text}</AppText><AppIcon name="chevron-down" small tint={ink} />
+    </View>}</Pressable>
 }
 
 function Choice({ label, body, selected, disabled, onPress }: { label: string; body: string; selected: boolean; disabled: boolean; onPress: () => void }) {
@@ -80,12 +80,13 @@ export function TransitionPicker({ show, set, cueId, disabled, onChange, duratio
 }
 
 const styles = StyleSheet.create({
-  // A full 48-dp target that takes over the padding of the song above it, so the playlist stays compact.
-  gap: { minHeight: size.control, marginTop: -space.xs, flexDirection: 'row', alignItems: 'center', gap: space.xs, borderRadius: radius.md },
+  // A full 48-dp target in 32 dp of list: the list lays its top `md` over the padding of the song above, and stops it before that song's menu key.
+  gap: { minHeight: size.control, paddingTop: space.md, marginEnd: size.control },
+  gapLine: { flex: 1, minHeight: space.xl, flexDirection: 'row', alignItems: 'center', gap: space.xs, borderRadius: radius.sm },
   // The next song's own background starts right below, so the ring is drawn inside.
   innerRing: { outlineOffset: -space.xxs },
   // Same column as the song numbers: the rail visibly joins one number to the next.
-  rail: { width: size.icon, alignSelf: 'stretch', alignItems: 'center', paddingVertical: space.sm }, line: { width: size.iconStroke, flex: 1, borderRadius: radius.round, backgroundColor: color.border },
+  rail: { width: size.icon, alignSelf: 'stretch', alignItems: 'center', paddingVertical: space.xs }, line: { width: size.iconStroke, flex: 1, borderRadius: radius.round, backgroundColor: color.border },
   choices: { gap: space.xs }, choiceCopy: { gap: size.iconStroke },
   choice: { minHeight: size.controlLarge, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.lg, borderCurve: 'continuous' },
   mark: { width: size.icon, height: size.icon, borderRadius: radius.round, borderWidth: size.iconStroke, alignItems: 'center', justifyContent: 'center' }, dot: { width: space.sm, height: space.sm, borderRadius: radius.round },

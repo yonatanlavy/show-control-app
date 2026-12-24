@@ -4,6 +4,7 @@ import { BackHandler, FlatList, Keyboard, type NativeSyntheticEvent, Platform, P
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { color, font, opacity, radius, size, space, themeColors, useThemeColors } from '../design'
 import { useI18n, type MessageKey } from '../i18n'
+import { phoneLocale } from '../i18n/phone-locale'
 import { useApp } from './AppProvider'
 import { FloatingStopwatch, stopwatchRoom } from './FloatingStopwatch'
 import { haptics } from './haptics'
@@ -30,7 +31,7 @@ import { CollectionSearch, collectionSearchMatches } from './CollectionSearch'
 import { useMounted } from './navigation'
 import { operationErrorKey, OperationStatus } from './library-screens'
 import { ShowIdentityContext, useShowIdentities } from './ShowIdentityContext'
-import { AppShell, AppText, Badge, Button, ChoiceChip, Disclosure, IconButton, LeadIcon, SectionCard, SectionHeader, Segments, StatusBanner, Surface, TaskRow, uiStyles, useFocusRing, useWordBreakFallback, ValueSlider, WorkflowStep } from './primitives'
+import { AppShell, AppText, Badge, Button, ChoiceChip, Disclosure, IconButton, LeadIcon, SectionCard, SectionHeader, Segments, StatusBanner, Surface, TaskRow, uiStyles, useFocusRing, useWordBreakFallback, ValueSlider } from './primitives'
 export { LibraryScreen, BuilderScreen } from './library-screens'
 export { ControllersScreen } from './controller-screen'
 export { formatTime } from './CueDeck'
@@ -334,9 +335,22 @@ export function SettingsScreen({ promotion, commerceControls }: SettingsScreenPr
     {section === 'more' ? <>{show ? <PanicFadeSetting key={show.id} show={show} /> : null}<SectionCard title={t('setup.optional')}><TaskRow icon="remote" label={t('controllers.title')} onPress={() => router.push('/controllers' as never)} /><TaskRow icon="key" label={t('ai.keys')} onPress={() => router.push('/provider-keys' as never)} /><TaskRow icon="display" label={t('visual.title')} onPress={() => router.push('/audience-display' as never)} /><TaskRow icon="help" label={t('help.title')} onPress={() => router.push('/help' as never)} /></SectionCard>{commerceControls}</> : null}
   </AppShell>
 }
+/** One press from here to an empty playlist. The show gets an ordinary name that can be changed later. */
 export function OnboardingScreen() {
-  const { t } = useI18n(); const router = useRouter(); const mounted = useMounted(); const { library, runTask, busy, libraryState } = useApp()
-  return <AppShell current="/" hideNavigation actionBar={<Button label={t('onboarding.finish')} variant="primary" disabled={busy || libraryState.status !== 'ready'} onPress={() => { void runTask(async () => { await library.updateSettings({ onboardingCompleted: true }); if (mounted.current) router.replace('/') }) }} />}><StudioMasthead /><StudioWelcome title={t('onboarding.title')} body={t('onboarding.body')} /><OperationStatus /><SectionCard icon="globe" title={t('settings.language')}><LanguagePicker /></SectionCard><SectionCard icon="play" title={t('nav.run')}><WorkflowStep number={1} title={t('nav.library')} detail={t('builder.import')} /><WorkflowStep number={2} title={t('nav.rehearsal')} detail={t('rehearsal.subtitle')} /><WorkflowStep number={3} title={t('preflight.arm')} detail={t('preflight.resolve')} /></SectionCard></AppShell>
+  const { t } = useI18n(); const router = useRouter(); const mounted = useMounted(); const { library, runTask, busy, libraryState } = useApp(); const entering = useRef(false)
+  const unavailable = busy || libraryState.status !== 'ready'
+  const enter = (withShow: boolean) => {
+    if (entering.current) return
+    entering.current = true
+    void runTask(async () => {
+      // Shows that are already here, or a first show made before a failed save, are never joined by an extra one.
+      const first = withShow && !library.getSnapshot().shows.length
+      if (first) await library.createShow(t('library.newShowName'), t('library.newPlaylistName'))
+      await library.updateSettings({ onboardingCompleted: true })
+      if (mounted.current) router.replace(first ? '/builder' : '/')
+    }, { silent: true }).finally(() => { entering.current = false })
+  }
+  return <AppShell current="/" hideNavigation actionBar={<Button label={t('onboarding.finish')} variant="primary" disabled={unavailable} onPress={() => enter(true)} />}><StudioMasthead /><StudioWelcome title={t('onboarding.title')} body={t('onboarding.body')} /><OperationStatus /><View><Disclosure title={t('settings.language')} summary={languageNames[libraryState.settings.locale]} initiallyOpen={phoneLocale() === null} leading={<LeadIcon icon="globe" />}><LanguagePicker /></Disclosure>{libraryState.shows.length ? null : <TaskRow icon="folder" label={t('playlist.haveBackup')} disabled={unavailable} onPress={() => enter(false)} />}</View></AppShell>
 }
 export { HelpScreen } from './help-screen'
 export function MoreScreen() {

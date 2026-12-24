@@ -1,19 +1,39 @@
-import { type ReactElement, type ReactNode, useCallback, useContext, useEffect, useRef } from 'react'
-import { Keyboard, KeyboardAvoidingView, Platform, SectionList, StyleSheet, View } from 'react-native'
+import { memo, type ReactElement, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { Animated, type CellRendererProps, type GestureResponderEvent, Keyboard, KeyboardAvoidingView, Platform, SectionList, StyleSheet, View } from 'react-native'
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
-import { space, useThemeColors } from '../design'
+import { radius, space, useThemeColors } from '../design'
 import { KeyboardAvoidanceContext } from './keyboard-avoidance'
+import { useReducedMotion } from './motion'
+import { heldKey, type ListCell, ListCellContext, RowContext, type RowDrag, RowDragContext, useHeldRow, useRowDrag, useRowPlace } from './row-drag'
 
 export interface CollectionSection<Item> {
   readonly key: string
   readonly data: readonly Item[]
   readonly heading?: ReactNode
+  /** The heading follows the page title directly, so it needs no room of its own above it. */
+  readonly compact?: boolean
 }
 
-/** Read-only and preparation lists. Rows are windowed; native transport stays elsewhere. */
-export function CollectionViewport<Item>({ sections, renderItem, keyExtractor, header, footer, resetKey, scopeKey, getResetOffset, stickyHeaders = false, compactHeadings = false }: {
+/** Starts carrying this row. Undefined while it has to stay where it is. */
+export type HoldRow = ((event: GestureResponderEvent) => void) | undefined
+type RenderRow<Item> = (item: Item, index: number, sectionKey: string, hold: HoldRow) => ReactElement | null
+type RenderBelow<Item> = (item: Item, index: number, sectionKey: string) => ReactElement | null
+
+/** The number of a row, true at every moment, also while another row is carried past it. */
+export function RowPlace({ index, children }: { index: number; children: (index: number) => ReactElement }) { return children(useRowPlace(index)) }
+
+/**
+ * Read-only and preparation lists. Rows are windowed; native transport stays elsewhere.
+ * `onMove` lets a held row be carried to another place in its own section. It is asked once, when the finger lifts
+ * over a new place, and answers whether the list takes that order over at once; anything else puts the row back.
+ */
+export function CollectionViewport<Item>({ sections, renderItem, renderBelow, onMove, movable = true, keyExtractor, header, footer, resetKey, scopeKey, getResetOffset, stickyHeaders = false, compactHeadings = false }: {
   sections: readonly CollectionSection<Item>[]
-  renderItem: (item: Item, index: number, sectionKey: string) => ReactElement | null
+  renderItem: RenderRow<Item>
+  /** The line between this row and the next. It reaches up into the row's own padding, so it stays a full target in little room. */
+  renderBelow?: RenderBelow<Item>
+  onMove?: (sectionKey: string, from: number, to: number) => boolean
+  movable?: boolean
   keyExtractor: (item: Item, index: number) => string
   header: ReactElement
   footer: ReactElement
@@ -29,6 +49,8 @@ export function CollectionViewport<Item>({ sections, renderItem, keyExtractor, h
   const insets = useContext(SafeAreaInsetsContext)
   const keyboardManagedByShell = useContext(KeyboardAvoidanceContext)
   const colors = useThemeColors()
+  const drag = useRowDrag(); const reducedMotion = useReducedMotion(); const held = useHeldRow(drag)
+  const carries = onMove !== undefined
   const scroll = useCallback((requested: number) => {
     const y = Number.isFinite(requested) ? Math.max(0, requested) : 0
     list.current?.getScrollResponder()?.scrollTo({ x: 0, y, animated: false })
@@ -42,11 +64,14 @@ export function CollectionViewport<Item>({ sections, renderItem, keyExtractor, h
     const requested = scopeChanged ? 0 : getResetOffset?.() ?? 0
     scroll(requested)
   }, [getResetOffset, resetKey, scopeKey, scroll])
-  return <KeyboardAvoidingView enabled={!keyboardManagedByShell} style={styles.viewport} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={insets?.top ?? 0}>
-    <SectionList<Item, CollectionSection<Item>> ref={list} testID="collection-viewport" style={[styles.viewport, styles.bleed]}
+  useEffect(() => { drag.configure(scroll, reducedMotion) }, [drag, scroll, reducedMotion])
+  // Before the new rows are painted, so a row that was set down never shows in two places.
+  useLayoutEffect(() => { if (onMove) drag.sync({ sections: sections.map((section) => ({ key: section.key, ids: section.data.map(keyExtractor) })), movable, onMove }) })
+  const carried = held === null ? null : sections.flatMap((section) => section.data.map((item, index) => ({ section: section.key, item, index }))).find(({ section, item, index }) => heldKey(section, keyExtractor(item, index)) === held) ?? null
+  const listed = <SectionList<Item, CollectionSection<Item>> ref={list} testID="collection-viewport" style={[styles.viewport, styles.bleed]}
     onLayout={(event) => {
       const height = event.nativeEvent.layout.height
-      const previous = viewportHeight.current; viewportHeight.current = height
+      const previous = viewportHeight.current; viewportHeight.current = height; drag.window(height)
       // A fast first query can precede Android's keyboard resize. Retry only
       // after that smaller viewport exists, not after ordinary feedback changes.
       if (height > 0 && previous !== null && height < previous && Keyboard.isVisible() && resetKey.trim() && getResetOffset) scroll(getResetOffset())
@@ -54,10 +79,41 @@ export function CollectionViewport<Item>({ sections, renderItem, keyExtractor, h
     sections={sections} keyExtractor={keyExtractor} stickySectionHeadersEnabled={stickyHeaders}
     initialNumToRender={8} maxToRenderPerBatch={8} windowSize={7} removeClippedSubviews={false}
     keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
+    {...(carries ? { CellRendererComponent: ListCellView, scrollEnabled: held === null, onScroll: (event) => drag.scrolled(event.nativeEvent.contentOffset.y), onContentSizeChange: (_width, height) => drag.length(height) } : {})}
     contentContainerStyle={styles.content} ListHeaderComponent={header} ListFooterComponent={footer}
-    renderSectionHeader={({ section }) => section.heading ? <View style={[styles.heading, compactHeadings && styles.compactHeading, stickyHeaders && { backgroundColor: colors.canvas }]}>{section.heading}</View> : null}
-    renderItem={({ item, index, section }) => <View style={{ backgroundColor: colors.canvas }}>{renderItem(item, index, section.key)}</View>}
-  /></KeyboardAvoidingView>
+    renderSectionHeader={({ section }) => section.heading ? <View style={[styles.heading, (compactHeadings || section.compact) && styles.compactHeading, stickyHeaders && { backgroundColor: colors.canvas }]}>{section.heading}</View> : null}
+    renderItem={({ item, index, section }) => carries
+      ? <MovableRow item={item} index={index} section={section.key} id={keyExtractor(item, index)} hidden={held === heldKey(section.key, keyExtractor(item, index))} movable={movable && section.data.length > 1} renderItem={renderItem as RenderRow<unknown>} renderBelow={renderBelow as RenderBelow<unknown> | undefined} />
+      : <View style={{ backgroundColor: colors.canvas }}>{renderItem(item, index, section.key, undefined)}</View>}
+  />
+  return <KeyboardAvoidingView enabled={!keyboardManagedByShell} style={styles.viewport} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={insets?.top ?? 0} {...(carries ? drag.handlers : {})}>
+    {carries ? <RowDragContext.Provider value={drag}>{listed}{carried ? <CarriedRow drag={drag} section={carried.section}>{renderItem(carried.item, carried.index, carried.section, undefined)}</CarriedRow> : null}</RowDragContext.Provider> : listed}
+  </KeyboardAvoidingView>
+}
+
+/** The cell knows where it lies in the list, and the list keeps the cell that has its focus. A carried row needs both. */
+function ListCellView({ children, item: _item, cellKey: _cellKey, index: _index, onLayout, onFocusCapture, ...props }: CellRendererProps<unknown>) {
+  const cell = useRef<ListCell>({ top: Number.NaN, keep: () => undefined })
+  useEffect(() => { cell.current.keep = () => onFocusCapture?.({} as Parameters<NonNullable<typeof onFocusCapture>>[0]) }, [onFocusCapture])
+  return <ListCellContext.Provider value={cell}><View {...props} {...(onFocusCapture ? { onFocusCapture } : {})} onLayout={(event) => { cell.current.top = event.nativeEvent.layout.y; onLayout?.(event) }}>{children}</View></ListCellContext.Provider>
+}
+
+/** Memoised: while one row is carried, the others only move. */
+const MovableRow = memo(function MovableRow({ item, index, section, id, hidden, movable, renderItem, renderBelow }: { item: unknown; index: number; section: string; id: string; hidden: boolean; movable: boolean; renderItem: RenderRow<unknown>; renderBelow: RenderBelow<unknown> | undefined }) {
+  const colors = useThemeColors(); const drag = useContext(RowDragContext)!; const cell = useContext(ListCellContext)
+  const hold = useCallback((event: GestureResponderEvent) => drag.lift(section, id, cell, event), [cell, drag, id, section])
+  const row = useMemo(() => ({ section, copy: false }), [section])
+  const below = renderBelow?.(item, index, section) ?? null
+  return <RowContext.Provider value={row}><Animated.View testID={'row-' + heldKey(section, id)} style={[{ backgroundColor: colors.canvas, transform: [{ translateY: drag.shiftOf(section, id) }] }, hidden && styles.hidden]}>
+    <View onLayout={(event) => drag.measure(section, id, { height: event.nativeEvent.layout.height, ...(below ? {} : { gap: 0 }) })}>{renderItem(item, index, section, movable ? hold : undefined)}</View>
+    {below ? <Animated.View onLayout={(event) => drag.measure(section, id, { gap: event.nativeEvent.layout.height - space.md })} style={[styles.below, { opacity: drag.lines }]}>{below}</Animated.View> : null}
+  </Animated.View></RowContext.Provider>
+})
+
+/** The row in the air: the same row, filled like a pressed one, above the list and out of reach for touch and speech. */
+function CarriedRow({ drag, section, children }: { drag: RowDrag; section: string; children: ReactNode }) {
+  const colors = useThemeColors(); const row = useMemo(() => ({ section, copy: true }), [section])
+  return <Animated.View testID="carried-row" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.carried, { backgroundColor: colors.surfacePressed, transform: [{ translateY: drag.top }] }]}><RowContext.Provider value={row}>{children}</RowContext.Provider></Animated.View>
 }
 
 const styles = StyleSheet.create({
@@ -67,4 +123,8 @@ const styles = StyleSheet.create({
   content: { paddingBottom: space.xl, paddingHorizontal: space.gutter },
   heading: { paddingTop: space.xl, paddingBottom: space.xs },
   compactHeading: { paddingTop: space.xs },
+  hidden: { opacity: 0 },
+  below: { marginTop: -space.md },
+  // As wide as a pressed row, so lifting it only changes who it belongs to.
+  carried: { position: 'absolute', top: 0, start: -space.xs, end: -space.xs, paddingHorizontal: space.xs, borderRadius: radius.md, borderCurve: 'continuous' },
 })

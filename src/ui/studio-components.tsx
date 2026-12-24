@@ -52,7 +52,9 @@ export function ActionCard({ title, detail, icon, onPress, disabled = false }: {
 
 /** The first thing a new performer sees: what the app is for, in one line, and the one key that starts it. */
 export function StudioWelcome({ title, body, action }: { title: string; body: string; action?: ReactNode }) {
-  return <View style={styles.welcome}><View accessible={false} importantForAccessibility="no-hide-descendants" style={styles.welcomeArt}><View style={styles.welcomeBack}><CoverTile title="stage left" large /></View><View style={styles.welcomeSide}><CoverTile title="stage right" large /></View><View style={styles.welcomeFront}><CoverTile title="centre stage" large /></View></View><View style={styles.welcomeCopy}><AppText tone="display" accessibilityRole="header" style={styles.welcomeText}>{title}</AppText><AppText muted style={styles.welcomeText}>{body}</AppText></View>{action}</View>
+  // On a short screen the art steps back, so the words and the next step are in view without scrolling.
+  const short = useWindowDimensions().height < size.contentMax
+  return <View style={[styles.welcome, short && styles.welcomeShort]}><View accessible={false} importantForAccessibility="no-hide-descendants" style={[styles.welcomeArt, short && styles.welcomeArtShort]}><View style={styles.welcomeBack}><CoverTile title="stage left" large /></View><View style={styles.welcomeSide}><CoverTile title="stage right" large /></View><View style={styles.welcomeFront}><CoverTile title="centre stage" large /></View></View><View style={styles.welcomeCopy}><AppText tone="display" accessibilityRole="header" style={styles.welcomeText}>{title}</AppText><AppText muted style={styles.welcomeText}>{body}</AppText></View>{action}</View>
 }
 
 /** Nothing here yet: what will be here, how to start, and no box around it. */
@@ -62,8 +64,8 @@ export function EmptyState({ title, body, children }: { title: string; body?: st
 
 /** The current show: its cover across the whole width, its name, and the way in. */
 export function ShowHero({ title, eyebrow, subtitle, artworkUri, action, accessory, children }: { title: string; eyebrow: string; subtitle?: readonly string[]; artworkUri?: string | undefined; action?: ReactNode; accessory?: ReactNode; children?: ReactNode }) {
-  const colors = useThemeColors()
-  return <View style={[styles.hero, { backgroundColor: colors.surface }]}><CoverTile title={title} uri={artworkUri} band /><View style={styles.heroBody}>
+  const colors = useThemeColors(); const short = useWindowDimensions().height < size.contentMax
+  return <View style={[styles.hero, { backgroundColor: colors.surface }]}><View style={short && styles.heroBandShort}><CoverTile title={title} uri={artworkUri} band /></View><View style={styles.heroBody}>
     <View style={styles.heroHeading}><View style={styles.heroCopy}><AppText tone="eyebrow" muted>{eyebrow}</AppText><AppText tone="title" numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8} accessibilityRole="header">{title}</AppText>{subtitle?.length ? <AppText tone="caption" muted>{subtitle.join(' · ')}</AppText> : null}</View>{accessory ? <View style={styles.heroAccessory}>{accessory}</View> : null}</View>
     {children}{action}</View></View>
 }
@@ -90,6 +92,7 @@ const styles = StyleSheet.create({
   masthead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
   welcome: { paddingTop: space.xl, paddingBottom: space.lg, gap: space.xl }, welcomeText: { textAlign: 'center' }, welcomeCopy: { gap: space.sm, paddingHorizontal: space.xs },
   welcomeArt: { height: size.coverPoster, alignItems: 'center', justifyContent: 'center', direction: 'ltr' },
+  welcomeShort: { paddingTop: 0, paddingBottom: 0, gap: space.md }, welcomeArtShort: { height: size.coverLarge + space.md },
   // Three covers under one light: the outer two lean away and sit further back.
   welcomeFront: { transform: [{ scale: 1.5 }] },
   welcomeBack: { position: 'absolute', opacity: opacity.muted, transform: [{ translateX: -size.coverLarge * 0.92 }, { rotate: '-8deg' }] },
@@ -98,6 +101,8 @@ const styles = StyleSheet.create({
   brand: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', flexShrink: 0, direction: 'ltr' },
   offline: { flexDirection: 'row', alignItems: 'center', gap: space.xs }, dot: { width: size.dot, height: size.dot, borderRadius: radius.round },
   hero: { borderRadius: radius.xl, borderCurve: 'continuous', overflow: 'hidden' },
+  // The middle of the same band: on a short screen the other shows matter more than a taller picture.
+  heroBandShort: { height: size.coverMedium, overflow: 'hidden', justifyContent: 'center' },
   heroBody: { padding: space.gutter, gap: space.md },
   heroHeading: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
   heroCopy: { flex: 1, minWidth: 0, gap: space.xxs },
