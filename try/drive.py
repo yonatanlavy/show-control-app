@@ -16,18 +16,18 @@ def nodes():
         time.sleep(1)
     return []
 def says(): return ' | '.join(dict.fromkeys(t for n in nodes() for t in (n['text'], n['desc']) if t))
-def find(label, exact=False):
-    for n in nodes():
+def find(label, exact=False, last=False):
+    for n in (reversed(nodes()) if last else nodes()):
         for t in (n['text'], n['desc']):
             if t and n['on'] and (t == label if exact else label.lower() in t.lower()): return n
-def wait(label, seconds=30, exact=False):
+def wait(label, seconds=30, exact=False, last=False):
     end = time.time() + seconds
     while time.time() < end:
-        n = find(label, exact)
+        n = find(label, exact, last)
         if n: return n
         time.sleep(1)
-def tap(label, seconds=30, exact=False, must=True, hold=0):
-    n = wait(label, seconds, exact)
+def tap(label, seconds=30, exact=False, must=True, hold=0, last=False):
+    n = wait(label, seconds, exact, last)
     if not n:
         shot('missing'); print(f'NOT FOUND "{label}". On screen: {says()}', flush=True)
         if must: finish(1)
