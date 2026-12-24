@@ -94,7 +94,7 @@ class AudioRecord {
   @Volatile private var running = false
   private var chosen: AudioDeviceInfo? = null
   val routedDevice: AudioDeviceInfo? get() = if (!running) null else chosen?.takeIf { it in Microphones.plugged } ?: Microphones.phone
-  fun setPreferredDevice(device: AudioDeviceInfo): Boolean { chosen = device; return true }
+  val preferredDevice get() = chosen; fun setPreferredDevice(device: AudioDeviceInfo): Boolean { chosen = device; return true }
   fun startRecording() { running = true; Microphones.last = this }
   @Synchronized fun read(into: ShortArray, offset: Int, count: Int): Int { if (running) (this as Object).wait(60); return if (running) count else 0 }
   @Synchronized fun stop() { running = false; (this as Object).notifyAll() }

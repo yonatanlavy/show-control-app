@@ -130,8 +130,16 @@ internal object VoiceRuntime {
         capture.startRecording(); detail = "Local voice recognition armed"; emit()
         val frame = ShortArray(1600); val speech = ArrayList<Float>(16000 * 8); var silenceFrames = 0
         val waiting = AtomicReference<Triple<FloatArray, SpeechMoment, Long>?>(null)
+        var reads = 0; var reached = false
         while (armed.get() && epoch == capturedEpoch) {
           val count = capture.read(frame, 0, frame.size); if (count <= 0) throw IllegalStateException("Microphone capture stopped")
+          // An unplugged microphone does not end the recording: Android goes on with the phone's own, in a pocket, tuned for another sound.
+          // Asked once a second. Only leaving the chosen microphone counts, never a slow start on it.
+          if (reads++ % 10 == 0) {
+            val through = capture.routedDevice?.id
+            if (through == capture.preferredDevice?.id) reached = true
+            else if (reached && through != null) { calibrated = false; stop("Voice disarmed because the microphone changed"); break }
+          }
           val level = rms(frame, count); val voiced = level > maxOf(0.012, noiseFloor * 3)
           if (voiced) silenceFrames = 0 else silenceFrames++
           if (voiced || speech.isNotEmpty()) for (index in 0 until count) speech.add(frame[index] / 32768f)

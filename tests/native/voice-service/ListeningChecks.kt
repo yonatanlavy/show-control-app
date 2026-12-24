@@ -36,6 +36,11 @@ fun main() {
       check(refused != null) { "It said that voice was running" }
       expect(listOf(told("armed"), told("calibrated"), WhisperNative.created - before), listOf(false, false, 0))
     },
+    "a microphone unplugged in the middle of the show" to {
+      armed(); showIsReady(); Thread.sleep(200); Microphones.plugged = listOf(Microphones.phone)
+      eventually("voice notices that it hears another microphone") { told("armed") == false }
+      expect(told("calibrated"), false)
+    },
   ).mapNotNull { (name, check) ->
     Microphones.plugged = listOf(Microphones.headset, Microphones.phone)
     val failure = runCatching(check).exceptionOrNull()
