@@ -54,6 +54,26 @@ describe('a native download record that disappears while the helper is polled', 
     expect(native.updateExternal).toHaveBeenLastCalledWith(jobId, 'error', null, 'DOWNLOAD_NOT_FOUND');
     expect(imported).not.toHaveBeenCalled();
   });
+  it('goes on when the phone loses the network for a few seconds, and gives up when the helper stays away', async () => {
+    jest.useFakeTimers();
+    try {
+      Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true });
+      jest.mocked(SecureStore.getItemAsync).mockResolvedValue(JSON.stringify(connection));
+      native.registerExternal.mockResolvedValue(job('queued')); native.updateExternal.mockResolvedValue(undefined); native.complete.mockResolvedValue(undefined);
+      native.receive.mockImplementation(async () => { native.getJobs.mockResolvedValue([{ ...job('ready'), uri: 'file:///downloads/song.mp3', bytes: 4_000 }]); });
+      native.getJobs.mockReset().mockResolvedValue([job('downloading')]); imported.mockResolvedValue({});
+      fetch.mockReset().mockResolvedValueOnce(response({})).mockResolvedValueOnce(response({ stage: 'downloading', percent: 20 }));
+      for (let miss = 0; miss < 6; miss += 1) fetch.mockRejectedValueOnce(new TypeError('The network connection was lost.'));
+      fetch.mockResolvedValue(response({ stage: 'ready', percent: 100 }));
+      const result = MusicDownloads.download(library, source, target); void result.catch(() => undefined);
+      await jest.advanceTimersByTimeAsync(10_000); await expect(result).resolves.toBe('attached');
+      expect(imported).toHaveBeenCalledTimes(1); expect(native.updateExternal).not.toHaveBeenCalledWith(jobId, 'error', null, expect.anything());
+      // A helper that was switched off is still reported, within a minute.
+      native.getJobs.mockResolvedValue([job('downloading')]); fetch.mockReset().mockResolvedValueOnce(response({})).mockRejectedValue(new TypeError('Could not connect to the server.'));
+      const lost = MusicDownloads.download(library, source, target); const reported = expect(lost).rejects.toThrow('DOWNLOAD_HELPER_OFFLINE');
+      await jest.advanceTimersByTimeAsync(60_000); await reported;
+    } finally { jest.useRealTimers(); }
+  });
 });
 
 describe('a search that also finds a very long recording', () => {

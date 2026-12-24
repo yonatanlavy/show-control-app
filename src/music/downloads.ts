@@ -151,13 +151,22 @@ export async function attachCompletedDownload(library: LibraryStore, job: Downlo
   if (Platform.OS === 'ios') void helper('/jobs/' + job.id, { method: 'DELETE' }).catch(() => undefined);
   return 'attached';
 }
+/** How often in a row the helper may not answer: a phone that changes its Wi-Fi is back within seconds, and the helper works on meanwhile. */
+const HELPER_MISSES = 20;
 async function waitForDownload(library: LibraryStore, id: string, signal?: AbortSignal, onProgress?: (job: DownloadJob) => void): Promise<'attached' | 'retained'> {
+  let misses = 0; let missingSince = 0;
   for (;;) {
     active(signal);
     let job = (await NativeDownloads.getJobs()).find((item) => item.id === id);
     if (!job) throw new Error('DOWNLOAD_NOT_FOUND');
     if (Platform.OS === 'ios' && activeStages.has(job.stage) && !job.receiving) {
-      const raw = await helper('/jobs/' + id, { ...(signal ? { signal } : {}) });
+      let raw: unknown;
+      try { raw = await helper('/jobs/' + id, { ...(signal ? { signal } : {}) }); misses = 0; } catch (error) {
+        if (misses === 0) missingSince = performance.now();
+        misses += 1;
+        if (!(error instanceof Error) || error.message !== 'DOWNLOAD_HELPER_OFFLINE' || misses > HELPER_MISSES || performance.now() - missingSince > 45_000) throw error;
+        await pause(signal); continue;
+      }
       const status = z.object({ stage: z.enum(['queued', 'resolving', 'downloading', 'extracting', 'ready', 'cancelled', 'error', 'interrupted']), percent: z.number().finite().min(0).max(100).nullable(), errorCode: z.string().optional() }).passthrough().parse(raw);
       active(signal);
       if (status.stage === 'ready') {
