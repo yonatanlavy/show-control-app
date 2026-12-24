@@ -96,7 +96,8 @@ export function ControllersScreen({ promotion }: { promotion?: ReactNode } = {})
   }
   const uniqueIds = new Set<string>()
   const inputs = dialog && dialog.kind !== 'remove' ? controllerInputs.filter((input) => { if (!eligibleDiagnosticInput(input, dialog.sessionId) || uniqueIds.has(input.eventId)) return false; uniqueIds.add(input.eventId); return true }) : []
-  const captured: NativeControllerInput | undefined = inputs[0]
+  // The last press counts: a neighbouring button, or a remote that reports itself on connecting, is simply pressed over.
+  const captured: NativeControllerInput | undefined = inputs.at(-1)
   const matching = captured ? profile?.bindings.find((binding) => samePhysicalInput(binding, captured)) : undefined
   const ended = !!dialog && dialog.kind !== 'remove' && (dialog.expired || !!dialog.sessionId && (controllerHealth?.diagnosticMode !== dialog.kind || controllerHealth.diagnosticSessionId !== dialog.sessionId))
   // Some media remotes report separate PLAY and PAUSE commands. Group their
