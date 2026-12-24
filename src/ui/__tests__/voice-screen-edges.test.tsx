@@ -70,3 +70,17 @@ describe('download progress', () => {
     expect(screen.queryByRole('progressbar')).toBeNull()
   })
 })
+
+describe('arming voice', () => {
+  it('starts once while the speech model is still being checked, however often the button is tapped', async () => {
+    let finish: (status: VoiceStatus) => void = () => undefined
+    mockDirector.arm.mockImplementation(() => new Promise((resolve) => { finish = resolve }))
+    const screen = await open([rule()])
+    await press(screen, en['voice.arm'])
+    await press(screen, en['voice.arm'])
+    expect(mockDirector.arm).toHaveBeenCalledTimes(1)
+    expect(button(screen, en['voice.arm'])).toBeDisabled()
+    await act(async () => { finish({ ...ready, armed: true }) })
+    expect(button(screen, en['voice.disarm'])).toBeEnabled()
+  })
+})
