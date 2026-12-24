@@ -145,7 +145,10 @@ internal object VoiceRuntime {
             }
           }
         }
-      } catch (_: Exception) { stop("Microphone/inference unavailable; manual controls remain active") }
+      } catch (_: Exception) {
+        // Letting the microphone go also ends its last read. Voice that is already off keeps the reason it was given.
+        if (armed.get() && epoch == capturedEpoch) stop("Microphone/inference unavailable; manual controls remain active")
+      }
       finally { recorder?.let {runCatching {it.stop()}; it.release()}; recorder = null; echo?.release(); suppression?.release() }
     }, "ShowVoiceCapture").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 }.start()
   }
