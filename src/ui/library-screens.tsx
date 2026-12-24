@@ -105,7 +105,9 @@ export function LibraryScreen({ promotion }: { promotion?: ReactNode } = {}) {
     const all = buildShowIdentities([...(libraryState.shows ?? []), ...deletedShows], locale, t, { fullReferences: true })
     return new Map(deletedShows.map((show) => [show.id, all.get(show.id)]))
   }, [deletedShows, libraryState.shows, locale, t])
-  useEffect(() => { let active = true; if (libraryState.status === 'ready') void library.trash().then((shows) => { if (active) setDeletedShows(shows) }).catch(() => undefined); return () => { active = false } }, [library, libraryState.shows, libraryState.status])
+  // Every deleted show is read whole, and this page stays alive under the playlist. So look again when a show comes or goes, not at every change to a song.
+  const onHand = useMemo(() => (libraryState.shows ?? []).map((show) => show.id).sort().join('\n'), [libraryState.shows])
+  useEffect(() => { let active = true; if (libraryState.status === 'ready') void library.trash().then((shows) => { if (active) setDeletedShows(shows) }).catch(() => undefined); return () => { active = false } }, [library, onHand, libraryState.status])
   const selectionScope = JSON.stringify([libraryState.selectedShowId ?? null, libraryState.selectedSetId ?? null])
   const [searchScope, setSearchScope] = useState(selectionScope)
   if (searchScope !== selectionScope) { setSearchScope(selectionScope); setSearch('') }
