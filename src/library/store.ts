@@ -10,7 +10,7 @@ import { committedRestoreReloadError, isCommittedRestoreReloadRequired, type Bac
 import { MediaImportTransaction, type PickedMedia } from '../storage/contracts';
 import { inspectStagedFile } from '../storage/staged-inspection';
 import { cleanupAbandonedStaging, ensureLibraryDirectories, ExpoMediaFiles, libraryDirectory, pickMedia, pickMediaFiles, requireFreeSpace } from '../storage/media-files';
-import { configureLibraryBusyTimeout, listProfiles, migrateLibrary, portableSettings, readSetting, retryLibraryRead, SqliteMediaRepository, SqlitePromptRepository, SqliteShowRepository, writeSetting } from '../storage/sqlite';
+import { configureLibraryBusyTimeout, fileInUse, listProfiles, migrateLibrary, portableSettings, readSetting, retryLibraryRead, SqliteMediaRepository, SqlitePromptRepository, SqliteShowRepository, writeSetting } from '../storage/sqlite';
 import { checkedName, copyDocument, duplicateSetDocument, duplicateShowDocument, editSet, exactOrder, newAudioCue, newShow, removeCueCascade, revised } from './operations';
 import { DEFAULT_LIBRARY_SETTINGS, type AssistantPromptInput, type AssistantPromptRecord, type LibrarySettings, type LibrarySnapshot, type LibraryStore, type RevisionHistoryCursor, type RevisionHistoryPage, type SongImportFailure, type SongImportOptions, type SongImportResult, type SongsImportOptions } from './types';
 import { validateLocalShow } from './validate';
@@ -216,15 +216,22 @@ class PersistentLibraryStore implements LibraryStore {
   copyLibrarySong = (sourceShowId: string, cueId: string, showId: string, setId: string, category?: MusicCategory): Promise<Show> => this.change(showId, (show) => {
     return keepNeighbourTransitions(show, copySongToSection(show, this.show(sourceShowId), cueId, setId, randomUUID, category), setId);
   });
+  /** An import that fails or is cancelled leaves no file behind that nothing uses. */
+  private importing<T>(signal: AbortSignal | undefined, work: (files: ExpoMediaFiles) => Promise<T>): Promise<T> {
+    return this.serial(async () => {
+      const files = new ExpoMediaFiles(() => cancelled(signal));
+      try { return await work(files); } catch (error) { await files.takeBack((checksum) => fileInUse(this.database(), checksum)); throw error; }
+    });
+  }
   importAudio = async (showId: string, setId: string, picked?: PickedMedia, signal?: AbortSignal, options?: SongImportOptions): Promise<Show | null> => {
     const selected = picked ?? await pickMedia('audio/*'); if (!selected) return null;
-    return this.serial(async () => {
+    return this.importing(signal, async (files) => {
       const before = this.show(showId);
       if (!before.sets.some((set) => set.id === setId)) throw new Error('DOWNLOAD_TARGET_MISSING');
       if (options?.downloadId && before.sets.find((set) => set.id === setId)?.cueOrder.some((id) => before.cues[id]?.tags.includes(`download:${options.downloadId}`))) return copyDocument(before);
       cancelled(signal); const db = this.database(); const existing = new SqliteMediaRepository(db, requireIdleLibrary);
       // Metadata and cue references commit together in persist; no intermediate visible media row.
-      const importer = new MediaImportTransaction(new ExpoMediaFiles(() => cancelled(signal)), existing, () => cancelled(signal));
+      const importer = new MediaImportTransaction(files, existing, () => cancelled(signal));
       const prepared = await importer.prepare(selected, signal); cancelled(signal);
       const current = this.show(showId);
       // Shared media can carry a key that this show already uses for different audio (a restored
@@ -259,8 +266,8 @@ class PersistentLibraryStore implements LibraryStore {
   };
   importVisual = async (showId: string, picked?: PickedMedia, signal?: AbortSignal, imageOnly = false): Promise<VisualAsset | null> => {
     const selected = picked ?? await pickMedia(imageOnly ? 'image/*' : ['image/*', 'video/*']); if (!selected) return null;
-    return this.serial(async () => {
-      cancelled(signal); this.show(showId); const files = new ExpoMediaFiles(() => cancelled(signal)); const staged = await files.stage(selected.sourceUri);
+    return this.importing(signal, async (files) => {
+      cancelled(signal); this.show(showId); const staged = await files.stage(selected.sourceUri);
       try {
         cancelled(signal);
         if (selected.declaredBytes !== undefined && selected.declaredBytes !== staged.bytes) throw new Error('Imported visual file size changed.');

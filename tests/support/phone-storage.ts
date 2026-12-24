@@ -94,6 +94,6 @@ export function pickedFile(name: string, contents: string | Uint8Array = name) {
   const file = join(phone.root, 'cache', 'DocumentPicker', `${createHash('sha256').update(name).digest('hex').slice(0, 12)}.${/\.(\w+)$/.exec(name)?.[1] ?? 'bin'}`)
   fs.writeFileSync(file, contents); return { sourceUri: pathToFileURL(file).href, displayName: name }
 }
-export const libraryPath = (...parts: string[]) => join(phone.root, 'documents', 'show-control-library', ...parts)
+export const libraryPath = (...parts: string[]) => join(path(phone.documents), 'show-control-library', ...parts)
 /** Bytes and files of one library folder. */
 export const stored = (folder: string) => fs.readdirSync(libraryPath(folder))

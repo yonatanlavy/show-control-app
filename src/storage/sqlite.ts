@@ -117,6 +117,11 @@ export class SqliteMediaRepository implements MediaAssetRepository {
   }); }
   async delete(id: string): Promise<void> { await this.db.runAsync('DELETE FROM media_assets WHERE id = ?', id); }
 }
+/** Whether anything saved still names this file. A question that cannot be answered counts as yes. */
+export async function fileInUse(db: SQLConnection, checksum: string): Promise<boolean> {
+  try { return await db.getFirstAsync('SELECT 1 AS used FROM media_assets WHERE checksum_sha256 = ? UNION ALL SELECT 1 FROM shows WHERE instr(document_json, ?) > 0 UNION ALL SELECT 1 FROM deleted_shows WHERE instr(document_json, ?) > 0 LIMIT 1', checksum, checksum, checksum) !== null; }
+  catch { return true; }
+}
 export class SqlitePromptRepository {
   constructor(private readonly db: SQLiteDatabase) {}
   async record(showId: string, entry: AssistantPromptInput, id: string, createdAt: string, commitGuard?: () => void): Promise<void> {

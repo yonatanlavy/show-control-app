@@ -18,7 +18,7 @@ jest.mock('../../modules/show-audio', () => ({ __esModule: true, default: {} }))
 const mockVisualProbe = jest.fn(); const mockVisualHash = jest.fn(); const mockStage = jest.fn(); const mockCommit = jest.fn(); const mockRemove = jest.fn(); const mockAudioProbe = jest.fn();
 jest.mock('../../modules/show-visual', () => ({ __esModule: true, default: { probeVisual: (uri: string) => mockVisualProbe(uri) } }));
 jest.mock('../../src/storage/backup', () => ({ exportLibraryBackup: jest.fn(), importLibraryBackup: jest.fn() }));
-jest.mock('../../src/storage/media-files', () => ({ ensureLibraryDirectories: jest.fn(), libraryDirectory: () => ({ uri: 'file:///documents/library' }), requireFreeSpace: jest.fn(), ExpoMediaFiles: class { stage(uri: string) { return mockStage(uri) } probe(uri: string) { return mockAudioProbe(uri) } sha256(uri: string) { return mockVisualHash(uri) } commit(...args: unknown[]) { return mockCommit(...args) } remove(uri: string) { return mockRemove(uri) } }, pickMedia: jest.fn() }));
+jest.mock('../../src/storage/media-files', () => ({ ensureLibraryDirectories: jest.fn(), libraryDirectory: () => ({ uri: 'file:///documents/library' }), requireFreeSpace: jest.fn(), ExpoMediaFiles: class { stage(uri: string) { return mockStage(uri) } probe(uri: string) { return mockAudioProbe(uri) } sha256(uri: string) { return mockVisualHash(uri) } commit(...args: unknown[]) { return mockCommit(...args) } remove(uri: string) { return mockRemove(uri) } async takeBack() { return undefined } }, pickMedia: jest.fn() }));
 
 const opened = jest.mocked(SQLite.openDatabaseAsync);
 const directories = jest.mocked(ensureLibraryDirectories);

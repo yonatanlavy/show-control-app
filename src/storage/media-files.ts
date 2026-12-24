@@ -83,7 +83,11 @@ function pickedMedia(asset: DocumentPicker.DocumentPickerAsset): PickedMedia {
   const size: unknown = asset.size; const mimeType: unknown = asset.mimeType;
   return { sourceUri: asset.uri, displayName: asset.name, ...(typeof size === 'number' && Number.isSafeInteger(size) && size > 0 ? { declaredBytes: size } : {}), ...(typeof mimeType === 'string' && mimeType ? { mimeType } : {}) };
 }
+/** How often each library file was handed to a job since the app opened: one that another job also got is never taken back. */
+const handedOut = new Map<string, number>();
 export class ExpoMediaFiles implements MediaImportPort {
+  /** Files that were not in the library before this job. */
+  private readonly added = new Map<string, string>();
   constructor(private readonly commitGuard?: () => void) {}
   async stage(sourceUri: string): Promise<{ uri: string; bytes: number }> {
     if (!/^(file|content):\/\//.test(sourceUri)) throw new Error('Only local file selections can be imported.');
@@ -118,7 +122,7 @@ export class ExpoMediaFiles implements MediaImportPort {
     if (!/^media\/[a-f0-9]{64}\.[a-z0-9]{1,8}$/.test(managedName) ||
         managedName.split('/')[1]?.split('.')[0] !== asset.checksumSha256) throw new Error('Shared media location is invalid.');
     const file = new File(asset.localUri);
-    if (file.exists && file.size === asset.bytes && await this.sha256(file.uri) === asset.checksumSha256) return asset;
+    if (file.exists && file.size === asset.bytes && await this.sha256(file.uri) === asset.checksumSha256) { this.handOut(asset.localUri); return asset; }
     // Promotion also repairs an interrupted or damaged canonical copy, retaining
     // the original in recovery and leaving picker files untouched.
     const repaired = await this.commit(stagedUri, managedName);
@@ -126,7 +130,21 @@ export class ExpoMediaFiles implements MediaImportPort {
       throw new Error('Shared media repair failed integrity verification.');
     return asset;
   }
+  private handOut(uri: string): void { handedOut.set(uri, (handedOut.get(uri) ?? 0) + 1); }
   async commit(stagedUri: string, managedName: string): Promise<MediaCommitResult> {
+    const committed = await this.promote(stagedUri, managedName);
+    this.handOut(committed.uri); if (committed.created) this.added.set(committed.uri, committed.checksumSha256);
+    return committed;
+  }
+  /** After a failed or cancelled job: remove the files it added that no saved show uses, so they cannot fill the phone unseen. */
+  async takeBack(inUse: (checksum: string) => Promise<boolean>): Promise<void> {
+    for (const [uri, checksum] of this.added) try {
+      if (handedOut.get(uri) !== 1 || await inUse(checksum) || handedOut.get(uri) !== 1) continue;
+      const file = new File(uri); if (file.exists) file.delete(); handedOut.delete(uri);
+    } catch { /* A leftover costs room, never a show. The job's own error is the one to report. */ }
+    this.added.clear();
+  }
+  private async promote(stagedUri: string, managedName: string): Promise<MediaCommitResult> {
     if (!/^(media|visuals)\/[a-f0-9]{64}\.[a-z0-9]{1,8}$/.test(managedName)) throw new Error('Managed file name is invalid.');
     const source = new File(stagedUri); const bytes = source.size; const checksum = await this.sha256(stagedUri);
     if (managedName.split('/')[1]?.split('.')[0] !== checksum) throw new Error('Managed file checksum does not match its name.');

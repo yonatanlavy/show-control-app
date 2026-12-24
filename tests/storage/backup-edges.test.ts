@@ -1,7 +1,8 @@
-import { unlinkSync, utimesSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { copyFileSync, unlinkSync, utimesSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createLibraryStore } from '../../src/library/store'
-import { pickedFile, startPhone, stopPhone, stored } from '../support/phone-storage'
+import { phone, pickedFile, startPhone, stopPhone, stored } from '../support/phone-storage'
 
 jest.mock('expo-crypto', () => ({ randomUUID: () => jest.requireActual<typeof import('node:crypto')>('node:crypto').randomUUID() }))
 jest.mock('expo-file-system', () => jest.requireActual<typeof import('../support/phone-storage')>('../support/phone-storage').fileSystem())
@@ -19,6 +20,13 @@ async function library(...songs: string[]) {
   for (const name of songs) await store.importAudio(show.id, show.sets[0]!.id, pickedFile(name))
   const latest = () => store.getSnapshot().shows.find((candidate) => candidate.id === show.id)!
   return { store, latest, song: (name: string) => Object.values(latest().cues).find((cue) => cue.name === name)! }
+}
+
+/** Carry a finished backup to another phone with an empty library. */
+async function carry(uri: string) {
+  const zip = pickedFile('backup.zip'); const outside = join(phone.root, 'music', 'backup.zip'); copyFileSync(fileURLToPath(uri), outside)
+  phone.documents = pathToFileURL(join(phone.root, 'other-phone')).href; copyFileSync(outside, fileURLToPath(zip.sourceUri))
+  const store = createLibraryStore(); await store.initialize(); return { store, zip }
 }
 
 describe('what a backup holds', () => {
@@ -46,5 +54,18 @@ describe('room on the phone', () => {
       const saved = new Date(Date.now() - (10 - day) * 86_400_000); utimesSync(fileURLToPath(uri), saved, saved)
     }
     expect(stored('backups').sort()).toEqual(made.slice(-2).sort())
+  })
+  it('leaves no copied song behind when a restore is cancelled or a song cannot be saved', async () => {
+    const { store } = await library('Walk-in.mp3', 'Finale.mp3')
+    const other = await carry(await store.exportBackup({ share: false })); const cancel = new AbortController()
+    // Cancel once the files are in place and only the last step, the saving, is left.
+    await expect(other.store.importBackup(other.zip, { signal: cancel.signal, onProgress: ({ stage }) => { if (stage === 'saving') cancel.abort() } })).rejects.toThrow()
+    expect(stored('media')).toEqual([])
+    const show = await other.store.createShow('New'); phone.fail = (step, sql) => { if (step === 'sql' && sql.startsWith('INSERT OR REPLACE INTO shows')) throw new Error('database or disk is full') }
+    await expect(other.store.importAudio(show.id, show.sets[0]!.id, pickedFile('Reveal.mp3'))).rejects.toThrow('disk is full'); expect(stored('media')).toEqual([])
+    // A song that is saved, and one that another show already uses, stay where they are.
+    phone.fail = () => undefined; await other.store.importAudio(show.id, show.sets[0]!.id, pickedFile('Reveal.mp3')); const kept = stored('media'); expect(kept).toHaveLength(1)
+    phone.fail = (step, sql) => { if (step === 'sql' && sql.startsWith('INSERT OR REPLACE INTO shows')) throw new Error('database or disk is full') }
+    await expect(other.store.importAudio(show.id, show.sets[0]!.id, pickedFile('Reveal.mp3'))).rejects.toThrow('disk is full'); expect(stored('media')).toEqual(kept)
   })
 })

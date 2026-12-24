@@ -11,7 +11,7 @@ import type { LibrarySnapshot } from '../library/types';
 import type { PickedMedia } from './contracts';
 import { libraryPayloadUris, makeLibraryManifest, materializeLibraryShow, unboundControllerProfiles, validateLibraryManifest } from './library-bundle';
 import { beginFileJob, ensureLibraryDirectories, ExpoMediaFiles, fileReader, fileWriter, libraryDirectory, pickMedia, requireFreeSpace } from './media-files';
-import { replaceLibrary } from './sqlite';
+import { fileInUse, replaceLibrary } from './sqlite';
 import { extractStoredEntry, inspectStoredZip, writeStoredZip, ZIP_LIMITS, type ZipFileSource } from './zip';
 import { checkBackupCancelled, type BackupExportOptions, type BackupOptions, type BackupResult, type BackupStage } from './backup-progress';
 
@@ -98,7 +98,7 @@ export async function importLibraryBackup(db: SQLiteDatabase, picked?: PickedMed
   if (!/^(file|content):\/\//.test(selected.sourceUri)) throw new Error('Backup must be a local file.');
   ensureLibraryDirectories();
   const staging = new Directory(libraryDirectory(), 'staging', randomUUID()); staging.create({ intermediates: true });
-  const finishJob = beginFileJob();
+  const finishJob = beginFileJob(); const files = new ExpoMediaFiles(() => { checkBackupCancelled(options.signal); commitGuard?.(); });
   try {
     const source = new File(selected.sourceUri);
     if (!source.exists || source.size < 22 || source.size > ZIP_LIMITS.maxTotalBytes + 2_000_000) throw new Error('Backup file size is invalid.');
@@ -112,7 +112,7 @@ export async function importLibraryBackup(db: SQLiteDatabase, picked?: PickedMed
     let raw: unknown;
     try { raw = JSON.parse(strFromU8(manifestBytes)) as unknown; } catch { throw new Error('Backup manifest is invalid or from an unsupported schema.'); }
     const manifest = validateLibraryManifest(raw, entries);
-    const files = new ExpoMediaFiles(() => { checkBackupCancelled(options.signal); commitGuard?.(); }); const committed = new Map<string, string>();
+    const committed = new Map<string, string>();
     const measuredAudio = new Map<string, Partial<MediaAsset>>();
     const measuredVisual = new Map<string, Partial<VisualAsset>>();
     // Complete structural/checksum/native-decode validation before any database mutation.
@@ -130,7 +130,7 @@ export async function importLibraryBackup(db: SQLiteDatabase, picked?: PickedMed
       else measuredVisual.set(entry.path, await ShowVisual.probeVisual(staged.uri));
       checkBackupCancelled(options.signal); extractedBytes += entry.bytes; extractedFiles += 1; progress(options, 'validating', extractedBytes, totalBytes, extractedFiles, payloads.length);
     }
-    // Canonical files are immutable; failure here can only leave an unreferenced asset, never half a show.
+    // Canonical files are immutable; failure here can only leave unreferenced files, never half a show. They are taken back below.
     for (const declaration of manifest.files) {
       checkBackupCancelled(options.signal);
       const result = await files.commit(new File(staging, declaration.path).uri, declaration.path); committed.set(declaration.path, result.uri);
@@ -165,7 +165,7 @@ export async function importLibraryBackup(db: SQLiteDatabase, picked?: PickedMed
     await replaceLibrary(db, shows, profiles, { ...manifest.settings, externalDisplayEnabled: false }, () => { checkBackupCancelled(options.signal); commitGuard?.(); }, options.preservePreferences ? undefined : selectedShow ? { showId: selectedShow.id, setId: selectedShow.sets[setIndex]?.id ?? selectedShow.sets[0]?.id ?? null } : undefined, options.preservePreferences === true);
     observe(() => options.onResult?.(result('restore', shows, manifest.files.length))); progress(options, 'complete', totalBytes, totalBytes, payloads.length, payloads.length);
     return shows.length;
-  } finally {
+  } catch (error) { await files.takeBack((checksum) => fileInUse(db, checksum)); throw error; } finally {
     try { if (staging.exists) staging.delete(); } catch { /* A cleanup failure cannot report an already committed restore as failed. */ }
     finally { finishJob(); }
   }
