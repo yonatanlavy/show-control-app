@@ -148,7 +148,9 @@ internal object ShowControllerRuntime {
     val binding = genericBinding(deviceId, inputKey)
     val diagnostic = NativeRemoteCoordinator.isDiagnostic()
     val identity = "generic-native:$deviceId:$inputKey"
-    val disposition = keyboardTextGate.route(identity, phase, editing, diagnostic, binding?.optJSONObject("command")?.optString("type"))
+    // Panic and stop outrank typing only while there is a show to stop. Without one the key is an ordinary letter.
+    val outranks = binding?.optJSONObject("command")?.optString("type")?.takeIf { diagnostic || NativeRemoteCoordinator.isArmed() }
+    val disposition = keyboardTextGate.route(identity, phase, editing, diagnostic, outranks)
     if (disposition != KeyboardTextDisposition.CONTROLLER) {
       // A down may precede focus, with its up delivered to the editor. Clear
       // native held/bounce state silently; typed keys never cross the bridge.

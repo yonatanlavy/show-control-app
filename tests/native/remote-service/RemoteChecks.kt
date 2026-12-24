@@ -51,6 +51,15 @@ fun main() {
       // Newer phones ask for Bluetooth itself, and without it nothing may connect.
       close(); Build.VERSION.SDK_INT = 34; arm(); expect(flic.connectionState, Flic2Button.CONNECTION_STATE_DISCONNECTED)
     },
+    "the panic key can be typed while no show is armed" to {
+      call("configureProfile", EVERYTHING); call("start"); activity.currentFocus = View(true); typed = 0
+      expect(press(KeyEvent.KEYCODE_B), false); expect(typed, 2)
+      // During a show it is panic, also in the middle of typing.
+      arm(); Phone.sent.clear(); typed = 0
+      expect(press(KeyEvent.KEYCODE_B), true); expect(typed, 0); expect(commands(), listOf("PANIC_FADE"))
+      expect(press(KeyEvent.KEYCODE_SPACE), false); expect(commands(), emptyList<String>())
+      activity.currentFocus = null; expect(press(KeyEvent.KEYCODE_SPACE), true); expect(commands(), listOf("GO"))
+    },
   ).mapNotNull { (name, check) ->
     Build.VERSION.SDK_INT = 34; Phone.allowed = setOf("SCAN", "CONNECT"); Phone.sent.clear(); flic.disconnectOrAbortPendingConnection()
     val remote = Remote(); val failure = runCatching { remote.check() }.exceptionOrNull(); remote.close()
