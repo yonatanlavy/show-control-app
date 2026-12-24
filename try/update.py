@@ -8,7 +8,7 @@ tap('New show'); see('old-new-show')
 tap('New show', 6, exact=True, last=True)
 time.sleep(2); see('old-after-save')
 if not wait('Import local audio', 3, exact=True): tap('Builder', 4, exact=True, must=False); time.sleep(2); see('old-builder')
-if tap('Import local audio', 6, must=False) or tap('Import', 4, must=False):
+if tap('Import local audio', 6, exact=True, must=False) or tap('Import', 4, must=False):
     pick(['01 Opening.wav', '02 Closer.wav']); see('old-songs')
 adb('shell', 'am', 'force-stop', PKG)
 print('new over old:', adb('install', '-r', 'apk/new/show-control-x86_64.apk', timeout=300).strip())
