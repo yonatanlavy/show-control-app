@@ -295,7 +295,7 @@ export function SongEditor({ cue, show, set, section, onSection, onOpenSong, onC
       void own(() => preview(source, target)).finally(() => { starting.current = false })
     }, true)
   }
-  const stop = () => { starting.current = false; setEndingCued(false); setPosition(draft.trimInMs); void own(stopPreview) }
+  const stop = () => { starting.current = false; if (queued.current?.always) queued.current = null; setEndingCued(false); setPosition(draft.trimInMs); void own(stopPreview) }
   const seek = (target: number) => { setEndingCued(false); setPosition(target); return previewing ? own(() => scrubPreview(draft, target, false)) : null }
   /** Leaves the head where the next Play is worth hearing: at the new start, or just before the new end. */
   const headAfterTrim = (changes: Changes) => { const next = { ...draft, ...changes }; const ending = 'trimOutMs' in changes; setEndingCued(ending); setPosition(auditionPosition(next, duration, ending)) }

@@ -350,6 +350,11 @@ describe('song studio editing and isolated audition', () => {
       const screen = mount(); press(screen, 'song.trim'); fireEvent.changeText(typed(screen, 'editor.trimEnd'), '1:02.5'); fireEvent(typed(screen, 'editor.trimEnd'), 'submitEditing')
       await waitFor(() => expect(mockLibrary.updateCue).toHaveBeenCalledWith(mockShow.id, 'opening', { trimOutMs: 62500 }))
     })
+    it('does not play after all when Stop is pressed while the cut is still being written', async () => {
+      let finish!: () => void; mockLibrary.updateCue.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve }))
+      const screen = mount(); press(screen, 'song.trim'); fireEvent.changeText(typed(screen, 'editor.trimStart'), '10'); press(screen, 'song.play')
+      await waitFor(() => expect(mockLibrary.updateCue).toHaveBeenCalledTimes(1)); press(screen, 'song.stop'); await act(async () => finish()); expect(mockApp.preview).not.toHaveBeenCalled()
+    })
     it('waits for a cut to be written before it plays, so the audition is what the show will play', async () => {
       let finish!: () => void; const write = mockLibrary.updateCue.getMockImplementation()!; mockLibrary.updateCue.mockImplementationOnce(async (...args: unknown[]) => { await new Promise<void>((resolve) => { finish = resolve }); await write(...args) })
       const screen = mount(); press(screen, 'song.trim'); fireEvent.changeText(typed(screen, 'editor.trimStart'), '10'); press(screen, 'song.play')
