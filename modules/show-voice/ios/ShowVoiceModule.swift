@@ -201,13 +201,17 @@ public final class ShowVoiceModule: Module {
     emit(["transcript": String(text.prefix(1000)), "confidence": confidence, "monotonicMs": now])
     guard confidence >= 0.45, generation >= 0 else {return}
     let phrase = " " + normalize(text.replacingOccurrences(of: namedSounds, with: " ", options: .regularExpression)) + " "
-    let matching = rules.filter {rule in
+    func whole(_ words: String) -> String { locale == "ja" ? words : " " + words + " " }
+    let said: [(rule: [String: Any], words: String)] = rules.compactMap {rule in
       let scope = rule["cueId"] as? String
-      guard scope == nil || scope == heard.song else {return false}
-      return (rule["phrases"] as? [String] ?? []).contains { let word = normalize($0); return !word.isEmpty && phrase.contains(locale == "ja" ? word : " " + word + " ") }
+      guard scope == nil || scope == heard.song else {return nil}
+      let words = (rule["phrases"] as? [String] ?? []).map {normalize($0)}.filter {!$0.isEmpty && phrase.contains(whole($0))}
+      return words.max {$0.count < $1.count}.map {(rule: rule, words: $0)}
     }
-    let scoped = matching.filter {$0["cueId"] as? String != nil}
-    let matches = scoped.isEmpty ? matching : scoped
+    let scoped = said.filter {$0.rule["cueId"] as? String != nil}
+    let matching = scoped.isEmpty ? said : scoped
+    // "Stop the music" also holds the phrase "stop" of another rule. The longer one is what was said.
+    let matches = matching.filter {one in !matching.contains {$0.words.count > one.words.count && whole($0.words).contains(whole(one.words))}}.map {$0.rule}
     guard matches.count == 1 else {if matches.count > 1 {detail = "Ambiguous voice phrase; no command fired"; emit()}; return}
     guard now - lastAction >= 2000, var command = matches[0]["action"] as? [String: Any] else {return}
     let delayMs = matches[0]["delayMs"] as? Int ?? 0

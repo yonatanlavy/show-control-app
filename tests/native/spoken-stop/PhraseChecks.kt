@@ -28,6 +28,13 @@ internal fun phraseChecks() {
       expect(listening("he", rule("מוזיקה", "GO")).say("מוזיקה, בבקשה"), "GO")
       expect(listening("en", rule("stop now", "STOP_ALL")).say("[Music] Stop now!"), "STOP_ALL")
     },
+    "a longer phrase that contains another rule's phrase" to {
+      val rules = arrayOf(rule("stop", "STOP_ALL"), rule("stop the music", "PANIC_FADE"))
+      expect(listening("en", *rules).say("Please stop the music."), "PANIC_FADE")
+      expect(listening("en", *rules).say("Stop!"), "STOP_ALL")
+      // Two separate wishes in one sentence stay a riddle, and nothing happens.
+      expect(listening("en", rule("lights", "GO"), rule("quiet", "STOP_ALL")).say("lights and quiet"))
+    },
   ).mapNotNull { (name, check) -> runCatching(check).exceptionOrNull()?.let { "$name: ${it.message}" }.also { println(if (it == null) "PASS spoken phrase: $name" else "FAIL spoken phrase: $it") } }
   check(missed.isEmpty()) { missed.joinToString("\n") }
 }

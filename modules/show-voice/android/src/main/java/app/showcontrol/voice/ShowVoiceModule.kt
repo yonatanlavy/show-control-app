@@ -172,11 +172,15 @@ internal object VoiceRuntime {
     emit(mapOf("transcript" to text.take(1000), "confidence" to confidence, "monotonicMs" to SystemClock.elapsedRealtime()))
     if (confidence < 0.45 || runGeneration < 0) return
     val utteranceText = " ${normalized(text.replace(namedSounds, " "))} "
-    val matches = rules.filter { rule -> val scope = rule.optString("cueId"); if (scope.isNotEmpty() && scope != heard.song) false else {
-      val phrases = rule.optJSONArray("phrases"); (0 until (phrases?.length() ?: 0)).any { val phrase = normalized(phrases!!.getString(it)); phrase.isNotEmpty() && utteranceText.contains(if (locale == "ja") phrase else " $phrase ") }
-    } }.sortedByDescending { it.optString("cueId").isNotEmpty() }
-    if (matches.isEmpty()) return
-    val scoped = matches.filter {it.optString("cueId").isNotEmpty()}; val candidates = if (scoped.isNotEmpty()) scoped else matches
+    fun whole(words: String) = if (locale == "ja") words else " $words "
+    val said = rules.mapNotNull { rule -> val scope = rule.optString("cueId"); if (scope.isNotEmpty() && scope != heard.song) null else {
+      val phrases = rule.optJSONArray("phrases"); (0 until (phrases?.length() ?: 0)).map { normalized(phrases!!.getString(it)) }
+        .filter { it.isNotEmpty() && utteranceText.contains(whole(it)) }.maxByOrNull { it.length }?.let { rule to it }
+    } }
+    if (said.isEmpty()) return
+    val scoped = said.filter {it.first.optString("cueId").isNotEmpty()}; val matches = if (scoped.isNotEmpty()) scoped else said
+    // "Stop the music" also holds the phrase "stop" of another rule. The longer one is what was said.
+    val candidates = matches.filter { (_, words) -> matches.none { (_, longer) -> longer.length > words.length && whole(longer).contains(whole(words)) } }.map { it.first }
     if (candidates.size != 1) { detail = "Ambiguous voice phrase; no command fired"; emit(); return }
     val now = SystemClock.elapsedRealtime(); if (now - lastActionMs < 2000) return
     val rule = candidates[0]; val command = JSONObject(rule.getJSONObject("action").toString())

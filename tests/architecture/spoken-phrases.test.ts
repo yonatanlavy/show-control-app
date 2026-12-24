@@ -20,4 +20,8 @@ describe('phrases on iPhone', () => {
     for (const heard of ['[Music]', '(audience applause)', '（音楽）', '【拍手】', '♪ la la ♪', '*music*']) expect(heard.replace(new RegExp(described!, 'g'), '')).toBe('')
     expect('stop now'.replace(new RegExp(described!, 'g'), '')).toBe('stop now')
   })
+  it('go to the longest phrase that was said, not to a refusal', () => {
+    const recognized = between(voice, 'private func recognized(', 'private func runState(')
+    expect(recognized).toContain('!matching.contains {$0.words.count > one.words.count && whole($0.words).contains(whole(one.words))}')
+  })
 })
