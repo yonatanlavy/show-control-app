@@ -82,15 +82,32 @@ describe('only what this show uses', () => {
     expect(screen.queryByText(messages.en['live.remoteHelp'])).toBeNull()
     expect(screen.getByRole('button', { name: text('run.fade', { seconds: '2' }) })).toBeEnabled()
   })
-  it('opens Recovery without stopping or fading anything', async () => {
-    playing(5); const screen = await run(); fireEvent.press(screen.getByRole('button', { name: messages.en['run.recovery'] }))
+  it('opens the songs without stopping or fading anything', async () => {
+    playing(5); const screen = await run(); fireEvent.press(screen.getByRole('button', { name: messages.en['practice.songs'] }))
     expect(mockRouter.push).toHaveBeenCalledWith('/recovery')
     expect(mockApp.stopAll).not.toHaveBeenCalled(); expect(mockApp.panic).not.toHaveBeenCalled(); expect(mockApp.previous).not.toHaveBeenCalled()
   })
-  it('keeps the count of active sounds in Recovery diagnostics', async () => {
+  it('keeps the count of active sounds with the rare tools', async () => {
     playing(5); const screen = render(view(<RecoveryScreen />)); await act(async () => undefined)
     expect(screen.queryByLabelText(`${messages.en['refine.voices']}: 1 / 8`)).toBeNull()
-    fireEvent.press(screen.getByRole('button', { name: messages.en['common.diagnostics'] }))
+    fireEvent.press(screen.getByRole('button', { name: messages.en['stage.moreTools'] }))
     expect(screen.getByLabelText(`${messages.en['refine.voices']}: 1 / 8`)).toBeTruthy(); expect(mockApp.stopAll).not.toHaveBeenCalled()
+  })
+})
+
+describe('while a song simply plays', () => {
+  it('moves the clock without redrawing the rest of the stage', async () => {
+    playing(2, { progressCueId: 'song-3', progressPositionMs: 40_000, progressDurationMs: 60_000 })
+    const listeners = new Set<() => void>(); let moved = mockApp.session
+    Object.assign(mockApp, { sessionClock: { subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }, get: () => moved, now: () => moved } })
+    try {
+      const screen = await run(); expect(screen.getByLabelText(messages.en['run.remaining']).props.accessibilityValue.text).toBe('00:20')
+      // The stage itself reads `session`. Taking it away proves that nothing but the clock asks again.
+      const go = screen.getByRole('button', { name: /Song 4/ }); const press = go.props.onClick
+      moved = { ...moved, progressPositionMs: 50_000 }; act(() => { listeners.forEach((listener) => listener()) })
+      expect(screen.getByLabelText(messages.en['run.remaining']).props.accessibilityValue.text).toBe('00:10')
+      expect(within(screen.getByTestId('run-outlook')).getByText('Crossfades into 04 in 0:08')).toBeTruthy()
+      expect(screen.getByRole('button', { name: /Song 4/ }).props.onClick).toBe(press)
+    } finally { Object.assign(mockApp, { sessionClock: undefined }) }
   })
 })

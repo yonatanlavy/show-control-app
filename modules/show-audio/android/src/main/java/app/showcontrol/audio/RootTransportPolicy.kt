@@ -3,12 +3,37 @@ package app.showcontrol.audio
 /** The ordered root owns GO; a group child deliberately never owns its cursor. */
 internal enum class RootGoAction { RESUME, IGNORE, ADVANCE_ROOT, ADVANCE_AUDIO, START }
 
-internal fun rootGoAction(paused: Boolean, transitioning: Boolean, rootStarted: Boolean, primaryAudioActive: Boolean): RootGoAction = when {
+/** A GO this soon after a song began or was resumed is one nervous press too many, not a wish to leave it. */
+internal const val GO_SETTLE_MS = 400L
+
+/** [unbrokenMs] counts from what was heard, not from the press: a slow start must not eat the protection. */
+internal fun rootGoAction(paused: Boolean, transitioning: Boolean, rootStarted: Boolean, primaryAudioActive: Boolean, unbrokenMs: Long? = null): RootGoAction = when {
   paused -> RootGoAction.RESUME
   transitioning -> RootGoAction.IGNORE
+  (rootStarted || primaryAudioActive) && unbrokenMs != null && unbrokenMs < GO_SETTLE_MS -> RootGoAction.IGNORE
   rootStarted -> RootGoAction.ADVANCE_ROOT
   primaryAudioActive -> RootGoAction.ADVANCE_AUDIO
   else -> RootGoAction.START
+}
+
+/**
+ * How long the main song has really been sounding, in monotonic milliseconds. Its position cannot say that:
+ * a loop wraps it, a rehearsal seek moves it and a kept place starts it in the middle.
+ */
+internal class SoundingClock {
+  private var sinceMs: Long? = null
+  private var earlierMs = 0L
+  private var began = false
+
+  /** The first sound of this song. Later parts of a group do not start it again. */
+  fun begin(nowMs: Long) { if (!began) { began = true; sinceMs = nowMs } }
+  fun pause(nowMs: Long) { earlierMs = soundedMs(nowMs); sinceMs = null }
+  fun resume(nowMs: Long) { if (began && sinceMs == null) sinceMs = nowMs }
+  fun reset() { sinceMs = null; earlierMs = 0; began = false }
+
+  fun soundedMs(nowMs: Long): Long = earlierMs + (sinceMs?.let { (nowMs - it).coerceAtLeast(0) } ?: 0)
+  /** Since the first sound or the last Resume; null while nothing sounds. */
+  fun unbrokenMs(nowMs: Long): Long? = sinceMs?.let { (nowMs - it).coerceAtLeast(0) }
 }
 
 /** Counts refer to this root epoch only, never to independent Hit activity. */

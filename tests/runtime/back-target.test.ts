@@ -1,6 +1,7 @@
 import type { AudioEngine, EngineCommand, EngineEvent, NativeRunState } from '../../src/audio'
 import type { RunSnapshot } from '../../src/domain'
 import { ShowSession } from '../../src/runtime'
+import { playbackReadout } from '../../src/runtime/playback-readout'
 import { tenSongIds, tenSongs } from '../support/ten-songs'
 
 class Engine implements AudioEngine {
@@ -15,7 +16,8 @@ class Engine implements AudioEngine {
   })
   readonly getState = jest.fn(async () => this.native)
   subscribe(listener: (event: EngineEvent) => void) { this.listeners.add(listener); return { remove: () => this.listeners.delete(listener) } }
-  state(changes: Partial<NativeRunState>) { this.native = { ...this.native, ...changes }; this.listeners.forEach((listener) => listener(this.native)) }
+  emit(event: EngineEvent) { this.listeners.forEach((listener) => listener(event)) }
+  state(changes: Partial<NativeRunState>) { this.native = { ...this.native, ...changes }; this.emit(this.native) }
 }
 const playing = (index: number): Partial<NativeRunState> => ({ phase: 'playing', currentCueId: tenSongIds[index]!, selectedCueId: tenSongIds[index]!, currentCueIndex: index, nextCueIndex: index + 1, nextCueId: tenSongIds[index + 1] ?? '', activeVoiceCount: 1, mainSequenceVoiceCount: 1 })
 const waitingFor = (index: number): Partial<NativeRunState> => ({ phase: index < 10 ? 'ready' : 'stopped', currentCueId: '', selectedCueId: tenSongIds[index] ?? '', currentCueIndex: -1, nextCueIndex: index + 1, nextCueId: tenSongIds[index + 1] ?? '', activeVoiceCount: 0, mainSequenceVoiceCount: 0 })
@@ -64,5 +66,44 @@ describe('knowing that a song ended by itself', () => {
   ] as const)('does not claim that a song ended after %s', async (_name, next) => {
     const { engine, session } = await prepared()
     engine.state(playing(2)); engine.state(next); expect(session.getState().endedCueId).toBe('')
+  })
+})
+
+describe('a song finished by Fade out all or Stop all', () => {
+  const place = { cueId: 'song-3', positionMs: 41_000, durationMs: 60_000 }
+  const fading = (index: number): Partial<NativeRunState> => ({ ...waitingFor(index), phase: 'fading', generation: 2, activeVoiceCount: 1, mainSequenceVoiceCount: 1, backTarget: place, fadingCueId: 'song-3' })
+
+  it('agrees with native from the first moment of the fade: what is heard, what is ready and where Back leads', async () => {
+    const { engine, session } = await prepared()
+    engine.state(playing(2)); engine.emit({ type: 'PROGRESS', cueId: 'song-3', positionMs: 41_000, durationMs: 60_000, voiceId: 'voice', mainTransport: true })
+    expect(session.currentPlace()).toEqual(place)
+    engine.emit({ type: 'STATE', state: 'fading' }); engine.state(fading(3))
+    expect(session.getState()).toMatchObject({ phase: 'fading', fadingCueId: 'song-3', selectedCueId: 'song-4', nextCueId: 'song-5', currentCueId: '', endedCueId: '', backTarget: place, progressPositionMs: null })
+    // Late progress of the leaving voice belongs to no song on the clock, and a killed app comes back at the song that is ready.
+    engine.emit({ type: 'PROGRESS', cueId: 'song-3', positionMs: 41_500, durationMs: 60_000, voiceId: 'voice', mainTransport: true })
+    expect(session.getState()).toMatchObject({ progressCueId: '', progressPositionMs: null })
+    expect(session.currentPlace()).toEqual({ cueId: 'song-4', positionMs: null, durationMs: null })
+    expect(playbackReadout(session.getState())).toMatchObject({ kind: 'prepared', positionMs: 0, durationMs: 60_000 })
+    // GO waits for silence, and nothing stays pending.
+    expect(session.go()).toBeNull(); expect(session.getState().pendingCommandIds).toEqual([])
+    engine.state({ ...waitingFor(3), generation: 2, backTarget: place, fadingCueId: '' })
+    // The performer ended this song. It did not play to its end.
+    expect(session.getState()).toMatchObject({ phase: 'ready', fadingCueId: '', selectedCueId: 'song-4', endedCueId: '', backTarget: place })
+    expect(session.go()).not.toBeNull()
+  })
+  it('is complete after the last song, with Back still leading to it', async () => {
+    const { engine, session } = await prepared(); const last = { cueId: 'song-10', positionMs: 20_000, durationMs: 60_000 }
+    engine.state(playing(9)); engine.state({ ...waitingFor(10), phase: 'fading', generation: 2, backTarget: last, fadingCueId: 'song-10' })
+    expect(session.getState()).toMatchObject({ selectedCueId: '', fadingCueId: 'song-10' }); expect(session.currentPlace()).toBeNull()
+    engine.state({ ...waitingFor(10), generation: 2, backTarget: last, fadingCueId: '' })
+    expect(session.getState()).toMatchObject({ phase: 'stopped', selectedCueId: '', endedCueId: '', backTarget: last })
+  })
+  it('never shows a fading song that native no longer names, or one from another run', async () => {
+    const { engine, session } = await prepared()
+    engine.state(playing(2)); engine.state({ ...fading(3), fadingCueId: 'someone-else' }); expect(session.getState().fadingCueId).toBe('')
+    engine.state(fading(3)); engine.state({ ...playing(3), generation: 3, fadingCueId: 'song-3' }); expect(session.getState().fadingCueId).toBe('')
+    engine.state(fading(4)); engine.emit({ type: 'INTERRUPTION', reason: 'audio_focus' }); expect(session.getState()).toMatchObject({ phase: 'interrupted', fadingCueId: '' })
+    await session.prepareShow(tenSongs, 'set-ten'); expect(session.getState().fadingCueId).toBe('')
+    const { fadingCueId: _absent, ...older } = { ...engine.native, ...fading(3) }; engine.native = older as NativeRunState; engine.state({ phase: 'fading' }); expect(session.getState().fadingCueId).toBe('')
   })
 })

@@ -16,6 +16,9 @@ import { historyEnglish } from './history-messages'
 import { edgeEnglish } from './edge-messages'
 import { polishEnglish } from './polish-messages'
 import { liveEnglish } from './live-messages'
+import { playlistEnglish } from './playlist-messages'
+import { songEditorEnglish } from './song-editor-messages'
+import { stageEnglish } from './stage-messages'
 
 export const baseEnglish = {
   'common.appName': 'Show Control',
@@ -63,12 +66,11 @@ export const baseEnglish = {
   'builder.more': 'Song actions',
   'rehearsal.title': 'Rehearsal',
   'rehearsal.label': 'REHEARSAL',
-  'rehearsal.subtitle': 'The live layout, with safe audition controls.',
   'rehearsal.start': 'Start here',
   'rehearsal.back': 'Back 10s',
   'rehearsal.forward': 'Forward 10s',
-  'rehearsal.preflight': 'Open preflight',
-  'preflight.title': 'Preflight',
+  'rehearsal.preflight': 'Check before the show',
+  'preflight.title': 'Before the show',
   'preflight.recommended': 'Recommended checks',
   'preflight.remote': 'Primary controller is ready',
   'preflight.output': 'Wired output confirmed',
@@ -95,15 +97,15 @@ export const baseEnglish = {
   'run.go': 'GO',
   'run.guard': 'Touch guard',
   'run.guardOn': 'Touch guard on',
-  'run.unlock': 'Hold to unlock touch controls',
-  'run.blackout': 'Stage blackout',
-  'run.blackoutOn': 'Stage blackout on',
+  'run.unlock': 'Hold to unlock the keys',
+  'run.blackout': 'Blackout',
+  'run.blackoutOn': 'Blackout on',
   'recovery.title': 'Recovery',
-  'recovery.subtitle': 'Nothing changes until you choose. Stop all and Fade all are at the bottom.',
+  
   'recovery.replay': 'Replay song',
   'recovery.skip': 'Skip next',
   'recovery.select': 'Start selected song',
-  'recovery.fade': 'Fade all',
+  
   'recovery.stop': 'Stop all',
   'recovery.silent': 'Continue silent',
   'recovery.armed': 'Return to show',
@@ -117,7 +119,7 @@ export const baseEnglish = {
   'settings.language': 'Language',
   'settings.appearance': 'Appearance',
   'more.title': 'More',
-  'more.preflight': 'Preflight',
+  'more.preflight': 'Before the show',
   'more.controllers': 'Controllers',
   'more.settings': 'Settings',
 } as const
@@ -162,26 +164,25 @@ export const baseHebrew: Record<keyof typeof baseEnglish, string> = {
   'library.create': 'מופע חדש',
   'library.open': 'פתיחת המופע',
   'library.offline': 'ללא רשת',
-  'builder.subtitle': 'בחרו רשימת השמעה וכוונו כל שיר.',
+  'builder.subtitle': 'בחרו פלייליסט וכוונו כל שיר.',
   'builder.import': 'ייבוא אודיו מקומי',
   'builder.loop': 'לולאה',
   'builder.more': 'פעולות לשיר',
   'rehearsal.title': 'חזרה',
   'rehearsal.label': 'חזרה',
-  'rehearsal.subtitle': 'פריסת המופע החי עם פקדי בדיקה בטוחים.',
   'rehearsal.start': 'התחלה מכאן',
   'rehearsal.back': '10 שנ׳ אחורה',
   'rehearsal.forward': '10 שנ׳ קדימה',
-  'rehearsal.preflight': 'פתיחת בדיקות קדם-מופע',
-  'preflight.title': 'בדיקות קדם-מופע',
+  'rehearsal.preflight': 'בדיקה לפני המופע',
+  'preflight.title': 'לפני המופע',
   'preflight.recommended': 'בדיקות מומלצות',
   'preflight.remote': 'השלט הראשי מוכן',
-  'preflight.output': 'היציאה החוטית אושרה',
+  'preflight.output': 'הסאונד יוצא בכבל',
   'preflight.battery': 'הסוללה מעל 50%',
   'preflight.notifications': 'ההתראות מושתקות',
   'preflight.venue': 'בדיקת הסאונד באולם הושלמה',
   'preflight.arm': 'כניסה למצב הופעה',
-  'preflight.engine': 'מנוע האודיו המקורי זמין',
+  'preflight.engine': 'מנוע השמע זמין',
   'preflight.engineUnavailable': 'הגרסה הזו של האפליקציה לא יכולה להשמיע צליל',
   'preflight.demo': 'בדקו את הטלפון לפני המופע.',
   'preflight.resolve': 'בדקו את אלה לפני שהמופע מתחיל.',
@@ -199,19 +200,19 @@ export const baseHebrew: Record<keyof typeof baseEnglish, string> = {
   'run.fade': 'דעיכת הכול ({seconds} שנ׳)',
   'run.go': 'GO',
   'run.guard': 'נעילת מגע',
-  'run.guardOn': 'נעילת המגע פעילה',
-  'run.unlock': 'יש ללחוץ לחיצה ארוכה כדי לפתוח את פקדי המגע',
-  'run.blackout': 'החשכת במה',
-  'run.blackoutOn': 'החשכת הבמה פעילה',
+  'run.guardOn': 'המגע נעול',
+  'run.unlock': 'החזיקו לשחרור הנעילה',
+  'run.blackout': 'החשכה',
+  'run.blackoutOn': 'החשכה פעילה',
   'recovery.title': 'התאוששות',
-  'recovery.subtitle': 'שום דבר לא משתנה עד שתבחרו. ״עצירת הכול״ ו״דעיכת הכול״ נמצאים למטה.',
+  
   'recovery.replay': 'ניגון השיר מההתחלה',
   'recovery.skip': 'דילוג על הבא',
   'recovery.select': 'הפעלת השיר שנבחר',
-  'recovery.fade': 'דעיכת הכול',
+  
   'recovery.stop': 'עצירת הכול',
   'recovery.silent': 'המשך ללא אודיו',
-  'recovery.armed': 'חזרה למופע',
+  'recovery.armed': 'אל המופע',
   'recovery.exit': 'עצירה ויציאה מהמופע',
   'controllers.title': 'שלטים',
   'controllers.subtitle': 'דקדוק הפעלה פשוט וברור למגע.',
@@ -222,10 +223,10 @@ export const baseHebrew: Record<keyof typeof baseEnglish, string> = {
   'settings.language': 'שפה',
   'settings.appearance': 'מראה',
   'more.title': 'עוד',
-  'more.preflight': 'בדיקות קדם-מופע',
+  'more.preflight': 'לפני המופע',
   'more.controllers': 'שלטים',
   'more.settings': 'הגדרות',
 }
 
-export const english = { ...baseEnglish, ...omsEnglish, ...musicEnglish, ...workflowEnglish, ...remoteEnglish, ...studioEnglish, ...backupEnglish, ...visualEnglish, ...practiceEnglish, ...refinementEnglish, ...usabilityEnglish, ...usabilityLibraryEnglish, ...usabilityEditorEnglish, ...usabilityRemoteEnglish, ...backgroundEnglish, ...historyEnglish, ...edgeEnglish, ...polishEnglish, ...liveEnglish }
+export const english = { ...baseEnglish, ...omsEnglish, ...musicEnglish, ...workflowEnglish, ...remoteEnglish, ...studioEnglish, ...backupEnglish, ...visualEnglish, ...practiceEnglish, ...refinementEnglish, ...usabilityEnglish, ...usabilityLibraryEnglish, ...usabilityEditorEnglish, ...usabilityRemoteEnglish, ...backgroundEnglish, ...historyEnglish, ...edgeEnglish, ...polishEnglish, ...liveEnglish, ...playlistEnglish, ...songEditorEnglish, ...stageEnglish }
 export type MessageKey = keyof typeof english

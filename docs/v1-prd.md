@@ -95,7 +95,7 @@ A successful user can:
 - Fixed Run layout: run/route/controller status, NOW, NEXT, recovery entry, separated panic, at least 96 dp `GO`, and optional compact Hits access that cannot displace primary controls.
 - The native engine prepares the immutable snapshot. A single semantic command router assigns monotonic IDs, serializes commands, suppresses duplicates/repeats, and gives `PANIC_FADE`/`STOP_ALL` priority.
 - `GO` performs the next defined transition exactly once. Progress and acknowledgement are driven by engine events; stale events cannot rewrite current state.
-- Back, beside the panic fade, undoes the last GO: it fades the song out in 500 ms and gets the previous one ready, silently, at the place where GO cut it.
+- Back, beside the panic fade, undoes the last GO: it fades the song out in 500 ms and gets the previous one ready, silently, at the place where GO cut it. After Fade out all or Stop all the next song is ready, and Back returns to the song that was ended.
 - Recovery exposes replay current, previous, skip, choose/start any cue, stop all, rebuild from the same snapshot, return to preflight, and a no-audio continuation cue sheet.
 - Panic is globally available by touch while armed and configurable to a tested fade duration. It does not depend on the selected cue or an open panel.
 - Touch Guard suppresses accidental screen input without disabling physical controls. Stage Blackout dims visual output without stopping audio. Each has a distinct accessible exit.

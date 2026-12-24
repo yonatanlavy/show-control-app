@@ -1,6 +1,16 @@
 package app.showcontrol.audio
 
+/** Shared with the Swift check. Run from the repository's root. */
+private fun table(name: String): List<List<String>> = java.io.File("tests/native/$name").readLines().filterNot { it.startsWith("#") || it.isBlank() }.map { it.trim().split(Regex(" +")) }
+
 fun main() {
+  val goCases = table("go-decision.cases")
+  check(goCases.size > 10) { "The shared GO table is missing" }
+  for ((paused, transitioning, started, audio, rest) in goCases.map { it.take(4) + listOf(it.drop(4).joinToString(" ")) }) {
+    val (sounding, expected) = rest.split(" ")
+    val action = rootGoAction(paused == "yes", transitioning == "yes", started == "yes", audio == "yes", sounding.toLongOrNull())
+    check(action.name.replace("_", "").equals(expected, ignoreCase = true)) { "GO with paused=$paused transitioning=$transitioning started=$started audio=$audio sounding=$sounding: expected $expected, got $action" }
+  }
   check(rootGoAction(false, false, true, false) == RootGoAction.ADVANCE_ROOT) { "A group cannot restart just because it has no primary audio voice" }
   check(rootGoAction(false, false, true, true) == RootGoAction.ADVANCE_ROOT)
   check(rootGoAction(false, false, false, true) == RootGoAction.ADVANCE_AUDIO)
@@ -50,5 +60,18 @@ fun main() {
   val empty = RootAdmissionGate(4, 7, 3, emptySet())
   check(empty.beginFade(4, 7, false) && empty.commit(4, 7, false))
   check(runCatching { RootAdmissionGate(4, 7, 3, (1..9).map(Int::toString).toSet()) }.isFailure)
-  println("Root transport/admission: group GO, aggregate completion, capacity, full preparation, pause, stale work, refusal and panic cancellation passed")
+
+  val clock = SoundingClock()
+  check(clock.soundedMs(9_000) == 0L && clock.unbrokenMs(9_000) == null) { "A song still being prepared or counting down has not been heard" }
+  clock.pause(9_100); clock.resume(9_200)
+  check(clock.soundedMs(9_900) == 0L && clock.unbrokenMs(9_900) == null) { "Pausing a countdown is not listening" }
+  clock.begin(10_000); clock.begin(12_000)
+  check(clock.soundedMs(12_500) == 2_500L && clock.unbrokenMs(12_500) == 2_500L) { "A later part of a group must not start the song again" }
+  clock.pause(13_000); clock.pause(20_000)
+  check(clock.soundedMs(60_000) == 3_000L && clock.unbrokenMs(60_000) == null) { "Time on pause is not listening" }
+  clock.resume(61_000); clock.resume(61_500)
+  check(clock.soundedMs(62_000) == 4_000L && clock.unbrokenMs(62_000) == 1_000L)
+  check(clock.unbrokenMs(60_000) == 0L && clock.soundedMs(60_000) == 3_000L) { "A clock never runs backwards" }
+  clock.reset(); check(clock.soundedMs(70_000) == 0L && clock.unbrokenMs(70_000) == null)
+  println("Root transport/admission: group GO, aggregate completion, capacity, full preparation, pause, stale work, refusal, panic cancellation and listening time passed")
 }

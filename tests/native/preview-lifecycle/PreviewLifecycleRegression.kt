@@ -26,6 +26,8 @@ private fun empty() {
 fun main() {
   var cases = 0
   empty()
+  var changed: Boolean? = null; ShowAudioRuntime.setPreviewLevels(0.0, 1.0, { changed = it }, { _, _ -> error("Nothing to refuse") })
+  check(changed == false && context.serviceStarts == 0) { "A level without an audition starts nothing" }; cases++
   val idle = Receipt(); ShowAudioRuntime.stopPreview(idle.resolve)
   check(idle.resolved == 1 && context.serviceStarts == 0); cases++
 

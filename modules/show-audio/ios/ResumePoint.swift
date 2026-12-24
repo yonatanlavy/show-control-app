@@ -56,6 +56,26 @@ func cutPlace(cueId: String, positionMs: Double?, durationMs: Double?, loops: Bo
   return ResumePoint(cueId: cueId, positionMs: positionMs, durationMs: durationMs)
 }
 
+/// Listening this long makes a started song a played one. Fading it out sooner takes the start back.
+let heardSongMs: Double = 5_000
+
+/// `songMs` is the whole song in real time, nil when that is unknown, as for a group. Half of a short sound is enough.
+func songWasHeard(soundedMs: Double, songMs: Double?) -> Bool {
+  if let songMs, songMs < heardSongMs * 2 { return soundedMs > 0 && soundedMs >= songMs / 2 }
+  return soundedMs >= heardSongMs
+}
+
+/// The place in the list that is ready after the performer faded out or stopped everything. Nil leaves it as it is:
+/// nothing was playing, a crossfade had just brought the next song in, or the song was hardly heard.
+/// `goingTo` is where a GO or an automatic change that still fades the old song out was heading.
+func readyAfterStop(selectedIndex: Int, mainStarted: Bool, goingTo: Int?, crossfading: Bool, soundedMs: Double, songMs: Double?) -> Int? {
+  if !mainStarted { return nil }
+  if let goingTo { return goingTo }
+  if crossfading { return nil }
+  if songWasHeard(soundedMs: soundedMs, songMs: songMs) { return selectedIndex + 1 }
+  return nil
+}
+
 /// Back restores what was ready or playing before the current cue started, then
 /// walks back: a kept place first becomes the beginning of the same cue, and after
 /// that the previous cue. It only selects; nil means there is nothing further back.

@@ -143,6 +143,7 @@ Two weights: 400 for sentences, 600 for names, headings and keys. There is no bo
 <!-- /tokens:size -->
 
 - Content starts one `gutter` from the screen edge and never grows wider than `contentMax`.
+- The playlist belongs to its songs: the show, the playlist and its facts share the height of one row with a cover (56), and search waits behind a key. At 412 × 915 at least four songs with their lines are in view, at 360 × 640 at least two and a half.
 - Order on every preparation screen: title, what you are working on, the main action, the list, extras. Extras are closed rows at the end.
 - **Lists sit straight on the dark room** with hairlines between rows. The hairline starts at the text, so covers read as one column.
 - **A box is for a group of controls that change one thing.** Do not box a single sentence, a list, a title or another box.
@@ -194,6 +195,7 @@ Every song, playlist and show has one. If the user added artwork, it is that art
 | --- | --- | --- |
 | A key | sinks to 0.97 and back | a tick when it changes a choice |
 | A list row | fills with `surfacePressed` behind it | nothing |
+| A song, held for a moment | comes along with the finger, in the same fill, and carries its new number | a tick when it lifts |
 | GO, Back, fade, any stage key | changes fill at once, never moves | a firm tap, after the command is sent |
 | A switch, segment or chip | the new state at once | a tick |
 
@@ -202,6 +204,7 @@ Every song, playlist and show has one. If the user added artwork, it is that art
 - A sheet rises over 320 ms on a curve that starts fast and settles (`0.2, 0.8, 0.2, 1`), and the room darkens with it. It can be used from the first frame. It leaves in 200 ms, by its close button, the dark area, Back or a pull down on its handle.
 - A section opens at its full height and its content fades in over 160 ms, so nothing slides away from under a finger.
 - A notice rises 8 dp and fades in over 160 ms.
+- Songs step aside in 160 ms for the one that is carried. The lines between songs are gone while one is in the air, because what follows what is not decided yet.
 - A preparation page fades in. Tabs switch at once.
 - **Run and Recovery do not move.** The only thing that changes by itself is the clock and its line.
 - With reduced motion, everything appears at once. Nothing is explained by movement alone.
@@ -257,7 +260,11 @@ States, the same for every key:
 
 ### Rows
 
-A song row is number, cover (56), name in `label`, facts in `caption`, and one round menu key. The whole row opens the song. The line below it says what happens before the next song and opens that choice. Automatic transitions are in the accent color with a solid rail, because they will happen by themselves.
+A song row is number, cover (56), name in `label`, facts in `caption`, and one round menu key. The whole row opens the song. The line below it says what happens before the next song and opens that choice, in 32 dp of list with a 48 dp target. Automatic transitions are in the accent color with a solid rail, because they will happen by themselves.
+
+A song has one number. Where its place is shown, a file number that says the same is left out of the name (`songTitle`): "01 Walk-in" in place 1 reads "Walk-in". A number that differs from the place stays, and speech always gets the saved name.
+
+A held song can be carried to another place (`CollectionViewport` with `onMove`). The same move is in the song's menu and in its spoken actions, and it can be undone.
 
 A row that opens something ends in a chevron. A row that is chosen ends in a check in the accent color. A row never has both.
 
@@ -274,6 +281,8 @@ A row that opens something ends in a chevron. A row that is chosen ends in a che
 - A switch or check that is on uses the accent. Off is an empty outline in `borderStrong`.
 - A waveform fills the width of its group. What was heard is `text`, what is still to come is the accent, and what was cut away is `border`. A fine accent outline marks the part the show will play.
 - A slider has a 4 dp track, a 24 dp light thumb inside a 48 dp target, a minus and a plus, and its value in words beside its name.
+- What a slider changes follows the finger at once, in the ear or on the page, and is saved once, when it has settled. A finger that scrolls past a slider changes nothing.
+- What someone types saves itself when typing ends. Only a value that cannot be kept says so, at its own field, and only that asks before leaving.
 
 ### Sheets
 
@@ -298,16 +307,23 @@ Run is the reason for everything else. It has its own rules, and they win.
 3. **What comes next:** the name, and what the end of this song will do. If it will happen by itself, that line is in the accent color.
 4. **Back** and **Fade out all**, side by side, above GO.
 5. **GO:** the one light, across the full width.
-6. **Tools:** quiet keys below.
+6. **Tools:** quiet keys below: Pause, Timer and Songs. Hits and Voice appear only in a show that uses them.
 
 - The keys have fixed heights and sit at the bottom. The song and the clock take the room above them, and their own lines have fixed heights too. A long name, a warning or another language cannot move a key.
 - The clock comes in three sizes: `clock`, `clockSmall` and `time`. `stageClock` picks the biggest one that fits whole, from the size of the screen alone, so it never changes size during a song.
 - In the last ten seconds of a song that ends, the clock turns amber. Only its color changes. Loops, paused songs and sounds under twenty seconds stay white.
 - The stopwatch is one slim row under the status. Opening it gives it a place of its own above the song, so it covers nothing. It can still be dragged by its time to another place.
 - Nothing decorative: no covers as backdrops, meters, pulses or animated numbers.
-- Stage blackout paints true black and dims every key in place, except Fade and the way out.
+- **GO acts as the finger lands**, once per touch. Every other key acts on release, and so does GO within 32 dp of the side edges, where the phone's own back swipe starts. A key that has just appeared or changed its meaning takes no touch for 400 ms: a finger that lands too early is asked again when it lifts.
+- While Fade out all is at work, GO says which song is fading and which one waits. Fading never leaves the stage.
+- Only the clock, its line and the countdown redraw while a song plays (`useSessionClock`). Everything else reads `session`, which changes when something happens.
+- Names stand beside their number everywhere on stage ("05 Book test"), and in a playlist that numbers its files only the place in the show is said, also after a song was moved.
+- The status line names the phone's output. Amber means look at it: the sound comes from the phone itself, or the phone does not say.
+- Blackout paints true black and dims every key in its place. The song's name and its time left stay, at the same low light. Leaving takes a hold.
+- One act has one name on every screen: Fade out all is red, Stop all is a quiet key beside it.
 - Clocks and progress run left to right in every language.
-- Recovery and prepared Rehearsal follow the same rules. Their stop keys never scroll.
+- **Rehearsal is the same stage.** `StageKeys` lays out both, so Back, Fade out all, GO and Pause have one place each. Rehearsal puts −10 s and +10 s where Run has Touch guard and Blackout.
+- **Songs** is the list during a show. A tap marks a song and changes nothing, one key gets it ready and returns to the stage. Stop all and Fade all never scroll. Ending a running show asks twice. After a call or a fault the same page is called Recovery and leads with the way back.
 
 ## 10. Hebrew, Arabic and other languages
 

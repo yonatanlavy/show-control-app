@@ -207,6 +207,10 @@ class ShowAudioService : MediaSessionService() {
   private val processors = CopyOnWriteArrayList<PcmGainEnvelopeProcessor>()
   private val hasActiveVoices = AtomicBoolean(false)
   private val knownRoute = AtomicReference("unknown")
+  private var outputRoute: String? = null // Command looper.
+  private val routedAttributes by lazy {
+    android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build()
+  }
 
   private lateinit var audioManager: AudioManager
   private lateinit var transportPlayer: ExoPlayer
@@ -253,6 +257,8 @@ class ShowAudioService : MediaSessionService() {
       if (prepared == null || destroyed || shutdownRequested) return
       observeSystemAudioPolicy()
       refreshBackgroundNotification()
+      // The phone's own output switcher can move the sound without any device coming or going.
+      if (observeOutputRoute()) emitRunState()
       scheduleSystemAudioCheck()
     }
   }
@@ -299,12 +305,18 @@ class ShowAudioService : MediaSessionService() {
   private var resumePoint: ResumePoint? = null
   /** What one Back restores: the state before the current root cue started. */
   private var undoTarget: BackTarget? = null
+  /** The song a fade-out or stop has just finished. Replay means that one, not the one that is ready. */
+  private var leftIndex: Int? = null
+  /** The main song that Fade out all is fading, and every voice in that fade. */
+  private var panicFadeCueId: String? = null
+  private val panicFadeVoiceIds = mutableSetOf<String>()
   private val selectionFadeVoiceIds = mutableSetOf<String>()
   // A stalled renderer never reports its fade as finished. Fail silent instead of staying in transition.
   private val selectionFadeGuard = Runnable { stopVoiceIds(selectionFadeVoiceIds.toSet()) }
   private var selectedIndex = 0
   private var mainCueId: String? = null
   private var mainVoiceId: String? = null
+  private val mainSound = SoundingClock()
   private var mainRootEpoch = 0L
   private var rootLaunching = false
   private var rootHeldForGo = false
@@ -614,6 +626,7 @@ class ShowAudioService : MediaSessionService() {
         previewMode = false
         resumePoint = next.resumePoint
         undoTarget = null
+        leftIndex = null
         selectedIndex = next.resumePoint?.let { next.cueOrder.indexOf(it.cueId) }?.coerceAtLeast(0) ?: 0
         mainCueId = null
         transitioning = false
@@ -635,6 +648,7 @@ class ShowAudioService : MediaSessionService() {
         // An owner that is already going away must not leave the mode on behind it.
         if (!destroyed && !shutdownRequested) ShowQuietMode.activate(this, next.quietMode && next.sessionPurpose == "performance")
         updateTransportPlayback()
+        observeOutputRoute()
         preparingSnapshot = false
         emit(mapOf("type" to "STATE", "state" to "ready"))
         emitRunState()
@@ -804,8 +818,9 @@ class ShowAudioService : MediaSessionService() {
         "RESUME" -> if (prepared?.transportMode == "oms") executeSemantic(JSONObject().put("type", type)) else resumeAll()
         "PANIC_FADE" -> panicFade()
         "STOP_ALL" -> {
+          leaveSongOnStop()
           triggerGeneration = ShowAudioRuntime.nextGeneration()
-          if (!recoveryRequired) resumePoint = null
+          if (!recoveryRequired && prepared?.transportMode != "oms") resumePoint = null
           safeStopInternal("command", emitInterruption = false)
         }
         "FADE" -> fade(
@@ -958,6 +973,22 @@ class ShowAudioService : MediaSessionService() {
     }
   }
 
+  /** The editor's loudness and speed, heard at once in the audition that is playing or paused. False when there is none. */
+  internal fun setPreviewLevels(gainDb: Double, playbackRate: Double, resolve: (Boolean) -> Unit, reject: (String, String) -> Unit) {
+    if (destroyed || !commands.post {
+      if (prepared != null && !previewMode) { main.post { reject("PREVIEW_FAILED", "Disarm before auditioning edits.") }; return@post }
+      val voice = if (previewMode) voices.values.firstOrNull() else null
+      if (voice == null) { main.post { resolve(false) }; return@post }
+      try {
+        require(gainDb.isFinite() && playbackRate.isFinite() && playbackRate in 0.7..2.0) { "The audition needs a finite level and a speed from 0.7 to 2." }
+        val cue = voice.cue.copy(gain = cueGain(gainDb), playbackRate = playbackRate)
+        voice.envelope.changeCueLevels(cue.gain, cue.fadeInMs, fadeOutStart(cue), cue.fadeOutMs, playbackRate)
+        voice.player.playbackParameters = PlaybackParameters(playbackRate.toFloat(), 1f)
+        main.post { resolve(true) }
+      } catch (error: Exception) { main.post { reject("PREVIEW_FAILED", error.message ?: "Cannot change the audition.") } }
+    }) main.post { resolve(false) }
+  }
+
   internal fun stopPreview(resolve: () -> Unit) {
     if (destroyed || !commands.post {
       if (previewMode || shutdownRequested) shutdownOnCommands(resolve) { _, _ -> main.post(resolve) }
@@ -1023,7 +1054,7 @@ class ShowAudioService : MediaSessionService() {
     val type = command.optString("type")
     if (previewMode && type !in listOf("PANIC_FADE", "STOP_ALL")) throw NativeCommandException("PREVIEW_ONLY", "Editor audition cannot accept show commands.")
     if (type == "PANIC_FADE") { transitioning = false; panicFade(); return }
-    if (type == "STOP_ALL") { transitioning = false; mainCueId = null; if (!recoveryRequired) resumePoint = null; safeStopInternal("semantic_stop", false); return }
+    if (type == "STOP_ALL") { leaveSongOnStop(); transitioning = false; mainCueId = null; if (!recoveryRequired && show.transportMode != "oms") resumePoint = null; safeStopInternal("semantic_stop", false); return }
     if (recoveryRequired || interruptionGate.isBlocked) throw NativeCommandException("RECOVERY_REQUIRED", "Prepare again after interruption.")
     when (type) {
       "SCHEDULE" -> {
@@ -1035,7 +1066,7 @@ class ShowAudioService : MediaSessionService() {
           if (selectedIndex == capturedIndex) { executeSemantic(nested); emitRunState() }
         }
       }
-      "GO" -> if (show.transportMode != "oms") { if (enginePaused) resumeAll() else advanceLegacyCue("semantic_go") } else when (rootGoAction(enginePaused, transitioning, mainCueId != null, mainVoiceId?.let(voices::containsKey) == true)) {
+      "GO" -> if (show.transportMode != "oms") { if (enginePaused) resumeAll() else advanceLegacyCue("semantic_go") } else when (rootGoAction(enginePaused, transitioning, mainCueId != null, mainVoiceId?.let(voices::containsKey) == true, mainSound.unbrokenMs(SystemClock.elapsedRealtime()))) {
         RootGoAction.RESUME -> resumeAll()
         RootGoAction.IGNORE -> Unit
         RootGoAction.ADVANCE_ROOT, RootGoAction.ADVANCE_AUDIO -> advanceOms(manualAdvance = true)
@@ -1058,7 +1089,7 @@ class ShowAudioService : MediaSessionService() {
           "PREVIOUS" -> (selectedIndex - 1).coerceAtLeast(0)
           "SKIP" -> (selectedIndex + 1).coerceAtMost(show.cueOrder.size)
           "SELECT", "START_SELECTED" -> show.cueOrder.indexOf(command.requireString("cueId")).also { require(it >= 0) }
-          else -> selectedIndex
+          else -> leftIndex ?: selectedIndex
         }
         // Going back or choosing a song mid-playback leaves the current one with a short fade.
         // Replay and an explicit start replace it at once.
@@ -1068,6 +1099,7 @@ class ShowAudioService : MediaSessionService() {
         // Choosing a cue deliberately always means its own beginning; only Back can keep a place.
         resumePoint = back?.place
         undoTarget = undo
+        leftIndex = null
         selectedIndex = target
         goIndex = target
         if (type == "START_SELECTED" || type == "REPLAY") startSelectedOms(undo ?: BackTarget(target))
@@ -1107,6 +1139,25 @@ class ShowAudioService : MediaSessionService() {
   /** Stop and panic can land while a GO is still fading the old song out. That GO can still be undone. */
   private fun keepPendingUndo() {
     rootAdmission?.undo?.takeIf(BackTarget::hasPosition)?.let { undoTarget = it }
+  }
+
+  /**
+   * Fade out all and Stop all, by the performer's own hand, finish the song: the next one waits in silence and Back
+   * returns to the place that was cut. A song that was hardly heard was started by mistake and stays ready.
+   * It reads the place and the listening time, so call it before anything is released. Calls, a lost output,
+   * faults and a stop or fade cue have their own path and never come here.
+   */
+  private fun leaveSongOnStop() {
+    val show = prepared ?: return
+    if (show.transportMode != "oms" || recoveryRequired || interruptionGate.isBlocked) return
+    val songMs = mainCueId?.let(show.audio::get)?.let { (((it.trimOutMs ?: it.sourceDurationMs) - it.trimInMs) / it.playbackRate).toLong() }
+    val ready = readyAfterStop(selectedIndex, mainCueId != null, rootAdmission?.gate?.targetIndex, omsCrossfade != null,
+      mainSound.soundedMs(SystemClock.elapsedRealtime()), songMs) ?: return
+    undoTarget = leavingTarget()
+    leftIndex = selectedIndex
+    resumePoint = null
+    selectedIndex = ready
+    goIndex = ready
   }
 
   private fun startSelectedOms(undo: BackTarget = BackTarget(selectedIndex, resumePoint)) {
@@ -1154,6 +1205,7 @@ class ShowAudioService : MediaSessionService() {
     lastRootRefusal = null
     pendingDelayedActions.filter { it.mainTransport }.toList().forEach(::cancelDelayedAction)
     mainRootEpoch += 1
+    mainSound.reset()
     rootCompletionQueued = null
     rootHeldForGo = false
     rootAwaitingFirstStart = false
@@ -1323,12 +1375,14 @@ class ShowAudioService : MediaSessionService() {
       reservedVoiceCount += admission.entries.count { it.cue != null }
       if (admission.crossfade == null) stopVoiceIds(admission.outgoingVoiceIds)
       mainRootEpoch += 1
+      mainSound.reset()
       rootCompletionQueued = null
       rootHeldForGo = false
       lastRootRefusal = null
       refusedAutomaticCrossfadeVoiceId = null
       resumePoint = null
       undoTarget = admission.undo
+      leftIndex = null
       rootAdvanceOnCompletion = true
       rootForceAutoplay = false
       selectedIndex = admission.gate.targetIndex
@@ -1351,6 +1405,7 @@ class ShowAudioService : MediaSessionService() {
               adoptVoice(voice, pending.generation, alreadyPrepared = true, controllerEpoch = admission.controllerEpoch) {
                 if (rootEpoch != mainRootEpoch) return@adoptVoice
                 rootAwaitingFirstStart = false
+                mainSound.begin(SystemClock.elapsedRealtime())
                 if (overlap == null) transitioning = false
                 else if (omsCrossfade === overlap) {
                   overlap.incomingStarted = true
@@ -1432,10 +1487,12 @@ class ShowAudioService : MediaSessionService() {
       "currentCueIndex" to if (mainCueId == null) -1 else selectedIndex, "nextCueIndex" to nextIndex,
       "activeVoiceCount" to voices.size, "hasPendingActions" to (pendingDelayedActions.isNotEmpty() || pendingAutoWait != null || reservedVoiceCount > 0 || rootAdmission != null || rootHeldForGo),
       "mainSequenceVoiceCount" to voices.values.count { it.belongsToMainSequence },
-      "transitionRefusal" to lastRootRefusal,
+      "transitionRefusal" to lastRootRefusal, "fadingCueId" to panicFadeCueId.orEmpty(),
+      "replayCueId" to (if (legacy) "" else show?.cueOrder?.getOrNull(leftIndex ?: selectedIndex) ?: ""),
       "resumePoint" to resumePoint?.let { mapOf("cueId" to it.cueId, "positionMs" to it.positionMs, "durationMs" to it.durationMs) },
       "backTarget" to currentBackTarget()?.let { back -> show?.cueOrder?.getOrNull(back.index)?.let { id -> mapOf("cueId" to id, "positionMs" to back.place?.positionMs, "durationMs" to back.place?.durationMs) } },
-      "countdownRemainingMs" to remaining, "playbackRate" to (mainCueId?.let { show?.audio?.get(it)?.playbackRate } ?: 1.0), "nativeCommandId" to nativeSequence)
+      "countdownRemainingMs" to remaining, "playbackRate" to (mainCueId?.let { show?.audio?.get(it)?.playbackRate } ?: 1.0), "nativeCommandId" to nativeSequence) +
+      listOfNotNull(outputRoute?.let { "outputRoute" to it })
   }
 
   private fun emitRunState() {
@@ -1700,19 +1757,19 @@ class ShowAudioService : MediaSessionService() {
     }
   }
 
+  private fun fadeOutStart(cue: AudioCueSpec): Long? {
+    val effectiveDurationMs = ((cue.trimOutMs ?: cue.sourceDurationMs) - cue.trimInMs).coerceAtLeast(0)
+    if (cue.endBehavior == "loop" || cue.fadeOutMs <= 0 || effectiveDurationMs <= 0) return null
+    return (effectiveDurationMs - (cue.fadeOutMs * cue.playbackRate).toLong()).coerceAtLeast(0)
+  }
+
   /** Quiet players stay outside active voices, events, visuals and system clocks. */
   private fun createVoice(cue: AudioCueSpec, origin: TriggerOrigin, rootEpoch: Long?, voiceId: String = UUID.randomUUID().toString()): Voice {
     val envelope = PcmGainEnvelopeProcessor(interruptionGate)
-    val effectiveDurationMs = ((cue.trimOutMs ?: cue.sourceDurationMs) - cue.trimInMs).coerceAtLeast(0)
-    val fadeOutStart = if (cue.endBehavior != "loop" && cue.fadeOutMs > 0 && effectiveDurationMs > 0) {
-      (effectiveDurationMs - (cue.fadeOutMs * cue.playbackRate).toLong()).coerceAtLeast(0)
-    } else {
-      null
-    }
     envelope.configureCue(
       baseGain = cue.gain,
       fadeInMs = cue.fadeInMs,
-      fadeOutStartMs = fadeOutStart,
+      fadeOutStartMs = fadeOutStart(cue),
       fadeOutDurationMs = cue.fadeOutMs,
       curve = cue.curve,
       rate = cue.playbackRate,
@@ -2020,15 +2077,17 @@ class ShowAudioService : MediaSessionService() {
     if (enginePaused) {
       throw NativeCommandException("ALREADY_PAUSED", "The audio engine is already paused.")
     }
-    if (selectionFadeVoiceIds.isNotEmpty()) {
+    val leaving = selectionFadeVoiceIds + panicFadeVoiceIds
+    if (leaving.isNotEmpty()) {
       // The fading song was already left. End it now, so Resume or GO can never bring its last moment back.
-      stopVoiceIds(selectionFadeVoiceIds.toSet())
+      stopVoiceIds(leaving)
       if (voices.isEmpty() && pendingDelayedActions.isEmpty()) return
     }
     if (voices.isEmpty() && pendingDelayedActions.isEmpty() && pendingAutoWait == null && rootAdmission == null && !rootHeldForGo) {
       throw NativeCommandException("NOTHING_TO_PAUSE", "There is no active or pending cue to pause.")
     }
     enginePaused = true
+    mainSound.pause(SystemClock.elapsedRealtime())
     pausePendingAutoWait()
     pausePendingDelayedActions()
     voices.values.forEach { it.player.pause() }
@@ -2048,6 +2107,7 @@ class ShowAudioService : MediaSessionService() {
       throw NativeCommandException("AUDIO_FOCUS_DENIED", "Android did not grant audio focus.")
     }
     enginePaused = false
+    mainSound.resume(SystemClock.elapsedRealtime())
     resumePendingAutoWait()
     resumePendingDelayedActions()
     voices.values.forEach { it.player.play() }
@@ -2058,6 +2118,9 @@ class ShowAudioService : MediaSessionService() {
   }
 
   private fun panicFade() {
+    val contextual = prepared?.transportMode == "oms"
+    val fading = mainCueId.takeIf { contextual && voices.values.any { it.belongsToMainSequence } }
+    leaveSongOnStop()
     keepPendingUndo()
     invalidateRootTransport()
     forgetSelectionFade()
@@ -2075,6 +2138,8 @@ class ShowAudioService : MediaSessionService() {
     triggerGeneration = ShowAudioRuntime.nextGeneration()
     cancelPendingAutoWait()
     cancelAllDelayedActions()
+    panicFadeCueId = fading
+    if (contextual) panicFadeVoiceIds += voices.keys
     val durationMs = prepared?.panicFadeMs ?: DEFAULT_PANIC_MS
     fade(Selector.All, durationMs, PcmGainEnvelopeProcessor.Curve.SMOOTH, stopAtEnd = true)
   }
@@ -2207,9 +2272,9 @@ class ShowAudioService : MediaSessionService() {
     val legacy = show.transportMode != "oms"
     val cueId = mainCueId
     val voice = mainVoiceId?.let(voices::get)?.takeIf { it.cue.id == cueId }
-    // A song still fading after Back is not where the show is; the new selection is.
-    val active = selectionFadeVoiceIds.isEmpty() && (voice != null || voices.values.any { it.belongsToMainSequence } || pendingDelayedActions.any { it.mainTransport } ||
-      pendingAutoWait != null || !legacy && cueId != null)
+    // A song still fading after Back or Fade out all is not where the show is, and neither is one that GO is only preparing. The selection is.
+    val active = if (legacy) voice != null || voices.values.any { it.belongsToMainSequence } || pendingDelayedActions.any { it.mainTransport } || pendingAutoWait != null
+      else cueId != null && selectionFadeVoiceIds.isEmpty()
     val nextIndex = if (legacy) goIndex else if (active) selectedIndex + 1 else selectedIndex
     val duration = voice?.let { ((it.cue.trimOutMs ?: it.cue.sourceDurationMs) - it.cue.trimInMs).coerceAtLeast(0) }
     resumePoint = interruptedResumePoint(cueId, active, voice?.let { main -> runCatching { main.player.currentPosition }.getOrNull() },
@@ -2260,6 +2325,11 @@ class ShowAudioService : MediaSessionService() {
     }
   }
 
+  private fun forgetPanicFade() {
+    panicFadeCueId = null
+    panicFadeVoiceIds.clear()
+  }
+
   private fun forgetSelectionFade() {
     commands.removeCallbacks(selectionFadeGuard)
     selectionFadeVoiceIds.clear()
@@ -2297,6 +2367,11 @@ class ShowAudioService : MediaSessionService() {
   }
 
   private fun afterVoiceSetChanged() {
+    // A Hit started during the fade goes on alone. It must not keep the show in "fading" and GO closed.
+    if (panicFadeVoiceIds.isNotEmpty() && panicFadeVoiceIds.none(voices::containsKey)) {
+      forgetPanicFade()
+      transitioning = false
+    }
     if (selectionFadeVoiceIds.isNotEmpty() && selectionFadeVoiceIds.none(voices::containsKey)) {
       forgetSelectionFade()
       transitioning = false
@@ -2317,10 +2392,12 @@ class ShowAudioService : MediaSessionService() {
   private fun invalidateRootTransport() {
     lastRootRefusal = null
     mainRootEpoch += 1
+    mainSound.reset()
     rootCompletionQueued = null
     rootHeldForGo = false
     rootAwaitingFirstStart = false
     rootLaunching = false
+    forgetPanicFade()
     cancelRootAdmission()
     preparedRootVoices.keys.toList().forEach(::releasePreparedRootVoice)
   }
@@ -2694,6 +2771,7 @@ class ShowAudioService : MediaSessionService() {
     commands.postAtFrontOfQueue {
       if (destroyed || shutdownRequested || !ShowAudioRuntime.isCurrent(this)) return@postAtFrontOfQueue
       if (!interruptionGate.isCurrentInterruption(interruptionEpoch)) return@postAtFrontOfQueue
+      observeOutputRoute()
       captureInterruptionPoint()
       safeStopInternal(reason, emitInterruption = previewMode)
       recoveryRequired = true
@@ -2715,6 +2793,16 @@ class ShowAudioService : MediaSessionService() {
     .filter { it.isSink }
     .map { "type-${it.type}" }.sorted().joinToString(separator = "+")
     .ifBlank { "none" }
+
+  /** True when the sound now goes somewhere else. Naming the output must never get in the way of playing. */
+  private fun observeOutputRoute(): Boolean {
+    val routed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { audioManager.getAudioDevicesForAttributes(routedAttributes) }.getOrNull().orEmpty() else emptyList()
+    val devices = routed.ifEmpty { runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList() }.getOrNull().orEmpty() }
+    val observed = outputRouteOf(devices.map { it.type })
+    if (observed == outputRoute) return false
+    outputRoute = observed
+    return true
+  }
 
   private fun readSystemAudioObservation(): SystemAudioObservation {
     val filter = runCatching {
@@ -2944,7 +3032,7 @@ class ShowAudioService : MediaSessionService() {
             trimInMs = cue.optLong("trimInMs", 0).coerceAtLeast(0),
             trimOutMs = cue.nullableLong("trimOutMs"),
             sourceDurationMs = media.optLong("durationMs", 0).coerceAtLeast(0),
-            gain = 10.0.pow(gainDb / 20.0).toFloat().coerceIn(0f, MAX_GAIN),
+            gain = cueGain(gainDb),
             fadeInMs = cue.optLong("fadeInMs", 0).coerceAtLeast(0),
             fadeOutMs = cue.optLong("fadeOutMs", 0).coerceAtLeast(0),
             curve = parseCurve(cue.optString("fadeCurve", "smooth")),
@@ -3028,6 +3116,8 @@ class ShowAudioService : MediaSessionService() {
     "tags" -> Selector.Tags(json.requireArray("tags").strings().toSet())
     else -> throw IllegalArgumentException("The cue selector is unsupported.")
   }
+
+  private fun cueGain(gainDb: Double): Float = 10.0.pow(gainDb / 20.0).toFloat().coerceIn(0f, MAX_GAIN)
 
   private fun parseCurve(value: String): PcmGainEnvelopeProcessor.Curve = when (value) {
     "linear" -> PcmGainEnvelopeProcessor.Curve.LINEAR

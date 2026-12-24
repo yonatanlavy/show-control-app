@@ -25,13 +25,15 @@ This document governs engineering behavior, QA, release evidence, and the operat
 | --- | --- | --- |
 | Missing/changed/corrupt media | Block arming; identify cue/asset; offer locate/reimport/remove | Substitute similarly named file or stream |
 | Engine prepare failure | Remain out of Run; preserve snapshot/revision; log redacted code | Enter a partly armed screen |
+| Performer fades out or stops everything | Go silent; get the next song ready without starting it if this one was really heard (5 s, or half of a short sound), and let Back return to the exact place | Start the next song by itself, skip a song on a second press, or lose the place |
 | Voice limit reached | Refuse new non-safety voice, emit capacity event, preserve active voices; panic still preempts | Kill an arbitrary active cue silently |
 | Duplicate/held input | Suppress by defined phase/repeat/debounce policy | Fire multiple `GO`s unpredictably |
+| Nervous second `GO` | In a contextual playlist, keep a song that has only just begun (400 ms from its first sound or from Resume); accept the press without a fault | Skip a song nobody has heard, or hold back a fade, stop or Back |
 | Dispatch without acknowledgement | Show uncertain command; do not retry audible command; expose recovery | Assume success or auto-replay |
 | Audio interruption/focus loss | Follow native safe stop policy; mark interrupted; keep the measured place; require deliberate resume | Continue or resume secretly |
 | Short sound that only asks others to duck (notification chime, navigation prompt) | Keep the show playing at its own level | Stop or turn down a live song for a chime |
 | Do Not Disturb changes while media stays audible | Keep playing; stop only for muted media or total silence | Stop a healthy show because a schedule changed |
-| Route loss/change | Safe stop/fade; show old/new route and uncertainty; return through recovery/preflight | Silently reroute to speaker or resume |
+| Route loss/change | Safe stop/fade; show old/new route and uncertainty; name the output that carries the sound now; return through recovery/preflight | Silently reroute to speaker or resume |
 | Controller disconnect | Keep touch controls; warn; allow reconnect/test or continue by touch | Exit Run or disable panic |
 | Healthy app background/lock | Continue playback and supported control through iOS audio background/remote commands or Android MediaSessionService; keep exact state | Suspend merely because UI is hidden, or claim verified before device gates pass |
 | Calls/Siri/alarms/audio-focus loss | Enter Interrupted/safe state; one touch on **Get ready** prepares the same run at the same place in silence, and a separate GO starts it. While the call is active the attempt is refused and the place is kept | Auto-resume after the interruption, or let a remote alone restart sound |
@@ -78,7 +80,7 @@ This document governs engineering behavior, QA, release evidence, and the operat
 
 Every release candidate and operator should rehearse:
 
-1. Panic fade from playing, paused, modal/recovery-open, controller input, and maximum-voice states.
+1. Panic fade from playing (the next song is ready, and Back returns to the cut place), paused, modal/recovery-open, controller input, and maximum-voice states.
 2. Replay current only after deliberately confirming it is appropriate.
 3. Skip and previous without accidentally triggering the selected cue.
 4. Start an arbitrary recovery/finale cue by touch.

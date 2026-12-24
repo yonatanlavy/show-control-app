@@ -48,5 +48,13 @@ fun main() {
     check(active || back == null || back.index != selected || back.hasPosition || armed) { "An idle Back must never be a silent no-op" }
   }
   check(SELECTION_FADE_MS in 300..800)
-  println("PASS back target: cut place, undo after GO/Stop/panic, walking back, automatic changes, finished show and bounds")
+
+  // Shared with the Swift check. Run from the repository's root.
+  val stops = java.io.File("tests/native/stop-decision.cases").readLines().filterNot { it.startsWith("#") || it.isBlank() }.map { it.trim().split(Regex(" +")) }
+  check(stops.size > 20) { "The shared table of stops is missing" }
+  for (row in stops) {
+    val ready = readyAfterStop(row[0].toInt(), row[1] == "yes", row[2].toIntOrNull(), row[3] == "yes", row[4].toLong(), row[5].toLongOrNull())
+    check(ready == row[6].toIntOrNull()) { "A stop at $row left $ready ready" }
+  }
+  println("PASS back target: cut place, undo after GO/Stop/panic, walking back, automatic changes, finished show, bounds and the song that is ready after a stop")
 }

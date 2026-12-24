@@ -62,7 +62,7 @@ describe('the line between two songs', () => {
     fireEvent.press(gap(screen, 'song-3')); expect(screen.getByText(messages.en['refine.loopCrossfade'])).toBeTruthy()
   })
   it('hides the lines while searching, when neighbours on screen are not neighbours in the show', () => {
-    const screen = render(view()); fireEvent.changeText(screen.getByLabelText(messages.en['use.library.findCue']), 'Song 1')
+    const screen = render(view()); fireEvent.press(screen.getByRole('button', { name: messages.en['use.library.findCue'] })); fireEvent.changeText(screen.getByLabelText(messages.en['use.library.findCue']), 'Song 1')
     expect(screen.queryByTestId('transition-song-1')).toBeNull()
   })
 })

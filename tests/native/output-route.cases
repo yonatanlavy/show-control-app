@@ -1,0 +1,33 @@
+# Android AudioDeviceInfo types, joined by +, and the output the app names. "-" means unknown.
+# On Android 13 and later the list is what media is routed to; before that it is everything connected.
+2 speaker
+24 speaker
+1+2+18 speaker
+1+2+14+18 speaker
+4 wired
+1+2+3+18 wired
+2+5 wired
+2+19 wired
+2+31 wired
+11 usb
+1+2+12+18 usb
+2+22 usb
+2+7+8 bluetooth
+2+26 bluetooth
+27 bluetooth
+23 bluetooth
+30 bluetooth
+2+8+22 bluetooth
+2+9 hdmi
+10 hdmi
+29 hdmi
+2+13 other
+2+25 other
+20 other
+99 other
+2+99 speaker
+# A headset that only carries calls, the earpiece and call audio play no show.
+2+7 speaker
+1+7+18 -
+1 -
+0 -

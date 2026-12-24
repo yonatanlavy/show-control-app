@@ -30,8 +30,8 @@ const mockApp = {
   replay: jest.fn(), previous: jest.fn(), skip: jest.fn(), selectCue: jest.fn(), startCue: jest.fn(),
   panic: jest.fn(), stopAll: jest.fn(), exitShow: jest.fn(), recoverShow: jest.fn(), voiceStatus: null as { armed: boolean } | null, disarmVoice: jest.fn(),
   session: {
-    engineAvailable: true, phase: 'ready', selectedCueId: 'opening', currentCueId: '', pendingCommandIds: [] as number[], detail: '', sessionPurpose: 'performance', resumePoint: null as { cueId: string; positionMs: number | null; durationMs: number | null } | null,
-    snapshot: { ...sampleShow, showName: sampleShow.name, cueOrder: sampleShow.sets[0]!.cueOrder, hitCueIds: sampleShow.sets[0]!.hitCueIds },
+    engineAvailable: true, phase: 'ready', activeVoiceCount: 0, selectedCueId: 'opening', currentCueId: '', pendingCommandIds: [] as number[], detail: '', sessionPurpose: 'performance', resumePoint: null as { cueId: string; positionMs: number | null; durationMs: number | null } | null,
+    snapshot: { ...sampleShow, showName: sampleShow.name, cueOrder: sampleShow.sets[0]!.cueOrder, hitCueIds: sampleShow.sets[0]!.hitCueIds, voiceLimit: 8 },
   },
   runTask: async (work: () => Promise<unknown>) => { try { const result = await work(); mockRetry = null; if (result !== null) mockTaskResults.push(result); return true } catch (error) { mockRetry = error instanceof Error && error.name === 'AbortError' ? null : work; return false } },
 }
@@ -94,7 +94,7 @@ describe('whole-workflow usability protections without provider requests', () =>
   it('explains system sound policies without pretending to detect or change them', () => {
     const screen = render(wrap(<PreflightScreen />))
     expect(screen.getByText(messages.en['use.audio.media'])).toBeTruthy()
-    fireEvent.press(screen.getByRole('button', { name: messages.en['quiet.limits'] }))
+    fireEvent.press(screen.getByRole('button', { name: messages.en['preflight.recommended'] }))
     expect(screen.getByText(messages.en['use.audio.dnd'])).toBeTruthy()
     expect(mockApp.armShow).not.toHaveBeenCalled()
     screen.unmount()
@@ -110,13 +110,14 @@ describe('whole-workflow usability protections without provider requests', () =>
     const screen = render(wrap(<RecoveryScreen />))
     expect(screen.getByText(messages.en['interrupt.body'])).toBeTruthy()
     expect(screen.queryByRole('button', { name: messages.en['recovery.armed'] })).toBeNull()
-    for (const key of ['recovery.replay', 'command.PREVIOUS', 'recovery.skip', 'recovery.select'] as const) {
-      expect(screen.getByRole('button', { name: messages.en[key] })).toBeDisabled()
-      fireEvent.press(screen.getByRole('button', { name: messages.en[key] }))
+    fireEvent.press(screen.getByRole('button', { name: messages.en['stage.moreTools'] }))
+    for (const name of [messages.en['stage.playAgain'].replace('{number}', '01'), messages.en['recovery.skip']]) {
+      expect(screen.getByRole('button', { name })).toBeDisabled()
+      fireEvent.press(screen.getByRole('button', { name }))
     }
-    expect(mockApp.replay).not.toHaveBeenCalled(); expect(mockApp.startCue).not.toHaveBeenCalled()
+    expect(mockApp.replay).not.toHaveBeenCalled(); expect(mockApp.skip).not.toHaveBeenCalled(); expect(mockApp.startCue).not.toHaveBeenCalled()
     fireEvent.press(screen.getByRole('button', { name: messages.en['recovery.stop'] }))
-    fireEvent.press(screen.getByRole('button', { name: messages.en['recovery.fade'] }))
+    fireEvent.press(screen.getByRole('button', { name: messages.en['run.fade'].replace('{seconds}', '2') }))
     expect(mockApp.stopAll).toHaveBeenCalledTimes(1); expect(mockApp.panic).toHaveBeenCalledTimes(1)
     const recheck = screen.getByRole('button', { name: messages.en['use.audio.recheck'] })
     fireEvent.press(recheck); fireEvent.press(recheck)
@@ -160,10 +161,10 @@ describe('whole-workflow usability protections without provider requests', () =>
     expect(screen.getByRole('button', { name: messages.en['editor.title'] })).toBeTruthy()
     expect(screen.getByLabelText(messages.en['use.help.search']).props.value).toBe('')
   })
-  it('keeps an armed trigger source disarm action visible without opening Recovery diagnostics', async () => {
+  it('keeps an armed trigger source disarm action visible without opening the rare tools', async () => {
     mockApp.voiceStatus = { armed: true }
     const screen = render(wrap(<RecoveryScreen />))
-    expect(screen.getByRole('button', { name: messages.en['common.diagnostics'] }).props.accessibilityState.expanded).toBe(false)
+    expect(screen.getByRole('button', { name: messages.en['stage.moreTools'] }).props.accessibilityState.expanded).toBe(false)
     fireEvent.press(screen.getByRole('button', { name: messages.en['voice.disarm'] }))
     await waitFor(() => expect(mockApp.disarmVoice).toHaveBeenCalledTimes(1))
     expect(mockApp.startCue).not.toHaveBeenCalled()
@@ -195,8 +196,9 @@ describe('whole-workflow usability protections without provider requests', () =>
     expect(screen.queryByText(messages.en['preflight.engine'])).toBeNull(); expect(screen.queryByText(messages.en['ready.remembered'])).toBeNull()
     fireEvent.press(screen.getByRole('checkbox', { name: messages.en['ready.yes'] })); expect(mockApp.setRehearsed).toHaveBeenCalledWith(true)
     mockApp.rehearsed = true; screen.rerender(wrap(<PreflightScreen />))
-    expect(screen.getByRole('checkbox', { name: messages.en['ready.yes'] })).toBeChecked(); expect(screen.getByText(messages.en['ready.remembered'])).toBeTruthy()
-    fireEvent.press(screen.getByRole('button', { name: messages.en['common.diagnostics'] })); expect(screen.getByText(messages.en['preflight.engine'])).toBeTruthy()
+    expect(screen.getByRole('checkbox', { name: messages.en['ready.yes'] })).toBeChecked(); expect(screen.queryByText(messages.en['ready.question'])).toBeNull()
+    expect(screen.getByRole('checkbox', { name: messages.en['ready.yes'] }).props.accessibilityHint).toBe(messages.en['ready.remembered'])
+    fireEvent.press(screen.getByRole('button', { name: messages.en['preflight.recommended'] })); expect(screen.getByText(messages.en['preflight.engine'])).toBeTruthy()
   })
 
   it('keeps a missing rehearsal answer distinct from unavailable native audio', () => {
@@ -210,28 +212,24 @@ describe('whole-workflow usability protections without provider requests', () =>
     expect(screen.getByRole('button', { name: messages.en['preflight.arm'] })).toBeDisabled()
   })
 
-  it('filters Recovery silently and follows a subsequent native selection before a deliberate start', () => {
-    const screen = render(wrap(<RecoveryScreen />))
+  it('filters the songs of a running show silently and gets only the marked one ready', () => {
+    const screen = render(wrap(<RecoveryScreen />)); const finale = sampleShow.cues.finale!.name
     fireEvent.changeText(screen.getByLabelText(messages.en['finder.search']), 'finale')
-    expect(screen.queryByRole('button', { name: sampleShow.cues.opening!.name })).toBeNull()
-    fireEvent.press(screen.getByRole('button', { name: sampleShow.cues.finale!.name }))
+    expect(screen.queryByRole('button', { name: new RegExp(sampleShow.cues.opening!.name) })).toBeNull()
+    fireEvent.press(screen.getByLabelText(new RegExp(`· ${finale}`))); expect(mockApp.selectCue).not.toHaveBeenCalled()
+    fireEvent.press(screen.getByRole('button', { name: new RegExp(`^Get .* · ${finale}`) }))
     expect(mockApp.selectCue).toHaveBeenCalledWith('finale'); expect(mockApp.startCue).not.toHaveBeenCalled()
-    mockApp.session.selectedCueId = 'finale'; screen.rerender(wrap(<RecoveryScreen />))
-    mockApp.session.selectedCueId = 'hold'; screen.rerender(wrap(<RecoveryScreen />))
-    fireEvent.press(screen.getByRole('button', { name: messages.en['recovery.select'] }))
-    expect(mockApp.startCue).toHaveBeenCalledWith('hold')
-    mockApp.startCue.mockClear()
     fireEvent.changeText(screen.getByLabelText(messages.en['finder.search']), 'no such cue')
     // Recovery has no category filter, so it uses the plain no-match guidance.
     expect(screen.getByText(messages.en['use.library.noCues'])).toBeTruthy()
     expect(screen.getByText(messages.en['use.library.searchHelp'])).toBeTruthy()
     expect(screen.queryByText(messages.en['finder.noMatches'])).toBeNull()
     fireEvent.press(screen.getByRole('button', { name: messages.en['use.clearSearch'] }))
-    expect(screen.getByRole('button', { name: sampleShow.cues.opening!.name })).toBeTruthy()
+    expect(screen.getByRole('button', { name: new RegExp(sampleShow.cues.opening!.name) })).toBeTruthy()
     expect(mockApp.startCue).not.toHaveBeenCalled()
     const scroll = screen.UNSAFE_getByType(ScrollView)
-    expect(scroll.findAllByProps({ accessibilityLabel: messages.en['recovery.fade'] })).toHaveLength(0)
-    fireEvent.press(screen.getByRole('button', { name: messages.en['recovery.fade'] }))
+    expect(scroll.findAllByProps({ accessibilityLabel: messages.en['run.fade'].replace('{seconds}', '2') })).toHaveLength(0)
+    fireEvent.press(screen.getByRole('button', { name: messages.en['run.fade'].replace('{seconds}', '2') }))
     expect(mockApp.panic).toHaveBeenCalledTimes(1)
   })
 

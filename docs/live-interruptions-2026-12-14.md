@@ -16,7 +16,7 @@ Builds on [interruption safety](interruption-safety-2026-10-17.md). The rule tha
 | Playback fault | **Get ready** replaces the audio owner, then keeps the place |
 | App process killed | Silent on relaunch. For three hours, Preflight for the same unedited playlist offers **Arm from here** at the last saved second. Ordinary **Arm show** still starts from the beginning |
 
-Choosing, skipping, replaying or stopping deliberately clears the kept place, so that song starts from its beginning. A place in the last half second of a song moves to the next one. A looping song keeps its place in the loop. Pre-wait is not repeated when continuing. If no position was measured, the cue starts from its beginning and no time is shown.
+Choosing, skipping or replaying deliberately clears the kept place, so that song starts from its beginning. In a contextual playlist, Stop all and Fade out all leave a kept place alone while nothing plays, and a song they cut keeps its place for Back. A place in the last half second of a song moves to the next one. A looping song keeps its place in the loop. Pre-wait is not repeated when continuing. If no position was measured, the cue starts from its beginning and no time is shown.
 
 **Get ready** uses the fixed GO slot on Run and Rehearsal, and is the first action in Recovery. A remote cannot prepare a stopped run; one touch on the phone is needed.
 

@@ -82,6 +82,7 @@ class ShowAudioModule : Module() {
     AsyncFunction("seekPreview") { positionMs: Double, promise: Promise -> ShowAudioRuntime.seekPreview(positionMs.toLong(), { promise.resolve(null) }, { code, message -> promise.reject(code, message, null) }) }
     AsyncFunction("pausePreview") { promise: Promise -> ShowAudioRuntime.setPreviewPaused(true, { promise.resolve(null) }, { code, message -> promise.reject(code, message, null) }) }
     AsyncFunction("resumePreview") { promise: Promise -> ShowAudioRuntime.setPreviewPaused(false, { promise.resolve(null) }, { code, message -> promise.reject(code, message, null) }) }
+    AsyncFunction("setPreviewLevels") { gainDb: Double, playbackRate: Double, promise: Promise -> ShowAudioRuntime.setPreviewLevels(gainDb, playbackRate, { promise.resolve(it) }, { code, message -> promise.reject(code, message, null) }) }
     AsyncFunction("stopPreview") { promise: Promise -> ShowAudioRuntime.stopPreview { promise.resolve(null) } }
   }
 
@@ -334,6 +335,7 @@ object ShowAudioRuntime {
   }
   fun seekPreview(positionMs: Long, resolve: () -> Unit, reject: (String, String) -> Unit) { synchronized(lock) { service }?.seekPreview(positionMs, resolve, reject) ?: reject("NO_PREVIEW", "No preview is playing.") }
   fun setPreviewPaused(paused: Boolean, resolve: () -> Unit, reject: (String, String) -> Unit) { synchronized(lock) { service }?.setPreviewPaused(paused, resolve, reject) ?: reject("NO_PREVIEW", "No preview is playing.") }
+  fun setPreviewLevels(gainDb: Double, playbackRate: Double, resolve: (Boolean) -> Unit, reject: (String, String) -> Unit) { synchronized(lock) { service }?.setPreviewLevels(gainDb, playbackRate, resolve, reject) ?: resolve(false) }
   fun stopPreview(resolve: () -> Unit) {
     val target = synchronized(lock) {
       val attached = service

@@ -48,8 +48,9 @@ private final class Voice {
   let mainTransport: Bool
   let belongsToMainSequence: Bool
   let rootEpoch: Int?
-  let baseGainDb: Float
-  let playbackRate: Double
+  // Only an audition in the editor changes these while it is heard.
+  var baseGainDb: Float
+  var playbackRate: Double
 
   var playbackStartFrame: AVAudioFramePosition
   var playbackGeneration = 0
@@ -216,11 +217,18 @@ public final class ShowAudioModule: Module {
   private var selectedIndex = 0
   private var mainCueId: String?
   private var mainVoiceId: String?
+  private var mainSound = SoundingClock()
+  private var currentOutput: OutputRoute?
   /// While interrupted: where the show stopped. While Ready: where the next
   /// deliberate GO begins. Only a main start consumes it.
   private var resumePoint: ResumePoint?
   /// What one Back restores: the state before the current root cue started.
   private var undoTarget: BackTarget?
+  /// The song a fade-out or stop has just finished. Replay means that one, not the one that is ready.
+  private var leftIndex: Int?
+  /// The main song that Fade out all is fading, and every voice in that fade.
+  private var panicFadeCueId: String?
+  private var panicFadeVoiceIds: Set<String> = []
   private var selectionFadeVoiceIds: Set<String> = []
   private var selectionFadeGuard: DispatchWorkItem?
   private var showId = ""
@@ -404,6 +412,9 @@ public final class ShowAudioModule: Module {
     }
     AsyncFunction("pausePreview") { try self.commandQueue.sync { try self.setPreviewPaused(true) } }
     AsyncFunction("resumePreview") { try self.commandQueue.sync { try self.setPreviewPaused(false) } }
+    AsyncFunction("setPreviewLevels") { (gainDb: Double, playbackRate: Double) -> Bool in
+      try self.commandQueue.sync { try self.setPreviewLevels(gainDb: gainDb, playbackRate: playbackRate) }
+    }
     AsyncFunction("stopPreview") { self.commandQueue.sync { if self.previewMode { self.shutdownInternal(); self.previewMode = false } } }
 
     OnDestroy {
@@ -500,6 +511,7 @@ public final class ShowAudioModule: Module {
     sessionPurpose = purpose
     resumePoint = requestedPlace
     undoTarget = nil
+    leftIndex = nil
     selectedIndex = requestedPlace.flatMap { parsedCueOrder.firstIndex(of: $0.cueId) } ?? 0
     mainCueId = nil
     transitioning = false
@@ -528,6 +540,7 @@ public final class ShowAudioModule: Module {
       emergencyLock.unlock()
     }) else { throw error(24, "Audio was interrupted during preparation; prepare again deliberately") }
     installRemoteCommands()
+    currentOutput = outputRoute(ports: AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portType))
     preparingSnapshot = false
     updateNowPlaying(state: .paused)
     emit(["type": "STATE", "state": "ready"])
@@ -597,7 +610,8 @@ public final class ShowAudioModule: Module {
       accepted = true
     case "STOP_ALL":
       emitSafetyStop("stop")
-      if safetyState == .normal { resumePoint = nil }
+      leaveSongOnStop()
+      if safetyState == .normal, transportMode != "oms" { resumePoint = nil }
       mainCueId = nil
       transitioning = false
       stopAll()
@@ -695,7 +709,7 @@ public final class ShowAudioModule: Module {
     try validateSemanticContext(command)
     guard prepared, let type = command["type"] as? String else { throw error(24, "Prepare a run first") }
     guard !previewMode || type == "PANIC_FADE" || type == "STOP_ALL" else { throw error(29, "Editor audition cannot accept show commands") }
-    if type == "STOP_ALL" { emitSafetyStop("stop"); if safetyState == .normal { resumePoint = nil }; transitioning = false; mainCueId = nil; runGeneration += 1; stopAll(); emitRunState(); return }
+    if type == "STOP_ALL" { emitSafetyStop("stop"); leaveSongOnStop(); if safetyState == .normal, transportMode != "oms" { resumePoint = nil }; transitioning = false; mainCueId = nil; runGeneration += 1; stopAll(); emitRunState(); return }
     if type == "PANIC_FADE" {
       panicFade()
       emitRunState(); return
@@ -715,7 +729,8 @@ public final class ShowAudioModule: Module {
     case "GO":
       if transportMode != "oms" { if paused { _ = resumeAll() } else { _ = advanceNextCue(reason: "semantic_go") } }
       else {
-        switch rootGoAction(paused: paused, transitioning: transitioning, rootStarted: mainCueId != nil, primaryAudioActive: mainVoiceId.flatMap { voices[$0] } != nil) {
+        switch rootGoAction(paused: paused, transitioning: transitioning, rootStarted: mainCueId != nil, primaryAudioActive: mainVoiceId.flatMap { voices[$0] } != nil,
+          unbrokenMs: mainSound.unbrokenMs(at: monotonicNow * 1_000)) {
         case .resume: _ = resumeAll()
         case .ignore: return
         case .advanceRoot, .advanceAudio: if !advanceOms(manualAdvance: true) { throw recoverableRefusal() }
@@ -744,6 +759,7 @@ public final class ShowAudioModule: Module {
         } else { target = max(0, target - 1) }
       }
       if type == "SKIP" { target = min(cueOrder.count, target + 1) }
+      if type == "REPLAY" { target = leftIndex ?? selectedIndex }
       if type == "SELECT" || type == "START_SELECTED" {
         guard let id = command["cueId"] as? String, let index = cueOrder.firstIndex(of: id) else { throw error(26, "Cue is outside the armed set") }
         target = index
@@ -757,6 +773,7 @@ public final class ShowAudioModule: Module {
       // Choosing a cue deliberately always means its own beginning; only Back can keep a place.
       resumePoint = back?.place
       undoTarget = undo
+      leftIndex = nil
       selectedIndex = target; nextCueIndex = target
       if type == "REPLAY" || type == "START_SELECTED", !startSelectedOms(undo: undo) { throw recoverableRefusal() }
     default: throw error(2, "Unsupported semantic command")
@@ -796,6 +813,24 @@ public final class ShowAudioModule: Module {
   /// Stop and panic can land while a GO is still fading the old song out. That GO can still be undone.
   private func keepPendingUndo() {
     if let undo = rootAdmission?.undo, undo.hasPosition { undoTarget = undo }
+  }
+
+  /// Fade out all and Stop all, by the performer's own hand, finish the song: the next one waits in silence and Back
+  /// returns to the place that was cut. A song that was hardly heard was started by mistake and stays ready.
+  /// It reads the place and the listening time, so call it before anything is released. Calls, a lost output,
+  /// faults and a stop or fade cue have their own path and never come here.
+  private func leaveSongOnStop() {
+    guard prepared, transportMode == "oms", safetyState == .normal, audioSessionGate.permitsPlayback else { return }
+    let song = mainCueId.flatMap { cues[$0] }
+    let songMs = song.flatMap { cue in cueDurationMs(cue).map { $0 / number(cue, "playbackRate", default: 1).doubleValue } }
+    guard let ready = readyAfterStop(selectedIndex: selectedIndex, mainStarted: mainCueId != nil, goingTo: rootAdmission?.gate.targetIndex,
+      crossfading: omsCrossfade != nil, soundedMs: mainSound.soundedMs(at: monotonicNow * 1_000), songMs: songMs) else { return }
+    undoTarget = leavingTarget()
+    leftIndex = selectedIndex
+    resumePoint = nil
+    selectedIndex = ready; nextCueIndex = ready
+    // A new generation, as on Android: the song was ended here, it did not play to its end.
+    runGeneration += 1
   }
 
   @discardableResult
@@ -841,7 +876,7 @@ public final class ShowAudioModule: Module {
     lastRootRefusal = nil
     refusedAutomaticCrossfadeVoiceId = nil
     cancelMainActions()
-    mainRootEpoch += 1; rootCompletionQueued = nil; rootHeldForGo = false; rootAwaitingFirstStart = false
+    mainRootEpoch += 1; mainSound.reset(); rootCompletionQueued = nil; rootHeldForGo = false; rootAwaitingFirstStart = false
     // The cue was heard to its end: the GO that started it is no longer a mistake to undo.
     // One ended by a stop or fade Hit was not, so Back still leads where it did.
     if advance { undoTarget = nil }
@@ -1001,13 +1036,14 @@ public final class ShowAudioModule: Module {
     rootAdmission = nil; rootLaunching = true
     cancelMainActions()
     if admission.crossfade == nil { admission.outgoingVoiceIds.forEach { removeVoice($0, emitEnd: true) } }
-    mainRootEpoch += 1; rootCompletionQueued = nil
+    mainRootEpoch += 1; mainSound.reset(); rootCompletionQueued = nil
     rootHeldForGo = false; rootAdvanceOnCompletion = true; rootForceAutoplay = false
     lastRootRefusal = nil
     refusedAutomaticCrossfadeVoiceId = nil
     let resumeAtMs = admission.crossfade == nil && admission.startIncoming ? admission.targetCueId.flatMap(resumePosition) : nil
     resumePoint = nil
     undoTarget = admission.undo
+    leftIndex = nil
     selectedIndex = admission.gate.targetIndex; mainCueId = admission.startIncoming ? admission.targetCueId : nil
     mainVoiceId = nil; nextCueIndex = mainCueId == nil ? selectedIndex : selectedIndex + 1
     rootAwaitingFirstStart = !admission.assets.isEmpty; transitioning = rootAwaitingFirstStart
@@ -1025,6 +1061,7 @@ public final class ShowAudioModule: Module {
               validatedAsset: asset, rootEpoch: epoch, controllerEpoch: admission.controllerEpoch, startAtMs: resumeAtMs, onStarted: { [weak self] in
                 guard let self, self.mainRootEpoch == epoch else { return }
                 self.rootAwaitingFirstStart = false
+                self.mainSound.begin(at: self.monotonicNow * 1_000)
                 if let overlap, self.omsCrossfade === overlap, let outgoing = admission.crossfade {
                   overlap.incomingStarted = true
                   let duration = self.number(self.cues[outgoing.cueId] ?? [:], "crossfadeMs", default: 2000).doubleValue
@@ -1088,22 +1125,28 @@ public final class ShowAudioModule: Module {
 
   private func runState() -> [String: Any] {
     let selected = selectedIndex < cueOrder.count ? cueOrder[selectedIndex] : ""
+    let fading = panicFadeCueId ?? ""
+    let replayIndex = leftIndex ?? selectedIndex
+    let replaying = transportMode == "oms" && replayIndex < cueOrder.count ? cueOrder[replayIndex] : ""
     let remaining = !transitioning ? 0 : paused ? (suspendedActions.filter(\.mainTransport).map(\.remaining).min() ?? 0) : max(0, (pendingActions.values.filter(\.mainTransport).map(\.deadline).min() ?? monotonicNow) - monotonicNow)
     let mainPlaying = mainVoiceId.map { voices[$0] != nil } ?? false
     let nativeNextIndex = transportMode == "oms" ? selectedIndex + 1 : nextCueIndex
     let legacyPlaying = transportMode != "oms" && (!voices.isEmpty || !pendingActions.isEmpty)
     let phase = !prepared ? "stopped" : safetyState != .normal || !audioSessionGate.permitsPlayback ? "interrupted" : paused ? "paused" : transitioning ? "fading" : mainPlaying || legacyPlaying || transportMode == "oms" && mainCueId != nil ? "playing" : selected.isEmpty ? "stopped" : "ready"
     let back = currentBackTarget().flatMap { target in target.index < cueOrder.count ? ["cueId": cueOrder[target.index], "positionMs": target.place?.positionMs as Any? ?? NSNull(), "durationMs": target.place?.durationMs as Any? ?? NSNull()] as [String: Any] : nil }
-    return ["type": "RUN_STATE", "generation": runGeneration, "monotonicMs": monotonicNow * 1_000, "transportMode": transportMode, "sessionPurpose": sessionPurpose, "phase": phase,
+    var state: [String: Any] = ["type": "RUN_STATE", "generation": runGeneration, "monotonicMs": monotonicNow * 1_000, "transportMode": transportMode, "sessionPurpose": sessionPurpose, "phase": phase,
       "showId": showId, "setId": setId, "revisionId": revisionId,
       "selectedCueId": selected, "currentCueId": mainCueId ?? "", "nextCueId": nativeNextIndex < cueOrder.count ? cueOrder[nativeNextIndex] : "",
       "currentCueIndex": mainCueId == nil ? -1 : selectedIndex, "nextCueIndex": nativeNextIndex, "activeVoiceCount": voices.count,
       "hasPendingActions": !pendingActions.isEmpty || !suspendedActions.isEmpty || rootAdmission != nil || rootHeldForGo,
       "mainSequenceVoiceCount": voices.values.filter { $0.belongsToMainSequence }.count,
-      "transitionRefusal": lastRootRefusal as Any? ?? NSNull(),
+      "transitionRefusal": lastRootRefusal as Any? ?? NSNull(), "fadingCueId": fading,
+      "replayCueId": replaying,
       "resumePoint": resumePoint.map { ["cueId": $0.cueId, "positionMs": $0.positionMs as Any? ?? NSNull(), "durationMs": $0.durationMs as Any? ?? NSNull()] as [String: Any] } as Any? ?? NSNull(),
       "backTarget": back as Any? ?? NSNull(),
       "countdownRemainingMs": remaining * 1000, "nativeCommandId": nativeSequence, "playbackRate": mainCueId.flatMap { cues[$0] }.map { number($0, "playbackRate", default: 1).doubleValue } ?? 1]
+    if let currentOutput { state["outputRoute"] = currentOutput.rawValue }
+    return state
   }
 
   private func emitRunState() {
@@ -1135,9 +1178,9 @@ public final class ShowAudioModule: Module {
     guard prepared, !previewMode, !preparingSnapshot, safetyState == .normal else { return }
     let oms = transportMode == "oms"
     let voice = mainVoiceId.flatMap { voices[$0] }.flatMap { $0.cueId == mainCueId ? $0 : nil }
-    // A song still fading after Back is not where the show is; the new selection is.
-    let active = selectionFadeVoiceIds.isEmpty && (voice != nil || voices.values.contains { $0.belongsToMainSequence } || pendingActions.values.contains { $0.mainTransport } ||
-      suspendedActions.contains { $0.mainTransport } || (oms && mainCueId != nil))
+    // A song still fading after Back or Fade out all is not where the show is, and neither is one that GO is only preparing. The selection is.
+    let active = oms ? mainCueId != nil && selectionFadeVoiceIds.isEmpty
+      : voice != nil || voices.values.contains { $0.belongsToMainSequence } || pendingActions.values.contains { $0.mainTransport } || suspendedActions.contains { $0.mainTransport }
     let nextIndex = oms ? (active ? selectedIndex + 1 : selectedIndex) : nextCueIndex
     resumePoint = interruptedResumePoint(mainCueId: mainCueId, mainActive: active,
       mainPositionMs: voice.flatMap { playbackPositionMs($0) ?? $0.lastPositionMs },
@@ -1562,6 +1605,9 @@ public final class ShowAudioModule: Module {
   // MARK: - Gain, progress, pause, and seek
 
   private func panicFade(hardMuted: Bool = false) {
+    let contextual = transportMode == "oms"
+    let fading = contextual && voices.values.contains(where: { $0.belongsToMainSequence }) ? mainCueId : nil
+    leaveSongOnStop()
     keepPendingUndo()
     invalidateRootTransport()
     forgetSelectionFade()
@@ -1575,6 +1621,8 @@ public final class ShowAudioModule: Module {
       emitAuthoritativePlaybackState()
     } else {
       transitioning = true
+      panicFadeCueId = fading
+      if contextual { panicFadeVoiceIds = Set(voices.keys) }
       fadeVoices(Array(voices.values), milliseconds: panicFadeMs, curve: "smooth", stopAtEnd: true)
     }
   }
@@ -1897,9 +1945,9 @@ public final class ShowAudioModule: Module {
   }
 
   private func pauseAll(userInitiated: Bool) {
-    if userInitiated, !selectionFadeVoiceIds.isEmpty {
+    let leaving = selectionFadeVoiceIds.union(panicFadeVoiceIds)
+    if userInitiated, !leaving.isEmpty {
       // The fading song was already left. End it now, so Resume or GO can never bring its last moment back.
-      let leaving = selectionFadeVoiceIds
       leaving.forEach { removeVoice($0, emitEnd: true) }
       if voices.isEmpty, pendingActions.isEmpty { return }
     }
@@ -1911,6 +1959,7 @@ public final class ShowAudioModule: Module {
       pauseScheduledActions()
       paused = true
       pausedAt = monotonicNow
+      mainSound.pause(at: monotonicNow * 1_000)
     }
     if !userInitiated { safetyState = .interrupted }
     emit(["type": "STATE", "state": "paused"])
@@ -1955,6 +2004,7 @@ public final class ShowAudioModule: Module {
     checkRootCompletion()
     paused = false
     self.pausedAt = nil
+    mainSound.resume(at: monotonicNow * 1_000)
     safetyState = .normal
     emit(["type": "STATE", "state": voices.isEmpty ? "ready" : "playing"])
     updateNowPlaying(state: voices.isEmpty ? .paused : .playing)
@@ -2123,6 +2173,7 @@ public final class ShowAudioModule: Module {
       emit(["type": "VOICE_END", "cueId": voice.cueId, "voiceId": voice.id, "mainTransport": voice.mainTransport])
     }
     finishSelectionFadeIfReady()
+    finishPanicFadeIfReady()
     finishOmsCrossfadeIfReady()
     if let admission = rootAdmission { maybeCommitRootAdmission(admission) }
     checkRootCompletion()
@@ -2155,6 +2206,20 @@ public final class ShowAudioModule: Module {
   private func finishSelectionFadeIfReady() {
     guard !selectionFadeVoiceIds.isEmpty, !selectionFadeVoiceIds.contains(where: { voices[$0] != nil }) else { return }
     forgetSelectionFade()
+    transitioning = false
+    emitAuthoritativePlaybackState()
+    emitRunState()
+  }
+
+  private func forgetPanicFade() {
+    panicFadeCueId = nil
+    panicFadeVoiceIds.removeAll()
+  }
+
+  /// A Hit started during the fade goes on alone. It must not keep the show in "fading" and GO closed.
+  private func finishPanicFadeIfReady() {
+    guard !panicFadeVoiceIds.isEmpty, !panicFadeVoiceIds.contains(where: { voices[$0] != nil }) else { return }
+    forgetPanicFade()
     transitioning = false
     emitAuthoritativePlaybackState()
     emitRunState()
@@ -2210,7 +2275,8 @@ public final class ShowAudioModule: Module {
 
   private func invalidateRootTransport() {
     lastRootRefusal = nil
-    mainRootEpoch += 1; rootCompletionQueued = nil; rootHeldForGo = false; rootAwaitingFirstStart = false; rootLaunching = false
+    mainRootEpoch += 1; mainSound.reset(); rootCompletionQueued = nil; rootHeldForGo = false; rootAwaitingFirstStart = false; rootLaunching = false
+    forgetPanicFade()
     cancelRootAdmission()
   }
 
@@ -2358,6 +2424,9 @@ public final class ShowAudioModule: Module {
     let previous = previousRoute?.outputs.first?.portType.rawValue ?? "unknown"
     let currentRoute = AVAudioSession.sharedInstance().currentRoute
     let current = currentRoute.outputs.first?.portType.rawValue ?? "none"
+    // Last on every path, so the screen names the new output also when nothing has to stop any more.
+    let output = outputRoute(ports: currentRoute.outputs.map(\.portType))
+    defer { commandQueue.async { self.observeOutput(output) } }
     let rawReason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt ?? 0
     let reason = AVAudioSession.RouteChangeReason(rawValue: rawReason)
 
@@ -2382,6 +2451,12 @@ public final class ShowAudioModule: Module {
         "reason": reason?.rawValue ?? 0,
       ])
     }
+  }
+
+  private func observeOutput(_ output: OutputRoute?) {
+    guard prepared, output != currentOutput else { return }
+    currentOutput = output
+    emitRunState()
   }
 
   private func handleMediaServicesLost(epoch: UInt64) {
@@ -2713,6 +2788,7 @@ public final class ShowAudioModule: Module {
   /// until the next preparation.
   private func finishUrgentStop(hardMuted: Bool) {
     guard prepared else { return }
+    leaveSongOnStop()
     stopAll()
     mainCueId = nil
     transitioning = false
@@ -2782,6 +2858,27 @@ public final class ShowAudioModule: Module {
     if shouldPause && !paused { pauseAll(userInitiated: true) }
     else if !shouldPause && paused, !resumeAll() { throw error(24, "Cannot resume preview") }
     emitPreviewState()
+  }
+
+  /// The editor's loudness and speed, heard at once in the audition that is playing or paused. False when there is none.
+  private func setPreviewLevels(gainDb: Double, playbackRate: Double) throws -> Bool {
+    guard !prepared || previewMode else { throw error(20, "Disarm before auditioning edits") }
+    guard previewMode, let voice = voices.values.first else { return false }
+    guard gainDb.isFinite, playbackRate.isFinite, (0.7...2).contains(playbackRate) else { throw error(22, "The audition needs a finite level and a speed from 0.7 to 2") }
+    let position = playbackPositionMs(voice) ?? voice.lastPositionMs ?? 0
+    // A running fade is scheduled in decibels and at the old speed. Hold it where it is, as Pause does, and let the rest run on.
+    if !paused { freezeGainEnvelope(voice) }
+    let level = voice.envelope?.from ?? currentEnvelopeGain(voice, at: monotonicNow)
+    voice.baseGainDb = Float(min(24, max(-96, gainDb)))
+    voice.playbackRate = playbackRate
+    voice.slot.timePitch.rate = Float(playbackRate)
+    setGainImmediately(voice, linearGain: level)
+    if !paused {
+      resumeGainEnvelope(voice)
+      let frame = voice.trimStartFrame + AVAudioFramePosition(position * voice.file.processingFormat.sampleRate / 1_000)
+      scheduleAutomaticFadeOutIfNeeded(voice, startingFrame: min(voice.trimEndFrame - 1, frame))
+    }
+    return true
   }
 
   private func emitPreviewState() {

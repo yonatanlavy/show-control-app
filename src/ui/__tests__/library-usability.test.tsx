@@ -1,7 +1,7 @@
 import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native'
 import { ScrollView, SectionList } from 'react-native'
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
-import { sampleShow, type AudioCue, type Show, type ShowSet } from '../../domain'
+import { sampleControllerProfiles, sampleShow, type AudioCue, type Show, type ShowSet } from '../../domain'
 import { I18nProvider, messages } from '../../i18n'
 import { usabilityLibraryEnglish } from '../../i18n/usability-library-messages'
 import { polishEnglish } from '../../i18n/polish-messages'
@@ -16,10 +16,11 @@ const mockLibrary = {
 const mockPreview = jest.fn()
 let mockShow: Show
 let mockSet: ShowSet
+const mockBeginRehearsal = jest.fn<Promise<boolean>, []>()
 const mockApp = {
   show: sampleShow as Show, set: sampleShow.sets[0] as ShowSet, library: mockLibrary, busy: false, error: null,
-  clearError: jest.fn(), retryLastTask: jest.fn(), preview: mockPreview,
-  libraryState: { status: 'ready', saving: false, shows: [sampleShow] as readonly Show[], selectedShowId: sampleShow.id, selectedSetId: sampleShow.sets[0]!.id, settings: { locale: 'en', theme: 'darkBlue' } },
+  clearError: jest.fn(), retryLastTask: jest.fn(), preview: mockPreview, beginRehearsal: mockBeginRehearsal,
+  libraryState: { controllerProfiles: sampleControllerProfiles, status: 'ready', saving: false, shows: [sampleShow] as readonly Show[], selectedShowId: sampleShow.id, selectedSetId: sampleShow.sets[0]!.id, settings: { locale: 'en', theme: 'darkBlue' } },
   runTask: async (work: () => Promise<unknown>) => { try { await work(); return true } catch { return false } },
 }
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter }))
@@ -30,6 +31,8 @@ jest.mock('../song-editor', () => { const { Text } = jest.requireActual('react-n
 const wrap = (screen: React.ReactNode) => <SafeAreaInsetsContext.Provider value={{ top: 0, bottom: 0, left: 0, right: 0 }}><I18nProvider>{screen}</I18nProvider></SafeAreaInsetsContext.Provider>
 const text = usabilityLibraryEnglish
 function editLabel(id: string) { return messages.en['editor.open'] + ' · ' + mockShow.cues[id]!.name }
+/** The playlist keeps its search behind a key, so the songs have the room. */
+function openSearch(screen: ReturnType<typeof render>) { fireEvent.press(screen.getByRole('button', { name: text['use.library.findCue'] })); return screen.getByLabelText(text['use.library.findCue']) }
 function page(screen: ReturnType<typeof render>) { return within(screen.UNSAFE_getByType(ScrollView)) }
 
 beforeEach(() => {
@@ -40,8 +43,8 @@ beforeEach(() => {
   mockSet = { ...original.sets[0]!, cueOrder: ['opening', 'bed', 'last'], hitCueIds: ['hit-only', 'second-hit'], transportMode: 'oms' }
   mockShow = { ...original, sets: [mockSet, { ...mockSet, id: 'second-set', name: 'Second set', cueOrder: ['last'], hitCueIds: [] }], cues: { ...original.cues, opening: { ...opening, name: 'Opening Theme' }, last: { ...opening, id: 'last', name: 'Finale' }, 'hit-only': { ...opening, id: 'hit-only', name: 'Comic Sting', notes: 'Late volunteer' }, 'second-hit': { ...opening, id: 'second-hit', name: 'Soft Bell' } } }
   mockApp.show = mockShow; mockApp.set = mockSet; mockApp.busy = false
-  mockApp.libraryState = { ...mockApp.libraryState, status: 'ready', shows: [mockShow, { ...mockShow, id: 'other-show', name: 'Afternoon Cabaret' }], selectedShowId: mockShow.id, selectedSetId: mockSet.id }
-  mockLibrary.select.mockResolvedValue(undefined); mockLibrary.reorderCues.mockResolvedValue(undefined)
+  mockApp.libraryState = { ...mockApp.libraryState, controllerProfiles: sampleControllerProfiles, status: 'ready', shows: [mockShow, { ...mockShow, id: 'other-show', name: 'Afternoon Cabaret' }], selectedShowId: mockShow.id, selectedSetId: mockSet.id }
+  mockBeginRehearsal.mockReset().mockResolvedValue(true); mockLibrary.select.mockResolvedValue(undefined); mockLibrary.reorderCues.mockResolvedValue(undefined)
 })
 
 afterEach(() => { jest.useRealTimers() })
@@ -55,7 +58,7 @@ describe('library and playlist task usability', () => {
     const responder = jest.spyOn(SectionList.prototype, 'getScrollResponder').mockReturnValue({ scrollTo } as unknown as ReturnType<SectionList<unknown>['getScrollResponder']>)
     try {
       const screen = render(wrap(<Page />))
-      const input = screen.getByLabelText(label)
+      const input = Page === BuilderScreen ? openSearch(screen) : screen.getByLabelText(label)
       fireEvent(screen.getByTestId('collection-search'), 'layout', { nativeEvent: { layout: { x: 0, y: 612, width: 300, height: 80 } } })
       fireEvent.changeText(input, 'finale')
       expect(scrollTo).toHaveBeenLastCalledWith({ x: 0, y: 612, animated: false })
@@ -96,7 +99,7 @@ describe('library and playlist task usability', () => {
     const screen = render(wrap(<BuilderScreen />))
     expect(screen.UNSAFE_getByType(SectionList).props.sections[0].data).toHaveLength(1200)
     expect(screen.UNSAFE_getAllByType(CollectionRow).length).toBeLessThan(20)
-    const search = screen.getByLabelText(text['use.library.findCue'])
+    const search = openSearch(screen)
     fireEvent.changeText(search, 'cue 1199')
     expect(screen.getByLabelText(text['use.library.findCue'])).toBe(search)
     expect(screen.getByText('1200')).toBeTruthy()
@@ -137,9 +140,15 @@ describe('library and playlist task usability', () => {
     fireEvent.press(page(screen).getByRole('button', { name: messages.en['nav.rehearsal'] }))
     expect(mockLibrary.select).toHaveBeenCalledTimes(1)
     expect(mockLibrary.select).toHaveBeenCalledWith(mockShow.id, mockSet.id)
-    expect(mockRouter.push).not.toHaveBeenCalled()
+    expect(mockRouter.push).not.toHaveBeenCalled(); expect(mockBeginRehearsal).not.toHaveBeenCalled()
     await act(async () => finish())
-    expect(mockRouter.push).toHaveBeenCalledWith('/rehearsal'); expect(mockPreview).not.toHaveBeenCalled()
+    // The prepared rehearsal opens by itself; nothing sounds until GO.
+    expect(mockBeginRehearsal).toHaveBeenCalledTimes(1); expect(mockRouter.push).not.toHaveBeenCalled(); expect(mockPreview).not.toHaveBeenCalled()
+  })
+  it('opens the rehearsal page when the playlist cannot be made ready, so it can say why', async () => {
+    mockBeginRehearsal.mockResolvedValue(false)
+    const screen = render(wrap(<BuilderScreen />)); fireEvent.press(page(screen).getByRole('button', { name: messages.en['nav.rehearsal'] }))
+    await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith('/rehearsal')); expect(mockRouter.push).toHaveBeenCalledTimes(1)
   })
 
   it('does not open a route when selection finishes after leaving the library', async () => {
@@ -149,7 +158,7 @@ describe('library and playlist task usability', () => {
     fireEvent.press(page(screen).getByRole('button', { name: messages.en['nav.rehearsal'] }))
     screen.unmount()
     await act(async () => finish())
-    expect(mockRouter.push).not.toHaveBeenCalled()
+    expect(mockRouter.push).not.toHaveBeenCalled(); expect(mockBeginRehearsal).not.toHaveBeenCalled()
   })
 
   it('does not navigate when selecting the current show fails', async () => {
@@ -171,7 +180,7 @@ describe('library and playlist task usability', () => {
 
   it('keeps rehearsal and Run available above a long playlist and does not mistake a filter for an empty set', () => {
     const screen = render(wrap(<BuilderScreen />))
-    fireEvent.changeText(screen.getByLabelText(text['use.library.findCue']), 'does not exist')
+    fireEvent.changeText(openSearch(screen), 'does not exist')
     expect(screen.getByText(text['use.library.noCues'])).toBeTruthy()
     expect(screen.queryByText(messages.en['finder.empty'])).toBeNull()
     expect(page(screen).getByRole('button', { name: messages.en['nav.rehearsal'] })).toBeEnabled()
@@ -183,7 +192,7 @@ describe('library and playlist task usability', () => {
   it('finds notes on a Hit-only song and opens its editor silently', () => {
     const before = JSON.stringify(mockShow)
     const screen = render(wrap(<BuilderScreen />))
-    fireEvent.changeText(screen.getByLabelText(text['use.library.findCue']), 'volunteer LATE')
+    fireEvent.changeText(openSearch(screen), 'volunteer LATE')
     expect(screen.queryByRole('button', { name: editLabel('opening') })).toBeNull()
     expect(screen.getByText(messages.en['run.hits'])).toBeTruthy()
     fireEvent.press(screen.getByRole('button', { name: text['use.library.editHit'] + ' · Comic Sting' }))
@@ -193,7 +202,7 @@ describe('library and playlist task usability', () => {
 
   it('reorders against the full main list while filtered rather than changing the visible subset', async () => {
     const screen = render(wrap(<BuilderScreen />))
-    fireEvent.changeText(screen.getByLabelText(text['use.library.findCue']), 'Finale')
+    fireEvent.changeText(openSearch(screen), 'Finale')
     expect(screen.getByText('03')).toBeTruthy()
     fireEvent.press(screen.getByRole('button', { name: messages.en['common.manage'] + ' · Finale' }))
     fireEvent.press(screen.getByRole('button', { name: messages.en['common.moveUp'] }))
@@ -221,10 +230,11 @@ describe('library and playlist task usability', () => {
 
   it('clears a playlist search on a different set without hiding songs in that set', () => {
     const screen = render(wrap(<BuilderScreen />))
-    fireEvent.changeText(screen.getByLabelText(text['use.library.findCue']), 'opening')
+    fireEvent.changeText(openSearch(screen), 'opening')
     mockApp.set = mockShow.sets[1]!
     screen.rerender(wrap(<BuilderScreen />))
-    expect(screen.getByLabelText(text['use.library.findCue']).props.value).toBe('')
+    // The other playlist opens unfiltered, with its search put away. One song is nothing to search.
+    expect(screen.queryByLabelText(text['use.library.findCue'])).toBeNull()
     expect(screen.getByRole('button', { name: editLabel('last') })).toBeTruthy()
   })
 
@@ -283,8 +293,9 @@ describe('library and playlist task usability', () => {
     const screen = render(wrap(<BuilderScreen />))
     expect(page(screen).queryByRole('button', { name: messages.en['nav.rehearsal'] })).toBeNull()
     expect(page(screen).queryByRole('button', { name: messages.en['nav.run'] })).toBeNull()
-    expect(screen.getByRole('header', { name: messages.en['common.empty'] })).toBeTruthy()
+    expect(screen.getByRole('header', { name: messages.en['playlist.empty'] })).toBeTruthy()
     expect(screen.getByRole('button', { name: messages.en['builder.import'] })).toBeEnabled()
+    expect(screen.getByText(messages.en['playlist.emptyHelp'].replace('{import}', messages.en['polish.import']))).toBeTruthy()
     expect(screen.queryByLabelText(text['use.library.findCue'])).toBeNull()
   })
 

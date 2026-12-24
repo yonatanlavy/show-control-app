@@ -1,12 +1,35 @@
 // Pure command-queue policy; the native engine owns the actual audio resources.
 enum RootGoAction: Equatable { case resume, ignore, advanceRoot, advanceAudio, start }
 
-func rootGoAction(paused: Bool, transitioning: Bool, rootStarted: Bool, primaryAudioActive: Bool) -> RootGoAction {
+/// A GO this soon after a song began or was resumed is one nervous press too many, not a wish to leave it.
+let goSettleMs: Double = 400
+
+/// `unbrokenMs` counts from what was heard, not from the press: a slow start must not eat the protection.
+func rootGoAction(paused: Bool, transitioning: Bool, rootStarted: Bool, primaryAudioActive: Bool, unbrokenMs: Double?) -> RootGoAction {
   if paused { return .resume }
   if transitioning { return .ignore }
+  if rootStarted || primaryAudioActive, let unbrokenMs, unbrokenMs < goSettleMs { return .ignore }
   if rootStarted { return .advanceRoot }
   if primaryAudioActive { return .advanceAudio }
   return .start
+}
+
+/// How long the main song has really been sounding, in monotonic milliseconds. Its position cannot say that:
+/// a loop wraps it, a rehearsal seek moves it and a kept place starts it in the middle.
+struct SoundingClock {
+  private var sinceMs: Double?
+  private var earlierMs: Double = 0
+  private var began = false
+
+  /// The first sound of this song. Later parts of a group do not start it again.
+  mutating func begin(at nowMs: Double) { if !began { began = true; sinceMs = nowMs } }
+  mutating func pause(at nowMs: Double) { earlierMs = soundedMs(at: nowMs); sinceMs = nil }
+  mutating func resume(at nowMs: Double) { if began && sinceMs == nil { sinceMs = nowMs } }
+  mutating func reset() { sinceMs = nil; earlierMs = 0; began = false }
+
+  func soundedMs(at nowMs: Double) -> Double { earlierMs + (sinceMs.map { max(0, nowMs - $0) } ?? 0) }
+  /// Since the first sound or the last Resume; nil while nothing sounds.
+  func unbrokenMs(at nowMs: Double) -> Double? { sinceMs.map { max(0, nowMs - $0) } }
 }
 
 /// A stop or fade-out for right now. One with a delay, from a voice rule, waits its turn like any other command.

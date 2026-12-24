@@ -83,5 +83,25 @@ fun main() {
   replaced.restartCueTimeline()
   samples(replaced, 1001)
   check(staleCompletions == 0 && currentCompletions == 1) { "Replacing a fade must retain only its current completion" }
-  println("PASS production PCM: rate, repeated loops, panic completion, seek and emergency mute")
+
+  // The editor turns a song down while it is heard.
+  val levels = processor(); val curve = PcmGainEnvelopeProcessor.Curve.SMOOTH
+  samples(levels, 700)
+  levels.changeCueLevels(0.5f, 0, null, 0, 1.0)
+  val slide = samples(levels, 40)
+  check(slide.first() in 9_700..10_000 && slide.zipWithNext().all { (before, after) -> before - after in 0..300 }) { "A new level must slide in, not click: $slide" }
+  check(slide.last() == 5_000 && samples(levels, 10).all { it == 5_000 }) { "and then stay" }
+  // Turned up again in the middle of a slide: from where it is, never from an old level.
+  levels.changeCueLevels(1f, 0, null, 0, 1.0); val middle = samples(levels, 10).last(); levels.changeCueLevels(0.25f, 0, null, 0, 1.0)
+  check(kotlin.math.abs(samples(levels, 1).single() - middle) < 400) { "A slider moved quickly must not jump" }
+  samples(levels, 30); check(samples(levels, 1).single() == 2_500)
+  // The place and a running fade go on. A faster song reaches its automatic fade-out in source time.
+  val ending = PcmGainEnvelopeProcessor().also { it.configureCue(1f, 0, 1_000, 1_000, PcmGainEnvelopeProcessor.Curve.LINEAR); it.configure(AudioProcessor.AudioFormat(1000, 1, C.ENCODING_PCM_16BIT)); it.flush() }
+  samples(ending, 500); ending.changeCueLevels(1f, 0, 0, 1_000, 2.0)
+  check(samples(ending, 1).single() in 7_450..7_550) { "At twice the speed a one-second fade-out covers two seconds of the song, counted from the same place" }
+  val safety = processor(); var done = 0; safety.scheduleFadeToSilence(1000, curve) { done += 1 }; samples(safety, 500)
+  safety.changeCueLevels(1f, 0, null, 0, 1.0); check(samples(safety, 1).single() in 4_900..5_100); samples(safety, 501); check(done == 1) { "A safety fade ends on time" }
+  val silent = processor(); samples(silent, 10); silent.emergencyMute(); silent.changeCueLevels(4f, 0, null, 0, 1.0); check(samples(silent, 50).all { it == 0 }) { "A new level never lifts a mute" }
+  check(listOf(0.69, 2.01, Double.NaN).all { rate -> runCatching { levels.changeCueLevels(1f, 0, null, 0, rate) }.isFailure } && samples(levels, 1).single() == 2_500) { "A refused speed changes nothing" }
+  println("PASS production PCM: rate, repeated loops, panic completion, seek, emergency mute and a level changed while it is heard")
 }

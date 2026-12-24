@@ -72,6 +72,7 @@ class ShowAudioService {
   fun openBackgroundSettings(activity: Activity?, target: String, resolve: (Map<String, Any?>) -> Unit, reject: (String, String) -> Unit) = resolve(emptyMap())
   fun getRunState(resolve: (Map<String, Any?>) -> Unit) = resolve(emptyMap())
   fun seekPreview(position: Long, resolve: () -> Unit, reject: (String, String) -> Unit) = resolve()
+  fun setPreviewLevels(gainDb: Double, playbackRate: Double, resolve: (Boolean) -> Unit, reject: (String, String) -> Unit) = resolve(previewMode)
   fun setPreviewPaused(paused: Boolean, resolve: () -> Unit, reject: (String, String) -> Unit) = resolve()
 
   // ACTUAL_CANCEL_STARTUP

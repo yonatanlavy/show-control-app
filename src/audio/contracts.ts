@@ -62,6 +62,10 @@ export interface NativePreviewState {
   readonly trimOutMs: number;
 }
 
+/** Where the sound goes. Native names it; the app only repeats it. */
+export const outputRoutes = ['speaker', 'wired', 'usb', 'bluetooth', 'hdmi', 'airplay', 'other'] as const;
+export type OutputRoute = typeof outputRoutes[number];
+
 /** Cue-relative place in the immutable order. Null position means the cue's beginning. */
 export interface ResumePoint {
   readonly cueId: Id;
@@ -83,6 +87,8 @@ export interface NativeRunState {
   readonly revisionId?: Id;
   readonly transportMode: 'legacyCueStack' | 'oms';
   readonly sessionPurpose?: SessionPurpose;
+  /** Observed at preparation and whenever it changes. Absent when unknown and on older bridges. It names the phone's output, never proof that a speaker or a mixer plays. */
+  readonly outputRoute?: OutputRoute;
   readonly phase: 'ready' | 'playing' | 'paused' | 'fading' | 'stopped' | 'interrupted';
   readonly selectedCueId: Id;
   readonly currentCueId: Id;
@@ -100,6 +106,10 @@ export interface NativeRunState {
   readonly resumePoint?: ResumePoint | null;
   /** Where one Back (`PREVIOUS`) leads, with the kept place. Null when there is nothing further back; absent on older bridges. */
   readonly backTarget?: ResumePoint | null;
+  /** The main song that Fade out all is fading right now; empty once it is silent or anything else starts. Absent on older bridges. */
+  readonly fadingCueId?: Id;
+  /** The song that `REPLAY` starts from its beginning: the one playing, or the one a stop or a fade has just finished. Absent on older bridges. */
+  readonly replayCueId?: Id;
   readonly countdownRemainingMs: number;
   readonly playbackRate?: number;
 }

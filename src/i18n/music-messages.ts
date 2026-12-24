@@ -10,7 +10,7 @@ export const musicEnglish = {
   'category.comedy': 'Comedy & playful moments', 'category.revelation': 'Revelation & callbacks', 'category.finale': 'Finale & applause',
   'category.bows': 'Bows & walk-off', 'category.interval': 'Reception & interval', 'category.ambient': 'Atmosphere & underscoring',
   'finder.title': 'Find the right music', 'finder.libraryTab': 'My library', 'finder.aiTab': 'AI ideas', 'finder.downloadTab': 'Download',
-  'finder.count': '{count} songs on this device', 'finder.category': 'Show moment', 'finder.categories': 'Song categories',
+  'finder.count': '{count} songs on this device', 'finder.category': 'Show moment', 
   'finder.categoryHelp': 'Choose the moments this song fits. You can select more than one.',
   'finder.preset': 'Apply this moment’s sound preset', 'finder.presetHelp': 'A rehearsal starting point: quieter under speech, stronger for entrances and finales. Check the level through your show speakers. Presets reset speed, fades and automatic playback; trims stay intact.',
   'finder.routine': 'Describe your routine', 'finder.routinePlaceholder': 'What happens, how it should feel, and where music starts or stops…',
