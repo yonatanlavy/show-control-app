@@ -33,3 +33,7 @@ it('does not write every song again when one song of a long playlist changes', a
   await store.updateCue(show.id, 'cue-7', { gainDb: -12 }); expect(writes('media_assets')).toBe(0); expect(writes('shows')).toBe(1)
   await store.importAudio(show.id, show.sets[0]!.id, pickedFile('New.mp3')); expect(writes('media_assets')).toBe(1)
 })
+it('reads a new song twice to be sure of it, not four times', async () => {
+  const { store, show } = await longPlaylist(1); phone.hashed = []
+  await store.importAudio(show.id, show.sets[0]!.id, pickedFile('Three hours.wav')); expect(phone.hashed).toHaveLength(2)
+})

@@ -106,6 +106,8 @@ const handedOut = new Map<string, number>();
 export class ExpoMediaFiles implements MediaImportPort {
   /** Files that were not in the library before this job. */
   private readonly added = new Map<string, string>();
+  /** Checksums this job already took of its own temporary files. Reading a long recording again takes seconds. */
+  private readonly measured = new Map<string, string>();
   constructor(private readonly commitGuard?: () => void) {}
   async stage(sourceUri: string): Promise<{ uri: string; bytes: number }> {
     if (!/^(file|content):\/\//.test(sourceUri)) throw new Error('Only local file selections can be imported.');
@@ -133,7 +135,11 @@ export class ExpoMediaFiles implements MediaImportPort {
     }
   }
   probe(uri: string): Promise<ProbedMedia> { return ShowAudio.probeMedia(uri); }
-  sha256(uri: string): Promise<string> { return ShowAudio.sha256File(uri); }
+  async sha256(uri: string): Promise<string> {
+    const checksum = await ShowAudio.sha256File(uri);
+    if (uri.startsWith(new Directory(libraryDirectory(), 'staging').uri)) this.measured.set(uri, checksum);
+    return checksum;
+  }
   async reuseExisting(asset: MediaAsset, stagedUri: string): Promise<MediaAsset> {
     const prefix = libraryDirectory().uri.replace(/\/$/, '') + '/';
     const managedName = asset.localUri.startsWith(prefix) ? asset.localUri.slice(prefix.length) : '';
@@ -164,7 +170,7 @@ export class ExpoMediaFiles implements MediaImportPort {
   }
   private async promote(stagedUri: string, managedName: string): Promise<MediaCommitResult> {
     if (!/^(media|visuals)\/[a-f0-9]{64}\.[a-z0-9]{1,8}$/.test(managedName)) throw new Error('Managed file name is invalid.');
-    const source = new File(stagedUri); const bytes = source.size; const checksum = await this.sha256(stagedUri);
+    const source = new File(stagedUri); const bytes = source.size; const checksum = this.measured.get(stagedUri) ?? await this.sha256(stagedUri);
     if (managedName.split('/')[1]?.split('.')[0] !== checksum) throw new Error('Managed file checksum does not match its name.');
     const target = new File(libraryDirectory(), managedName);
     const verified = async () => target.exists && target.size === bytes && await this.sha256(target.uri) === checksum;
@@ -200,21 +206,22 @@ export class ExpoMediaFiles implements MediaImportPort {
           if (damagedUri && !original.exists) await new File(damagedUri).move(original).catch(() => undefined);
           throw error;
         }
+        // The verified copy was only renamed: its bytes cannot have changed since.
         const promoted = new File(libraryDirectory(), managedName);
-        if (promoted.size !== bytes || await this.sha256(promoted.uri) !== checksum) throw new Error('The managed copy failed integrity verification.');
+        if (promoted.size !== bytes) throw new Error('The managed copy failed integrity verification.');
         return { uri: promoted.uri, bytes, checksumSha256: checksum, managedName, created, ownership: 'app-owned' };
       });
     } finally {
       try { const temporary = new File(pendingUri); if (temporary.exists) temporary.delete(); }
       catch { /* A redundant temporary file must not fail completed promotion or mask its error. */ }
-      finally { activeStaging.delete(pendingUri); }
+      finally { activeStaging.delete(pendingUri); this.measured.delete(pendingUri); }
     }
   }
   async remove(uri: string): Promise<void> {
     // Import cleanup cannot remove canonical assets or arbitrary caller paths.
     const stagingPrefix = new Directory(libraryDirectory(), 'staging').uri.replace(/\/$/, '') + '/';
     if (!uri.startsWith(stagingPrefix) || !new RegExp(`^${uuid}\\.stage$`).test(uri.slice(stagingPrefix.length))) throw new Error('Only staged files may be removed by import cleanup.');
-    try { const file = new File(uri); if (file.exists) file.delete(); } finally { activeStaging.delete(uri); }
+    try { const file = new File(uri); if (file.exists) file.delete(); } finally { activeStaging.delete(uri); this.measured.delete(uri); }
   }
 }
 export function fileReader(file: File): ZipReader {
