@@ -54,6 +54,11 @@ describe('a press with nothing to do', () => {
     expect(seek).toContain('if transportMode != "oms" { fault("SEEK_TARGET_INACTIVE", "The requested rehearsal cue is not active.") }')
     expect(seek.split('SEEK_TARGET_INACTIVE')).toHaveLength(2)
   })
+  it('is one effect too many on iPhone, which never says that the next song was refused', () => {
+    const refusal = between(ios, 'private func capacityRefusal(', '// MARK: - Gain, progress, pause, and seek')
+    expect(refusal).toContain('"type": "CAPACITY_REFUSAL"')
+    expect(refusal).toContain('if transportMode != "oms" { emitRootRefusal("CAPACITY_REFUSAL"'); expect(refusal.split('emitRootRefusal(')).toHaveLength(2)
+  })
   it('never locks an Android show from a remote, speech or the screen', () => {
     expect(between(android, 'private fun startSelectedOms(', 'private fun advanceOms(')).toContain('val id = show.cueOrder.getOrNull(selectedIndex) ?: return')
     expect(between(android, 'internal fun dispatchSemantic(', 'private fun executeSemantic(')).not.toContain('emitFault')

@@ -1567,21 +1567,9 @@ class ShowAudioService : MediaSessionService() {
     val admission = rootAdmission
     if (independent && admission != null && !rootFutureCapacity(voices.values.count { !it.belongsToMainSequence },
         pendingDelayedActions.count { it.reservationHeld && !it.mainTransport }, admission.entries.count { it.cue != null }, cues.size)) {
-      refuseRootCommand("CAPACITY_REFUSAL", "The Hit would use a voice slot reserved for the incoming cue.", cues.first().id)
+      refuseCapacity(cues, true, "The Hit would use a voice slot reserved for the incoming cue.")
     }
-    if (admittedVoiceCount + cues.size > VOICE_LIMIT) {
-      emit(
-        mapOf(
-          "type" to "CAPACITY_REFUSAL",
-          "cueId" to cues.first().id,
-          "activeVoices" to voices.size,
-          "pendingVoices" to reservedVoiceCount,
-          "requestedVoices" to cues.size,
-          "limit" to VOICE_LIMIT,
-        ),
-      )
-      refuseRootCommand("CAPACITY_REFUSAL", "The cue needs ${cues.size} voice slot(s), but only ${VOICE_LIMIT - admittedVoiceCount} remain.", cues.first().id)
-    }
+    if (admittedVoiceCount + cues.size > VOICE_LIMIT) refuseCapacity(cues, independent, "The cue needs ${cues.size} voice slot(s), but only ${VOICE_LIMIT - admittedVoiceCount} remain.")
     cues.forEach { cue ->
       if (!cue.file.isFile || !isAppOwned(cue.file)) {
         throw NativeCommandException(
@@ -1596,6 +1584,22 @@ class ShowAudioService : MediaSessionService() {
     reservedVoiceCount += cues.size
     updateActiveSignal()
     updateTransportPlayback()
+  }
+
+  /** One effect too many says only that. The next song was not refused, and "press GO again" would leave the song that plays. */
+  private fun refuseCapacity(cues: List<AudioCueSpec>, independent: Boolean, message: String): Nothing {
+    emit(
+      mapOf(
+        "type" to "CAPACITY_REFUSAL",
+        "cueId" to cues.first().id,
+        "activeVoices" to voices.size,
+        "pendingVoices" to reservedVoiceCount,
+        "requestedVoices" to cues.size,
+        "limit" to VOICE_LIMIT,
+      ),
+    )
+    if (independent && prepared?.transportMode == "oms") throw NativeCommandException("RECOVERABLE_REFUSAL", message)
+    refuseRootCommand("CAPACITY_REFUSAL", message, cues.first().id)
   }
 
   private fun admitAndScheduleGroup(show: PreparedShow, group: GroupSpec, generation: Long, origin: TriggerOrigin) {

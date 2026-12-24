@@ -1604,7 +1604,8 @@ public final class ShowAudioModule: Module {
       "activeVoices": voices.count,
       "limit": voiceLimit,
     ])
-    emitRootRefusal("CAPACITY_REFUSAL", "The cue was refused because the eight-voice safety limit is active.", cueId: cueId)
+    // One effect too many says only that. The next song was not refused, and "press GO again" would leave the song that plays.
+    if transportMode != "oms" { emitRootRefusal("CAPACITY_REFUSAL", "The cue was refused because the eight-voice safety limit is active.", cueId: cueId) }
   }
 
   // MARK: - Gain, progress, pause, and seek
