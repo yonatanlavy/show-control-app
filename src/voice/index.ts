@@ -23,6 +23,12 @@ function readBeforeStall<T>(read: Promise<T>, signal?: AbortSignal): Promise<T> 
   })]).finally(() => { clearTimeout(deadline); if (abort) signal?.removeEventListener('abort', abort); });
 }
 function modelFile(): File { return new File(Paths.document, 'speech-models', 'ggml-base.bin'); }
+function stagedFile(): File { return new File(Paths.document, 'speech-models', 'base.download'); }
+/** Closing the app during the download leaves up to 148 MB that nothing would ever read or show. */
+function dropAbandonedDownload(): void {
+  if (modelDownloadInProgress) return;
+  try { const staged = stagedFile(); if (staged.exists) staged.delete(); } catch { /* The next download replaces it. */ }
+}
 function setupStatus(status: VoiceStatus): VoiceStatus {
   // Native modelReady describes an in-memory recognizer, which is unloaded
   // while calibrating or disarmed. Setup needs the downloaded file instead.
@@ -32,7 +38,7 @@ function setupStatus(status: VoiceStatus): VoiceStatus {
 }
 export function resolveVoiceDirector() {
   return {
-    getStatus: async (): Promise<VoiceStatus> => setupStatus(await VoiceNative.getStatus()),
+    getStatus: async (): Promise<VoiceStatus> => { dropAbandonedDownload(); return setupStatus(await VoiceNative.getStatus()); },
     subscribe: (listener: (status: VoiceStatus) => void) => VoiceNative.subscribe((status) => listener(setupStatus(status))),
     calibrate: async (): Promise<VoiceStatus> => {
       if (isCriticalSessionActive()) throw new Error('editor.previewSafety');
@@ -50,7 +56,7 @@ export function resolveVoiceDirector() {
       modelDownloadInProgress = true;
       try {
       const directory = new Directory(Paths.document, 'speech-models'); directory.create({ intermediates: true, idempotent: true });
-      const staged = new File(directory, 'base.download');
+      const staged = stagedFile();
       if (staged.exists) staged.delete(); staged.create();
       const handle = staged.open(); let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
       // A server that accepts the connection but never answers is a stall too.

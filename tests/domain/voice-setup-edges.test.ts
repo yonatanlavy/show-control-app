@@ -46,3 +46,21 @@ describe('cancelling the speech download', () => {
     expect((await failure(resolveVoiceDirector().downloadModel(late.signal))).name).toBe('AbortError');
   });
 });
+
+describe('a speech download cut short when the app was closed', () => {
+  it('gives its space back when Voice is opened again', async () => {
+    mockFiles.set('base.download', 120_000_000);
+    await resolveVoiceDirector().getStatus();
+    expect([...mockFiles.keys()]).toEqual([]);
+  });
+  it('is left alone while it is still running', async () => {
+    let settle: () => void = () => undefined;
+    answer(5_000, new Promise<never>((_resolve, reject) => { settle = () => reject(new Error('The network connection was lost')); }));
+    const ended = failure(resolveVoiceDirector().downloadModel());
+    await new Promise((resolve) => { setImmediate(resolve); });
+    await resolveVoiceDirector().getStatus();
+    expect(mockFiles.get('base.download')).toBe(5_000);
+    settle(); await ended;
+    expect(mockFiles.size).toBe(0);
+  });
+});
