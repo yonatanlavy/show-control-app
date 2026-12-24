@@ -17,6 +17,8 @@ import { edgeEnglish } from './edge-messages'
 import { polishEnglish } from './polish-messages'
 import { liveEnglish } from './live-messages'
 import { playlistEnglish } from './playlist-messages'
+import { songEditorEnglish } from './song-editor-messages'
+import { stageEnglish } from './stage-messages'
 
 export const baseEnglish = {
   'common.appName': 'Show Control',
@@ -226,5 +228,5 @@ export const baseHebrew: Record<keyof typeof baseEnglish, string> = {
   'more.settings': 'הגדרות',
 }
 
-export const english = { ...baseEnglish, ...omsEnglish, ...musicEnglish, ...workflowEnglish, ...remoteEnglish, ...studioEnglish, ...backupEnglish, ...visualEnglish, ...practiceEnglish, ...refinementEnglish, ...usabilityEnglish, ...usabilityLibraryEnglish, ...usabilityEditorEnglish, ...usabilityRemoteEnglish, ...backgroundEnglish, ...historyEnglish, ...edgeEnglish, ...polishEnglish, ...liveEnglish, ...playlistEnglish }
+export const english = { ...baseEnglish, ...omsEnglish, ...musicEnglish, ...workflowEnglish, ...remoteEnglish, ...studioEnglish, ...backupEnglish, ...visualEnglish, ...practiceEnglish, ...refinementEnglish, ...usabilityEnglish, ...usabilityLibraryEnglish, ...usabilityEditorEnglish, ...usabilityRemoteEnglish, ...backgroundEnglish, ...historyEnglish, ...edgeEnglish, ...polishEnglish, ...liveEnglish, ...playlistEnglish, ...songEditorEnglish, ...stageEnglish }
 export type MessageKey = keyof typeof english

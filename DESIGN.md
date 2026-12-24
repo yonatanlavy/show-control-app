@@ -281,6 +281,8 @@ A row that opens something ends in a chevron. A row that is chosen ends in a che
 - A switch or check that is on uses the accent. Off is an empty outline in `borderStrong`.
 - A waveform fills the width of its group. What was heard is `text`, what is still to come is the accent, and what was cut away is `border`. A fine accent outline marks the part the show will play.
 - A slider has a 4 dp track, a 24 dp light thumb inside a 48 dp target, a minus and a plus, and its value in words beside its name.
+- What a slider changes follows the finger at once, in the ear or on the page, and is saved once, when it has settled. A finger that scrolls past a slider changes nothing.
+- What someone types saves itself when typing ends. Only a value that cannot be kept says so, at its own field, and only that asks before leaving.
 
 ### Sheets
 
