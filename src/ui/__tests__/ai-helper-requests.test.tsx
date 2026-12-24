@@ -4,7 +4,7 @@ import { I18nProvider, messages } from '../../i18n'
 import { DEFAULT_LIBRARY_SETTINGS } from '../../library/types'
 import { AssistantScreen, MusicScreen } from '../service-screens'
 
-const mockExecute = jest.fn(); const mockMusic = jest.fn()
+const mockExecute = jest.fn(); const mockArtwork = jest.fn(); const mockMusic = jest.fn()
 // Like the app: the work that failed is kept, and Retry in the notice runs that same work again.
 let mockFailed: (() => Promise<unknown>) | null = null
 const mockRunTask = async (work: () => Promise<unknown>) => { try { await work(); mockFailed = null; return true } catch (error) { if ((error as Error).name !== 'AbortError') mockFailed = work; return false } }
@@ -13,7 +13,7 @@ jest.mock('../AppProvider', () => ({ useApp: () => mockApp }))
 jest.mock('../library-screens', () => ({ EmptySelection: () => null, HistoryPanel: () => null, OperationStatus: () => null }))
 jest.mock('../audience-display', () => ({ AudienceDisplayPanel: () => null }))
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }), useLocalSearchParams: () => ({}) }))
-jest.mock('../../ai', () => ({ ...jest.requireActual('../../ai'), AiAssistant: { execute: (...args: unknown[]) => mockExecute(...args) }, generateMusic: (...args: unknown[]) => mockMusic(...args) }))
+jest.mock('../../ai', () => ({ ...jest.requireActual('../../ai'), AiAssistant: { execute: (...args: unknown[]) => mockExecute(...args) }, generateArtwork: (...args: unknown[]) => mockArtwork(...args), generateMusic: (...args: unknown[]) => mockMusic(...args) }))
 
 const en = messages.en
 const names = ['Walk-in', 'Prediction', 'Finale']
@@ -42,6 +42,14 @@ describe('a question that smart editing asks back', () => {
 })
 
 describe('Retry after a request that failed on the way', () => {
+  it('makes only the covers that are still missing, and does not pay again for the finished ones', async () => {
+    mockArtwork.mockResolvedValueOnce({ uri: 'file:///1.png' }).mockResolvedValueOnce({ uri: 'file:///2.png' }).mockRejectedValueOnce(offline()).mockResolvedValue({ uri: 'file:///3.png' })
+    open(<AssistantScreen />)
+    fireEvent.press(key(en['editor.media'])); fireEvent.press(key(en['ai.missingCovers']))
+    await waitFor(() => expect(mockFailed).not.toBeNull())
+    await retry(); await waitFor(() => expect(mockFailed).toBeNull())
+    expect(mockArtwork.mock.calls.map(([input]) => (input as { prompt: string }).prompt)).toEqual(['Walk-in', 'Prediction', 'Finale', 'Finale'])
+  })
   it.each(['smart editing', 'the music page'])('can be cancelled on %s, and does not start beside a new request', async (page) => {
     const request = page === 'smart editing' ? mockExecute : mockMusic
     request.mockRejectedValueOnce(offline()).mockReturnValue(new Promise(() => undefined))

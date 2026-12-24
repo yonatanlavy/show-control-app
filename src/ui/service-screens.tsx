@@ -54,14 +54,16 @@ export function AssistantScreen() {
   const cancellationRef = useCancellation()
   if (!show || !set) return <EmptySelection />
   const ensureActive = (signal: AbortSignal) => { if (signal.aborted) throw new DOMException('Cancelled', 'AbortError') }
-  const covers = async (ids: readonly string[], description: string, signal: AbortSignal) => {
+  // `finished` belongs to the request, so its Retry goes on with the covers that are still missing. Each one costs the performer's own credit.
+  const covers = async (ids: readonly string[], description: string, signal: AbortSignal, finished: Set<string>) => {
     for (const [index, id] of ids.entries()) {
+      if (finished.has(id)) continue
       ensureActive(signal); const cue = library.getSnapshot().shows.find((candidate) => candidate.id === show.id)?.cues[id]
       if (cue?.type !== 'audio') throw new Error('Song no longer exists')
       setProgress({ stage: 'generating', completed: index, total: ids.length })
       const generated = await generateArtwork({ prompt: description.trim() ? `${description}\nSong: ${cue.name}` : cue.name, signal }); ensureActive(signal)
       const visual = await library.importVisual(show.id, { sourceUri: generated.uri, displayName: `${id}-cover.png`, mimeType: generated.mimeType }, signal); ensureActive(signal)
-      if (visual) await library.updateCue(show.id, id, { artworkAssetId: visual.id }, signal)
+      if (visual) { await library.updateCue(show.id, id, { artworkAssetId: visual.id }, signal); finished.add(id) }
       setProgress({ stage: 'generating', completed: index + 1, total: ids.length })
     }
     setProgress({ stage: 'complete', completed: ids.length, total: ids.length })
@@ -78,7 +80,7 @@ export function AssistantScreen() {
     })
   }
   // Every request stands alone at the provider, so an answer goes back with all that was said before it, the question too.
-  const submit = (text = prompt) => { void perform(async (signal) => {
+  const submit = (text = prompt) => { const finished = new Set<string>(); void perform(async (signal) => {
     setAsked(text); const baseRevision = show.revisionId
     const response = await AiAssistant.execute({ show, setId: set.id, prompt: text, locale, provider: libraryState.settings.assistantProvider, model: libraryState.settings.assistantModel, signal, onProgress: setProgress }); ensureActive(signal)
     if (response.kind === 'edit' || response.kind === 'generateArtwork' || response.kind === 'generateMusic') {
@@ -87,7 +89,7 @@ export function AssistantScreen() {
     if (response.kind === 'edit') {
       if (library.getSnapshot().shows.find((candidate) => candidate.id === show.id)?.revisionId !== baseRevision) throw new Error('The playlist changed. Review it and submit the request again.')
       await library.saveShow(response.show, text, signal)
-    } else if (response.kind === 'generateArtwork') await covers(response.cueIds, text, signal)
+    } else if (response.kind === 'generateArtwork') await covers(response.cueIds, text, signal, finished)
     else if (response.kind === 'generateMusic') {
       const generated = await generateMusic({ ...response.request, locale, signal, onProgress: setProgress }); ensureActive(signal)
       await library.importAudio(show.id, set.id, { sourceUri: generated.uri, displayName: `${response.request.purpose.trim() || response.request.description?.trim().slice(0, 100) || t('music.title')}.mp3`, mimeType: generated.mimeType }, signal)
@@ -96,7 +98,7 @@ export function AssistantScreen() {
     await library.recordPrompt(show.id, { prompt: text, response: response.kind === 'answer' || response.kind === 'clarification' ? response.text : response.kind === 'edit' ? response.summary : t('progress.complete'), kind: response.kind, ...(response.kind === 'edit' || response.kind === 'generateArtwork' || response.kind === 'generateMusic' ? { beforeRevisionId: baseRevision } : {}) })
     setResult(response)
   }) }
-  const createCovers = (ids: readonly string[]) => { const beforeRevisionId = show.revisionId; const description = coverPrompt.trim() || ids.map((id) => show.cues[id]?.name ?? id).join(', ').slice(0, 8000) || t('ai.missingCovers'); void perform(async (signal) => { await library.recordPrompt(show.id, { prompt: description, response: t('progress.generating'), kind: 'generateArtwork', beforeRevisionId }); ensureActive(signal); await covers(ids, coverPrompt, signal); ensureActive(signal); await library.recordPrompt(show.id, { prompt: description, response: t('progress.complete'), kind: 'generateArtwork', beforeRevisionId }) }) }
+  const createCovers = (ids: readonly string[]) => { const finished = new Set<string>(); const beforeRevisionId = show.revisionId; const description = coverPrompt.trim() || ids.map((id) => show.cues[id]?.name ?? id).join(', ').slice(0, 8000) || t('ai.missingCovers'); void perform(async (signal) => { await library.recordPrompt(show.id, { prompt: description, response: t('progress.generating'), kind: 'generateArtwork', beforeRevisionId }); ensureActive(signal); await covers(ids, coverPrompt, signal, finished); ensureActive(signal); await library.recordPrompt(show.id, { prompt: description, response: t('progress.complete'), kind: 'generateArtwork', beforeRevisionId }) }) }
   return <AppShell current="/more" navigationRoute="/assistant"><SectionHeader title={t('ai.title')} subtitle={`${show.name} · ${set.name}`} /><OperationStatus /><SectionCard icon="sparkle" title={t('ai.provider')} caption={t('ai.keyHelp')}><Segments options={[{ value: 'openai', label: 'OpenAI' }, { value: 'anthropic', label: 'Claude' }]} selected={libraryState.settings.assistantProvider} disabled={working} onChange={(provider) => { void runTask(() => library.updateSettings({ assistantProvider: provider })) }} /><Field label={t('ai.prompt')} value={prompt} multiline disabled={working} onChange={setPrompt} /><Button label={t('ai.submit')} variant="primary" disabled={working || !prompt.trim()} state={working ? 'loading' : 'idle'} onPress={() => submit()} /><AppText tone="caption" muted>{t('ai.cancelHelp')}</AppText>{working ? <Button label={t('common.cancel')} onPress={() => cancellationRef.current?.abort()} /> : null}</SectionCard><ProgressStatus progress={progress} />
     {result && (result.kind === 'answer' || result.kind === 'clarification') ? <Surface><AppText selectable>{result.text}</AppText>{result.kind === 'clarification' ? result.choices.map((choice) => <Button key={choice} label={choice} onPress={() => submit([asked, result.text.slice(0, 1000), choice].join('\n'))} />) : null}</Surface> : result?.kind === 'edit' ? <Surface><AppText>{t('ai.savedEdit')}</AppText><AppText selectable>{result.summary}</AppText></Surface> : null}
     <Disclosure title={t('editor.media')}><SectionCard title={t('ai.missingCovers')}><Field label={t('ai.coverPrompt')} value={coverPrompt} multiline helper={t('common.optional')} disabled={working} onChange={setCoverPrompt} />{cueId && show.cues[cueId]?.type === 'audio' ? <Button label={t('ai.generateCover')} disabled={working} onPress={() => createCovers([cueId])} /> : <AppText tone="caption" muted>{t('edge.coverNeedsSong')}</AppText>}<Button label={t('ai.missingCovers')} disabled={working || !set.cueOrder.some((id) => { const cue = show.cues[id]; return cue?.type === 'audio' && !cue.artworkAssetId })} onPress={() => createCovers(set.cueOrder.filter((id) => { const cue = show.cues[id]; return cue?.type === 'audio' && !cue.artworkAssetId }))} /></SectionCard></Disclosure><PromptHistoryPanel /><Disclosure title={t('library.history')}><HistoryPanel /></Disclosure>
