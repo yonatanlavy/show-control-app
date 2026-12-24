@@ -113,6 +113,9 @@ object ShowAudioRuntime {
   private var pendingPrepare: PendingPrepare? = null
   private data class PendingPreview(val json: String, val positionMs: Long, val initialPaused: Boolean, val resolve: () -> Unit, val reject: (String, String) -> Unit)
   private var pendingPreview: PendingPreview? = null
+  /** Every press on Listen or Stop makes an earlier Listen old. */
+  private var listenPress = 0L
+  private val waitingListens = mutableListOf<() -> Unit>()
   private var pendingDiagnosticTransport = false
   fun setDiagnosticTransport(context: Context, active: Boolean) {
     val attached = synchronized(lock) {
@@ -194,6 +197,7 @@ object ShowAudioRuntime {
 
   fun shutdown(resolve: () -> Unit, reject: (String, String) -> Unit) {
     val target = synchronized(lock) {
+      listenPress++
       val attached = service; val starting = startingService
       val cancelled = if (attached == null && starting == null) {
         val pending = pendingPrepare to pendingPreview
@@ -246,6 +250,7 @@ object ShowAudioRuntime {
   fun detach(detached: ShowAudioService) {
     val failure = synchronized(lock) {
       if (service === detached) service = null
+      waitingListens.forEach { main.post(it) }; waitingListens.clear()
       if (startingService !== detached) return@synchronized null
       startingService = null
       val failed = startupFailure ?: StartupFailure("SERVICE_START_FAILED", "The native audio service stopped before initialization completed.", pendingPrepare, pendingPreview)
@@ -319,25 +324,37 @@ object ShowAudioRuntime {
   fun semantic(json: String, resolve: () -> Unit, reject: (String, String) -> Unit) { synchronized(lock) { service }?.dispatchSemantic(json, resolve, reject) ?: reject("ENGINE_NOT_PREPARED", "Prepare the run first.") }
   fun preview(context: Context, json: String, positionMs: Long, initialPaused: Boolean, emitter: (Map<String, Any?>) -> Unit, resolve: () -> Unit, reject: (String, String) -> Unit) {
     val request = PendingPreview(json, positionMs, initialPaused, resolve, reject)
-    var refused = false; var shouldStart = false
+    var refused = false; var shouldStart = false; var press = 0L
     val attached = synchronized(lock) {
+      press = ++listenPress
       val current = service
       if (startupFailure != null || current == null && (pendingPrepare != null || pendingPreview != null)) refused = true
       else { this.emitter = emitter; if (current == null) { pendingPreview = request; shouldStart = startingService == null } }
       current
     }
     if (refused) { reject("OWNER_NOT_READY", "Audio preparation or shutdown is already in progress. Try again after it finishes."); return }
-    if (attached != null) attached.previewCue(json, positionMs, initialPaused, resolve, reject)
+    if (attached != null) attached.previewCue(json, positionMs, initialPaused, resolve) { code, message ->
+      if (code == "OWNER_SHUTTING_DOWN") listenAfter(attached, press, reject) { preview(context, json, positionMs, initialPaused, emitter, resolve, reject) } else reject(code, message)
+    }
     else if (shouldStart) try { context.startService(Intent(context, ShowAudioService::class.java)) } catch (error: Exception) {
       val current = synchronized(lock) { if (pendingPreview === request) { pendingPreview = null; true } else false }
       if (current) reject("PREVIEW_START_FAILED", error.message ?: "Could not start preview.")
     }
+  }
+  /** Stop and at once Listen again: the audition before is still closing, and the new one starts as soon as it is gone. */
+  private fun listenAfter(closing: ShowAudioService, press: Long, reject: (String, String) -> Unit, again: () -> Unit) {
+    val wanted = synchronized(lock) {
+      if (service === closing) { waitingListens += { listenAfter(closing, press, reject, again) }; return }
+      press == listenPress
+    }
+    if (wanted) again() else reject("PREVIEW_CANCELLED", "A later press on Listen or Stop took its place.")
   }
   fun seekPreview(positionMs: Long, resolve: () -> Unit, reject: (String, String) -> Unit) { synchronized(lock) { service }?.seekPreview(positionMs, resolve, reject) ?: reject("NO_PREVIEW", "No preview is playing.") }
   fun setPreviewPaused(paused: Boolean, resolve: () -> Unit, reject: (String, String) -> Unit) { synchronized(lock) { service }?.setPreviewPaused(paused, resolve, reject) ?: reject("NO_PREVIEW", "No preview is playing.") }
   fun setPreviewLevels(gainDb: Double, playbackRate: Double, resolve: (Boolean) -> Unit, reject: (String, String) -> Unit) { synchronized(lock) { service }?.setPreviewLevels(gainDb, playbackRate, resolve, reject) ?: resolve(false) }
   fun stopPreview(resolve: () -> Unit) {
     val target = synchronized(lock) {
+      listenPress++
       val attached = service
       val pending = pendingPreview
       val starting = startingService?.takeIf {
