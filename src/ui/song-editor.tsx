@@ -130,6 +130,10 @@ export function SongEditor({ cue, show, set, section, onSection, onOpenSong, onC
   const typedTiming = timingChanges(savedCue, duration, timingDrafts)
   const dirty = nameDirty || notesDirty || typedTiming === null || Object.keys(typedTiming).length > 0
   const stuck = typedTiming === null || !nameFits
+  // Each typed time on its own, so the row that holds the wrong one can say so. Two cuts can also be wrong only together.
+  const misfits = typedTiming === null ? (Object.keys(timingDrafts) as TimingKey[]).filter((key) => timingChanges(savedCue, duration, { [key]: timingDrafts[key]! }) === null) : []
+  const wrong = (...keys: TimingKey[]) => typedTiming === null && (misfits.length ? keys.some((key) => misfits.includes(key)) : keys.includes('trimOutMs'))
+  const stuckSection: EditorSection = !nameFits ? 'details' : wrong('trimInMs', 'trimOutMs') ? 'audio' : 'playback'
   const editable = (orderedSong ? set.cueOrder : set.hitCueIds).filter((id) => show.cues[id]?.type === 'audio')
   const neighbour = (step: number) => editable[editable.indexOf(cue.id) + step]
   // Listening, saving and leaving here never grey the page out. Someone else's work does.
@@ -361,16 +365,16 @@ export function SongEditor({ cue, show, set, section, onSection, onOpenSong, onC
         {editable.length > 1 ? ([['previous', -1], ['next', 1]] as const).map(([direction, step]) => { const id = neighbour(step); return <IconButton key={direction} label={t(direction === 'next' ? 'editor.nextSong' : 'editor.previousSong') + (id ? ` · ${show.cues[id]!.name}` : '')} icon={direction === 'next' ? 'down' : 'up'} disabled={!id || blocked} onPress={() => { if (id) requestLeave(() => onOpenSong(id)) }} /> }) : null}</View>
       {!keyboardVisible ? <Segments keepInline={viewport.width > viewport.height} options={(['audio', 'playback', 'details'] as const).map((value) => ({ value, label: t(`use.editor.${value}`) }))} selected={section} onChange={(value) => { commit(); onSection(value); scroll.current?.scrollTo({ y: 0, animated: false }) }} /> : null}
     </View>
-    <View style={[uiStyles.row, { gap: space.md }]}><CoverTile title={draft.name} uri={artwork?.localUri} /><AppText accessibilityRole="header" accessibilityLabel={draft.name || cue.name} tone="heading" numberOfLines={2} maxFontSizeMultiplier={font.scale.stageMax} style={uiStyles.grow}>{draft.name || cue.name}</AppText></View>
+    <View style={[uiStyles.row, { gap: space.md }]}><CoverTile title={savedCue.name} uri={artwork?.localUri} /><AppText accessibilityRole="header" accessibilityLabel={draft.name || cue.name} tone="heading" numberOfLines={2} maxFontSizeMultiplier={font.scale.stageMax} style={uiStyles.grow}>{draft.name || cue.name}</AppText></View>
     {failure ? <StatusBanner title={t('studio.notSaved')} body={t('editor.savedError')} tone="warning"><Button label={t('common.retry')} disabled={blocked} onPress={retry} />{failure.reason ? <Disclosure title={t('common.diagnostics')}><AppText selectable tone="caption">{failure.reason}</AppText></Disclosure> : null}</StatusBanner> : null}
-    {/* While someone types, the field itself says what is wrong; a notice above it would push it away. */}
-    {stuck && !keyboardVisible ? <StatusBanner title={t(typedTiming === null ? 'song.stuckTime' : 'song.nameNeeded')} tone="warning"><Button label={t('workflow.discard')} disabled={blocked} onPress={discard} /></StatusBanner> : null}
+    {/* On its own tab the field, or the row it is folded into, says what is wrong. A notice above it would push it away. */}
+    {stuck && stuckSection !== section ? <StatusBanner title={t(typedTiming === null ? 'song.stuckTime' : 'song.nameNeeded')} tone="warning"><Button label={t('workflow.discard')} disabled={blocked} onPress={discard} /></StatusBanner> : null}
     {playable ? null : <StatusBanner title={t('studio.missingAudio')} body={t('song.missingHelp')} tone="warning" />}
     <View style={uiStyles.row}><View style={uiStyles.grow}><Button label={t(playing ? 'song.pause' : endingCued && !previewing ? 'song.playEnding' : 'song.play')} icon={playing ? 'pause' : 'play'} variant="primary" disabled={!playable || blocked} onPress={() => { if (playing) void own(pausePreview); else if (previewing) void own(resumePreview); else audition(false, position) }} /></View><IconButton label={t('song.stop')} icon="stop" onPress={stop} /></View>
     {section === 'audio' ? <>
       <SongPicture draft={draft} duration={duration} resting={position} previewing={previewing} playing={playing} disabled={!playable || blocked} peaks={waveform?.peaks ?? noPeaks} reading={playable && !waveform} failed={waveform?.failed === true} onRetry={() => setWaveformVersion((value) => value + 1)} onSeek={seek} onMark={mark} />
       <ValueSlider label={t('editor.volume')} value={draft.gainDb} min={Math.min(SILENT_DB, cue.gainDb)} max={topLevel} step={0.5} scale={scale} note={levelNote} formatValue={(value) => value <= SILENT_DB ? t('song.silent') : `${levels.format(value)} dB`} disabled={blocked || !playable} onSlide={(value) => setPreviewLevels(cue.id, { gainDb: value, playbackRate: rate })} onChange={(value) => settle({ gainDb: value })} />
-      <Disclosure title={t('song.trim')} summary={playable ? t('song.trimSummary', { start: clock(draft.trimInMs), end: clock(trimEnd), length: clock((trimEnd - draft.trimInMs) / rate) }) : ''}>
+      <Disclosure title={t('song.trim')} summary={wrong('trimInMs', 'trimOutMs') ? t('song.stuckTime') : playable ? t('song.trimSummary', { start: clock(draft.trimInMs), end: clock(trimEnd), length: clock((trimEnd - draft.trimInMs) / rate) }) : ''}>
         {timing('trimInMs', 'editor.trimStart')}{timing('trimOutMs', 'editor.trimEnd')}
         {trimmed ? <Button label={t('song.wholeSong')} disabled={blocked} onPress={() => { headAfterTrim({ trimInMs: 0 }); commit({ trimInMs: 0, trimOutMs: duration }) }} /> : null}
       </Disclosure>
@@ -384,11 +388,11 @@ export function SongEditor({ cue, show, set, section, onSection, onOpenSong, onC
       </View> : null}
       <SwitchRow title={t('builder.loop')} body={t(orderedSong ? 'studio.loopHelp' : 'use.editor.hitLoopEnd')} disabled={blocked} value={draft.endBehavior === 'loop'} onValueChange={(value) => save({ endBehavior: value ? 'loop' : 'stopAndReadyNext' })} />
       {legacy && orderedSong ? <SwitchRow title={t('editor.autoplay')} disabled={blocked} value={draft.endBehavior === 'autoFollow'} onValueChange={(value) => save({ endBehavior: value ? 'autoFollow' : 'stopAndReadyNext' })} /> : null}
-      <Disclosure title={t('transition.previous')} summary={startsWith}>
+      <Disclosure title={t('transition.previous')} summary={wrong('preWaitMs') ? t('song.stuckTime') : startsWith}>
         {previousSongId ? <><AppText tone="label">{t('transition.title', { name: show.cues[previousSongId]!.name })}</AppText><TransitionPicker show={show} set={set} cueId={previousSongId} disabled={blocked} onChange={(transition) => saveTransition(previousSongId, transition)} /></> : null}
         {timing('preWaitMs', 'editor.delay')}
       </Disclosure>
-      <Disclosure title={t('studio.fades')} summary={fades}>
+      <Disclosure title={t('studio.fades')} summary={wrong('fadeInMs', 'fadeOutMs') ? t('song.stuckTime') : fades}>
         {timing('fadeInMs', 'editor.fadeIn')}{timing('fadeOutMs', 'editor.fadeOut')}
         <AppText tone="label">{t('editor.curve')}</AppText><View style={uiStyles.wrap}>{(['smooth', 'linear', 'equalPower'] as const).map((curve) => <ChoiceChip key={curve} disabled={blocked} label={t(`editor.${curve}`)} selected={draft.fadeCurve === curve} onPress={() => save({ fadeCurve: curve })} />)}</View>
       </Disclosure>
