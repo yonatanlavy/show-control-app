@@ -1,5 +1,6 @@
 import type { AudioEngine, EngineCommand, EngineEvent, NativeRunState, Subscription } from '../../src/audio'
 import { createSessionClock, ShowSession } from '../../src/runtime'
+import { finishedRun } from '../../src/ui/run-screen'
 import { tenSongs } from '../support/ten-songs'
 
 /** Speaks as the phone does: a complete state with every progress report, rebuilt from nothing each time. */
@@ -49,5 +50,19 @@ describe('a song that simply plays on', () => {
     // Ten, nine … one, and then no count at all.
     expect(seconds).toEqual([10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0])
     expect(run.redraws() - before).toBe(10)
+  })
+})
+
+describe('a bare word from the player beside the complete state', () => {
+  it('does not undo the end of the show, although iPhone says "ready" once more as its last voice falls silent', async () => {
+    const run = await running(); run.engine.emit(state(10, { nextCueId: '' }))
+    run.engine.emit(state(10, { phase: 'stopped', selectedCueId: '', currentCueId: '', nextCueId: '', currentCueIndex: -1, nextCueIndex: 11, activeVoiceCount: 0, mainSequenceVoiceCount: 0 }))
+    run.engine.emit({ type: 'STATE', state: 'ready' })
+    expect(run.session.getState().phase).toBe('stopped'); expect(finishedRun(run.session.getState())).toBe(true)
+  })
+  it('does not name a wait step on GO in place of the song GO will start', async () => {
+    const run = await running(); const held = state(3, { activeVoiceCount: 0, mainSequenceVoiceCount: 0, hasPendingActions: true })
+    run.engine.emit(held); run.engine.emit({ type: 'STATE', state: 'ready' })
+    expect(run.session.getState()).toMatchObject({ phase: 'running', currentCueId: 'song-3', nextCueId: 'song-4' })
   })
 })

@@ -836,6 +836,9 @@ export class ShowSession {
         if (this.endedVoices.size > 64) this.endedVoices.delete(this.endedVoices.values().next().value as string);
         break;
       case 'STATE':
+        // A playlist's complete state always follows or comes first, and alone knows a finished show from a ready one.
+        // iPhone sends this one last when a voice falls silent, so its word would stand for good.
+        if (snapshot.transportMode === 'oms') { this.patch({ lastEvent: event }); return; }
         this.patch({ phase: event.state === 'playing' ? 'running' : event.state, lastEvent: event, ...(snapshot?.schemaVersion === 2 || this.adoptedNativeVoiceState ? {} : { activeVoiceCount: this.activeVoices.size }) });
         return;
       case 'INTERRUPTION':
