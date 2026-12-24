@@ -45,6 +45,8 @@ jobs:
           corepack enable
           corepack prepare pnpm@11.16.0 --activate
           pnpm install --frozen-lockfile
+      - name: Fetch the pinned speech recognition source
+        run: node scripts/prepare-whisper.mjs
       - name: Generate the Android project
         run: npx expo prebuild --platform android --no-install
       - name: Build the release app
