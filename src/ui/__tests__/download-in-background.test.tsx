@@ -1,4 +1,5 @@
 import { act, fireEvent, render } from '@testing-library/react-native'
+import { useEffect } from 'react'
 import { AppState } from 'react-native'
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import type { NativeRunState } from '../../audio'
@@ -26,7 +27,7 @@ jest.mock('../../ai/music-recommendations', () => ({ recommendMusic: jest.fn() }
 jest.mock('expo-router', () => ({ useRouter: () => ({ replace: jest.fn(), push: jest.fn() }), useLocalSearchParams: () => ({}) }))
 
 let app: ReturnType<typeof useApp>; let failure: ReturnType<typeof useTaskFeedback>['failure']
-function Probe() { app = useApp(); failure = useTaskFeedback().failure; return null }
+function Probe() { const value = useApp(); const feedback = useTaskFeedback(); useEffect(() => { app = value; failure = feedback.failure }, [value, feedback]); return null }
 beforeEach(() => { setCriticalSessionActive(false); Object.defineProperty(AppState, 'currentState', { configurable: true, value: 'active' }) })
 afterEach(() => { setCriticalSessionActive(false) })
 

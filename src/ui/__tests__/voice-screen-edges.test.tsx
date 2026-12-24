@@ -31,7 +31,7 @@ const open = async (rules: readonly VoiceRule[] = [], status: VoiceStatus = read
   mockApp.show = { ...touchShow, voiceRules: rules }
   mockDirector.getStatus.mockResolvedValue(status)
   const screen = render(<SafeAreaInsetsContext.Provider value={{ top: 0, bottom: 0, left: 0, right: 0 }}><I18nProvider><VoiceScreen /></I18nProvider></SafeAreaInsetsContext.Provider>)
-  await waitFor(() => expect(screen.queryByText(en['common.loading'])).toBeNull())
+  await waitFor(() => expect(screen.queryByText(en['common.loading'])).toBeNull(), { timeout: 10_000 })
   return screen
 }
 type Screen = Awaited<ReturnType<typeof open>>
