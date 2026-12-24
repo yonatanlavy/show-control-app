@@ -32,4 +32,10 @@ describe('phrases on iPhone', () => {
   it('that stop at once never wait for the pause between two commands', () => {
     expect(between(voice, 'private func recognized(', 'private func runState(')).toContain('guard now - lastAction >= 2000 || delayMs == 0 && (type == "STOP_ALL" || type == "PANIC_FADE") else {return}')
   })
+  it('wait for their turn while the sentence before is still being worked out', () => {
+    const understand = between(voice, 'private func understand(', 'private func normalize(')
+    expect(understand).toContain('guard !pending else {waiting = (window: window, heard: heard); return}')
+    expect(understand.indexOf('let next = self.waiting; self.waiting = nil')).toBeGreaterThan(understand.indexOf('bridge.transcribeSamples('))
+    expect(understand).toContain('if let next {self.understand(next.window, heard: next.heard, capturedEpoch: capturedEpoch, bridge: bridge)}')
+  })
 })

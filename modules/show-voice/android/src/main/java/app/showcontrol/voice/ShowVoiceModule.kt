@@ -30,6 +30,7 @@ import java.io.File
 import java.text.Normalizer
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.sqrt
 
 internal object WhisperNative {
@@ -126,7 +127,7 @@ internal object VoiceRuntime {
         if (NoiseSuppressor.isAvailable()) suppression = NoiseSuppressor.create(capture.audioSessionId)?.also {it.enabled = true}
         capture.startRecording(); detail = "Local voice recognition armed"; emit()
         val frame = ShortArray(1600); val speech = ArrayList<Float>(16000 * 8); var silenceFrames = 0
-        val busy = AtomicBoolean(false)
+        val waiting = AtomicReference<Triple<FloatArray, SpeechMoment, Long>?>(null)
         while (armed.get() && epoch == capturedEpoch) {
           val count = capture.read(frame, 0, frame.size); if (count <= 0) throw IllegalStateException("Microphone capture stopped")
           val level = rms(frame, count); val voiced = level > maxOf(0.012, noiseFloor * 3)
@@ -135,12 +136,12 @@ internal object VoiceRuntime {
           else noiseFloor = (noiseFloor * 0.99 + level * 0.01).coerceIn(0.002, 0.15)
           if (speech.size >= 16000 && (silenceFrames >= 5 || speech.size >= 16000 * 8)) {
             val data = speech.toFloatArray(); speech.clear(); silenceFrames = 0
-            val heard = moment(); val sequence = ++utterance
-            if (busy.compareAndSet(false, true)) worker.execute {
-              try {
-                val result = WhisperNative.transcribe(model, data, locale); val confidence = result.getOrNull(1)?.toDoubleOrNull() ?: 0.0
+            // Working out a sentence takes longer than saying the next one. The newest words wait for their turn; older ones give way.
+            if (waiting.getAndSet(Triple(data, moment(), ++utterance)) == null) worker.execute {
+              waiting.getAndSet(null)?.let { (words, heard, sequence) ->
+                val result = WhisperNative.transcribe(model, words, locale); val confidence = result.getOrNull(1)?.toDoubleOrNull() ?: 0.0
                 if (armed.get() && epoch == capturedEpoch) recognized(owner, result[0], confidence, sequence, heard)
-              } finally { busy.set(false) }
+              }
             }
           }
         }

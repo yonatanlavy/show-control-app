@@ -2,6 +2,7 @@ package app.showcontrol.voice
 
 import java.text.Normalizer
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import org.json.JSONObject
 
 internal class Intent(val action: String) {
@@ -30,6 +31,8 @@ internal class VoiceHarness(private val rules: List<JSONObject>, private val loc
   private val sent = mutableListOf<JSONObject>()
   private val owner = Context(sent)
   private val worker = Worker
+  private val waiting = AtomicReference<Triple<FloatArray, SpeechMoment, Long>?>(null)
+  // How a phrase took its turn before any could wait: with it, the checks also run against that older code and fail for the right reason.
   private val busy = AtomicBoolean(false)
   private val speech = ArrayList<Float>()
   private var silenceFrames = 0

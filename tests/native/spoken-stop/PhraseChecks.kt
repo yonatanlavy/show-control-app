@@ -46,6 +46,11 @@ internal fun phraseChecks() {
         expect(say(words, after = 400), type)
       }
     },
+    "words said while the last sentence is still being worked out" to {
+      expect(listening("en", rule("stop now", "STOP_ALL")).say("so I asked her to think of a card") { hear("stop now") }, "STOP_ALL")
+      // Only the newest words wait, so a long story never builds a queue of old wishes.
+      expect(listening("en", rule("next one", "GO"), rule("stop now", "STOP_ALL")).say("think of a card") { hear("next one"); hear("stop now") }, "STOP_ALL")
+    },
   ).mapNotNull { (name, check) -> runCatching(check).exceptionOrNull()?.let { "$name: ${it.message}" }.also { println(if (it == null) "PASS spoken phrase: $name" else "FAIL spoken phrase: $it") } }
   check(missed.isEmpty()) { missed.joinToString("\n") }
 }

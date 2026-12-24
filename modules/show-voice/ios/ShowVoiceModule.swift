@@ -22,6 +22,7 @@ public final class ShowVoiceModule: Module {
   private var silenceFrames = 0
   private var noiseFloor: Float = 0.005
   private var pending = false
+  private var waiting: (window: [Float], heard: SpeechMoment)?
   private var awaitingReceipts: [String: String] = [:]
   private var tapped = false
   private var microphoneRouteIdentity: String?
@@ -148,7 +149,7 @@ public final class ShowVoiceModule: Module {
     let input = engine.inputNode; let source = input.outputFormat(forBus: 0)
     guard let destination = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false),
           let converter = AVAudioConverter(from: source, to: destination) else {throw VoiceError.noMicrophone}
-    captureLock.lock(); armed = true; samples.removeAll(); pending = false; silenceFrames = 0; captureLock.unlock()
+    captureLock.lock(); armed = true; samples.removeAll(); pending = false; waiting = nil; silenceFrames = 0; captureLock.unlock()
     input.installTap(onBus: 0, bufferSize: 4096, format: source) { [weak self] buffer, _ in
       guard let self else {return}
       let capacity = AVAudioFrameCount(ceil(Double(buffer.frameLength) * 16000 / source.sampleRate) + 32)
@@ -172,17 +173,25 @@ public final class ShowVoiceModule: Module {
     if voiced || !samples.isEmpty {samples.append(contentsOf: frame)} else {noiseFloor = max(0.002, min(0.15, noiseFloor * 0.99 + level * 0.01))}
     guard samples.count >= 16000 && (silenceFrames >= 8000 || samples.count >= 128000) else {captureLock.unlock(); return}
     let window = samples; samples.removeAll(); silenceFrames = 0
-    guard !pending else {captureLock.unlock(); return}; pending = true; captureLock.unlock()
+    captureLock.unlock()
     DispatchQueue.main.async {
-      let heard = self.moment(); let language = self.locale
-      self.inference.async {
-        let data = window.withUnsafeBufferPointer {Data(buffer: $0)}
-        let result = bridge.transcribeSamples(data, language: language)
-        DispatchQueue.main.async {
-          self.captureLock.lock(); self.pending = false; self.captureLock.unlock()
-          guard self.armed, self.epoch == capturedEpoch else {return}
-          self.recognized(result["text"] as? String ?? "", confidence: (result["confidence"] as? NSNumber)?.doubleValue ?? 0, heard: heard)
-        }
+      let heard = self.moment()
+      self.understand(window, heard: heard, capturedEpoch: capturedEpoch, bridge: bridge)
+    }
+  }
+  /// Main queue only. Working out a sentence takes longer than saying the next one. The newest words wait for their turn; older ones give way.
+  private func understand(_ window: [Float], heard: SpeechMoment, capturedEpoch: Int, bridge: SCWhisperBridge) {
+    guard armed, epoch == capturedEpoch else {return}
+    guard !pending else {waiting = (window: window, heard: heard); return}
+    pending = true; let language = locale
+    inference.async {
+      let data = window.withUnsafeBufferPointer {Data(buffer: $0)}
+      let result = bridge.transcribeSamples(data, language: language)
+      DispatchQueue.main.async {
+        guard self.armed, self.epoch == capturedEpoch else {return}
+        self.pending = false; let next = self.waiting; self.waiting = nil
+        self.recognized(result["text"] as? String ?? "", confidence: (result["confidence"] as? NSNumber)?.doubleValue ?? 0, heard: heard)
+        if let next {self.understand(next.window, heard: next.heard, capturedEpoch: capturedEpoch, bridge: bridge)}
       }
     }
   }
