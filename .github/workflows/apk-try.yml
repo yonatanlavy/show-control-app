@@ -15,8 +15,12 @@ concurrency:
 
 jobs:
   try:
-    name: Try it on an emulator
+    name: Try it on an emulator (${{ matrix.part }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [fresh, update]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -51,18 +55,16 @@ jobs:
           P
           for i in $(seq 1 30); do adb shell touch /sdcard/Download/ready 2>/dev/null && break; sleep 3; done
           for f in "01 Opening" "02 Closer"; do adb push "$f.wav" "/sdcard/Download/$f.wav"; done
+          adb shell ime disable com.android.inputmethod.latin/.LatinIME || true
           adb shell cmd connectivity airplane-mode enable
           adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0
           adb shell content call --uri content://media/ --method scan_volume --arg external_primary > /dev/null || true
-      - name: Open a fresh copy and play a show
-        run: OUT=shots/fresh python3 -u try/fresh.py
-      - name: Install over a copy of 15 December that already holds a show
-        if: always()
-        run: OUT=shots/update python3 -u try/update.py
+      - name: Try it
+        run: OUT=shots/${{ matrix.part }} python3 -u try/${{ matrix.part }}.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shots
+          name: shots-${{ matrix.part }}
           path: |
             shots
             emulator.log

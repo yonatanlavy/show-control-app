@@ -6,8 +6,9 @@ start(); time.sleep(6); see('opened')
 tap('Start building'); time.sleep(2)
 tap('Import local audio', exact=True); pick(['01 Opening.wav', '02 Closer.wav']); see('songs')
 tap('Run', exact=True); time.sleep(3); see('run')
-for label in ('Start show', 'Start the show', 'Prepare', 'Get ready', 'Allow', 'Start show'):
-    if tap(label, 4, must=False): time.sleep(3); see('after-' + label.replace(' ', '-'))
-if tap('GO', 6, exact=True, must=False) or tap('GO', 4, must=False):
-    time.sleep(3); see('playing'); print('SOUND PLAYING:', sound()); time.sleep(4); see('playing-later')
+tap('Yes, I rehearsed it'); time.sleep(1); tap('Start show', exact=True); time.sleep(4); see('ready')
+for label in ('Allow', 'While using the app'): tap(label, 2, must=False)
+if tap('GO', 8, must=False):
+    time.sleep(2); print('SOUND PLAYING:', sound()); see('playing'); tap('GO', 8, must=False); time.sleep(3); print('SOUND AFTER THE NEXT GO:', sound()); see('second-song')
+    tap('Stop all', 6, must=False, hold=1200); time.sleep(2); print('SOUND AFTER STOP:', sound()); see('stopped')
 finish(0)
