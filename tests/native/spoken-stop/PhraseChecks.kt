@@ -27,6 +27,9 @@ internal fun phraseChecks() {
       expect(listening("ja", rule("音楽", "GO")).say("（音楽）"))
       expect(listening("he", rule("מוזיקה", "GO")).say("מוזיקה, בבקשה"), "GO")
       expect(listening("en", rule("stop now", "STOP_ALL")).say("[Music] Stop now!"), "STOP_ALL")
+      // Words over a song can be written between notes. They start nothing, but a stop said there still counts.
+      expect(listening("en", rule("stop now", "STOP_ALL")).say("♪ Stop now ♪"), "STOP_ALL"); expect(listening("he", rule("די", "PANIC_FADE")).say("♪ די ♪"), "PANIC_FADE")
+      expect(listening("en", rule("go on", "GO")).say("♪ Go on ♪"))
     },
     "a longer phrase that contains another rule's phrase" to {
       val rules = arrayOf(rule("stop", "STOP_ALL"), rule("stop the music", "PANIC_FADE"))

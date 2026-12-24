@@ -207,16 +207,22 @@ public final class ShowVoiceModule: Module {
   private func moment() -> SpeechMoment { SpeechMoment(generation: generation, song: selectedCue, commands: acceptedCommands) }
   /// What is heard besides speech is written down as [Music] or (applause). The song itself must not start the rule for the word "music".
   private let namedSounds = #"\[[^\]]*\]|\([^)]*\)|（[^）]*）|【[^】]*】|\*[^*]*\*|♪[^♪]*♪"#
+  private func stopsAtOnce(_ rule: [String: Any]) -> Bool {
+    let type = (rule["action"] as? [String: Any])?["type"] as? String
+    return (type == "STOP_ALL" || type == "PANIC_FADE") && rule["delayMs"] as? Int ?? 0 == 0
+  }
   private func recognized(_ text: String, confidence: Double, heard: SpeechMoment) {
     let now = ProcessInfo.processInfo.systemUptime * 1000
     emit(["transcript": String(text.prefix(1000)), "confidence": confidence, "monotonicMs": now])
     guard confidence >= 0.45, generation >= 0 else {return}
     let phrase = " " + normalize(text.replacingOccurrences(of: namedSounds, with: " ", options: .regularExpression)) + " "
+    // Words said over a song can be written between notes, like sung ones. Those start nothing, but a stop must still be heard.
+    let overMusic = " " + normalize(text.replacingOccurrences(of: "♪", with: " ").replacingOccurrences(of: namedSounds, with: " ", options: .regularExpression)) + " "
     func whole(_ words: String) -> String { locale == "ja" ? words : " " + words + " " }
     let said: [(rule: [String: Any], words: String)] = rules.compactMap {rule in
       let scope = rule["cueId"] as? String
       guard scope == nil || scope == heard.song else {return nil}
-      let words = (rule["phrases"] as? [String] ?? []).map {normalize($0)}.filter {!$0.isEmpty && phrase.contains(whole($0))}
+      let words = (rule["phrases"] as? [String] ?? []).map {normalize($0)}.filter {!$0.isEmpty && (stopsAtOnce(rule) ? overMusic : phrase).contains(whole($0))}
       return words.max {$0.count < $1.count}.map {(rule: rule, words: $0)}
     }
     let scoped = said.filter {$0.rule["cueId"] as? String != nil}

@@ -186,14 +186,17 @@ internal object VoiceRuntime {
   private fun normalized(value: String) = Normalizer.normalize(value.lowercase(java.util.Locale.ROOT), if (locale == "ja") Normalizer.Form.NFKC else Normalizer.Form.NFKD).replace(Regex("[\\p{M}\\p{Cf}]"), "").replace(Regex("[\\p{P}\\p{S}]"), " ").replace(Regex("\\s+"), if (locale == "ja") "" else " ").trim()
   /** What is heard besides speech is written down as [Music] or (applause). The song itself must not start the rule for the word "music". */
   private val namedSounds = Regex("\\[[^\\]]*\\]|\\([^)]*\\)|（[^）]*）|【[^】]*】|\\*[^*]*\\*|♪[^♪]*♪")
+  private fun stopsAtOnce(rule: JSONObject) = rule.getJSONObject("action").getString("type") in listOf("STOP_ALL", "PANIC_FADE") && rule.optLong("delayMs") == 0L
   private fun recognized(context: Context, text: String, confidence: Double, sequence: Long, heard: SpeechMoment) {
     emit(mapOf("transcript" to text.take(1000), "confidence" to confidence, "monotonicMs" to SystemClock.elapsedRealtime()))
     if (confidence < 0.45 || runGeneration < 0) return
     val utteranceText = " ${normalized(text.replace(namedSounds, " "))} "
+    // Words said over a song can be written between notes, like sung ones. Those start nothing, but a stop must still be heard.
+    val overMusic = " ${normalized(text.replace("♪", " ").replace(namedSounds, " "))} "
     fun whole(words: String) = if (locale == "ja") words else " $words "
     val said = rules.mapNotNull { rule -> val scope = rule.optString("cueId"); if (scope.isNotEmpty() && scope != heard.song) null else {
       val phrases = rule.optJSONArray("phrases"); (0 until (phrases?.length() ?: 0)).map { normalized(phrases!!.getString(it)) }
-        .filter { it.isNotEmpty() && utteranceText.contains(whole(it)) }.maxByOrNull { it.length }?.let { rule to it }
+        .filter { it.isNotEmpty() && (if (stopsAtOnce(rule)) overMusic else utteranceText).contains(whole(it)) }.maxByOrNull { it.length }?.let { rule to it }
     } }
     if (said.isEmpty()) return
     val scoped = said.filter {it.first.optString("cueId").isNotEmpty()}; val matches = if (scoped.isNotEmpty()) scoped else said
@@ -203,8 +206,7 @@ internal object VoiceRuntime {
     val now = SystemClock.elapsedRealtime()
     val rule = candidates[0]; val command = JSONObject(rule.getJSONObject("action").toString())
     // The pause between two commands swallows an echo of the same words. It must never swallow a stop.
-    val stopsNow = command.getString("type") in listOf("STOP_ALL", "PANIC_FADE") && rule.optLong("delayMs") == 0L
-    if (!stopsNow && now - lastActionMs < 2000) return
+    if (!stopsAtOnce(rule) && now - lastActionMs < 2000) return
     if (!phraseStillCounts(heard, moment(), command.getString("type"), rule.optLong("delayMs"))) return
     lastActionMs = now
     command.put("delayMs", rule.optLong("delayMs")); command.put("eventId", "voice:$epoch:$sequence"); command.put("generation", heard.generation)

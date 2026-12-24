@@ -19,6 +19,9 @@ describe('phrases on iPhone', () => {
     expect(between(voice, 'private func recognized(', 'private func runState(')).toContain('normalize(text.replacingOccurrences(of: namedSounds, with: " ", options: .regularExpression))')
     for (const heard of ['[Music]', '(audience applause)', '（音楽）', '【拍手】', '♪ la la ♪', '*music*']) expect(heard.replace(new RegExp(described!, 'g'), '')).toBe('')
     expect('stop now'.replace(new RegExp(described!, 'g'), '')).toBe('stop now')
+    // Words over a song can stand between notes. A stop said there still counts, on both phones.
+    expect(kotlin).toContain('text.replace("♪", " ").replace(namedSounds, " ")'); expect(kotlin).toContain('(if (stopsAtOnce(rule)) overMusic else utteranceText).contains(whole(it))')
+    expect(voice).toContain('text.replacingOccurrences(of: "♪", with: " ").replacingOccurrences(of: namedSounds'); expect(voice).toContain('(stopsAtOnce(rule) ? overMusic : phrase).contains(whole($0))')
   })
   it('go to the longest phrase that was said, not to a refusal', () => {
     const recognized = between(voice, 'private func recognized(', 'private func runState(')
