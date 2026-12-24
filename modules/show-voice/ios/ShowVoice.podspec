@@ -15,5 +15,5 @@ Pod::Spec.new do |s|
   s.vendored_frameworks = '../vendor/whisper.cpp/build-apple/whisper.xcframework'
   s.frameworks = 'AVFoundation', 'Accelerate', 'Metal'
   s.libraries = 'c++'
-  s.pod_target_xcconfig = { 'CLANG_CXX_LANGUAGE_STANDARD' => 'c++17', 'HEADER_SEARCH_PATHS' => '$(inherited) "${PODS_TARGET_SRCROOT}/../vendor/whisper.cpp/include"' }
+  s.pod_target_xcconfig = { 'CLANG_CXX_LANGUAGE_STANDARD' => 'c++17', 'HEADER_SEARCH_PATHS' => '$(inherited) "${PODS_TARGET_SRCROOT}/../vendor/whisper.cpp/include" "${PODS_TARGET_SRCROOT}/../vendor/whisper.cpp/ggml/include"' }
 end
