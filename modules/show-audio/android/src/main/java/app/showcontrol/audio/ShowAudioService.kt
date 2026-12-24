@@ -982,7 +982,7 @@ class ShowAudioService : MediaSessionService() {
       try {
         require(gainDb.isFinite() && playbackRate.isFinite() && playbackRate in 0.7..2.0) { "The audition needs a finite level and a speed from 0.7 to 2." }
         val cue = voice.cue.copy(gain = cueGain(gainDb), playbackRate = playbackRate)
-        voice.envelope.changeCueLevels(cue.gain, cue.fadeInMs, fadeOutStart(cue), cue.fadeOutMs, playbackRate)
+        voice.envelope.changeCueLevels(cue.gain, cue.fadeInMs, fadeOutStart(cue), ownFadeOutMs(cue), playbackRate)
         voice.player.playbackParameters = PlaybackParameters(playbackRate.toFloat(), 1f)
         main.post { resolve(true) }
       } catch (error: Exception) { main.post { reject("PREVIEW_FAILED", error.message ?: "Cannot change the audition.") } }
@@ -1765,6 +1765,10 @@ class ShowAudioService : MediaSessionService() {
     return (effectiveDurationMs - (cue.fadeOutMs * cue.playbackRate).toLong()).coerceAtLeast(0)
   }
 
+  /** A sound shorter than its fade-out spends all of itself fading. Without this limit it would end in the middle of the fade, as a cut. */
+  private fun ownFadeOutMs(cue: AudioCueSpec): Long =
+    minOf(cue.fadeOutMs, (((cue.trimOutMs ?: cue.sourceDurationMs) - cue.trimInMs).coerceAtLeast(0) / cue.playbackRate).toLong())
+
   /** Quiet players stay outside active voices, events, visuals and system clocks. */
   private fun createVoice(cue: AudioCueSpec, origin: TriggerOrigin, rootEpoch: Long?, voiceId: String = UUID.randomUUID().toString()): Voice {
     val envelope = PcmGainEnvelopeProcessor(interruptionGate)
@@ -1772,7 +1776,7 @@ class ShowAudioService : MediaSessionService() {
       baseGain = cue.gain,
       fadeInMs = cue.fadeInMs,
       fadeOutStartMs = fadeOutStart(cue),
-      fadeOutDurationMs = cue.fadeOutMs,
+      fadeOutDurationMs = ownFadeOutMs(cue),
       curve = cue.curve,
       rate = cue.playbackRate,
     )
