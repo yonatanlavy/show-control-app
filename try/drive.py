@@ -52,7 +52,12 @@ def session():
     keep = [l for l in lines if l.startswith('state=PlaybackState') or l.startswith('metadata:')]
     return ' || '.join(re.sub(r'actions=.*', '', l)[:220] for l in keep) or 'no session'
 def place(label, exact=False):
-    n = wait(label, 10, exact); return ((n['box'][0] + n['box'][2]) // 2, (n['box'][1] + n['box'][3]) // 2) if n else None
+    """Where a key is, also while it is not open yet."""
+    for _ in range(8):
+        for n in nodes():
+            for t in (n['text'], n['desc']):
+                if t and (t == label if exact else label.lower() in t.lower()): return ((n['box'][0] + n['box'][2]) // 2, (n['box'][1] + n['box'][3]) // 2)
+        time.sleep(1)
 def press(spot, name):
     adb('shell', 'input', 'tap', str(spot[0]), str(spot[1])); print('pressed', name, flush=True)
 def crashed():
