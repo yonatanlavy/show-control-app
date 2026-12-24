@@ -49,6 +49,11 @@ describe('a press with nothing to do', () => {
     const refused = remote.indexOf('if transportMode == "oms", paused { throw recoverableRefusal() }')
     expect(refused).toBeGreaterThan(0); expect(remote.indexOf('trigger(id,')).toBeGreaterThan(refused)
   })
+  it('is a jump in an iPhone rehearsal after the song has ended', () => {
+    const seek = between(ios, 'private func seek(_ command:', '// MARK: - Scheduling and selection')
+    expect(seek).toContain('if transportMode != "oms" { fault("SEEK_TARGET_INACTIVE", "The requested rehearsal cue is not active.") }')
+    expect(seek.split('SEEK_TARGET_INACTIVE')).toHaveLength(2)
+  })
   it('never locks an Android show from a remote, speech or the screen', () => {
     expect(between(android, 'private fun startSelectedOms(', 'private fun advanceOms(')).toContain('val id = show.cueOrder.getOrNull(selectedIndex) ?: return')
     expect(between(android, 'internal fun dispatchSemantic(', 'private fun executeSemantic(')).not.toContain('emitFault')

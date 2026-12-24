@@ -2034,7 +2034,8 @@ public final class ShowAudioModule: Module {
     // Audition owns an isolated player; rehearsal owns only the primary main voice.
     let selected = voices.values.filter { $0.cueId == cueId && (previewMode || ($0.mainTransport && $0.id == mainVoiceId)) }
     guard !selected.isEmpty else {
-      fault("SEEK_TARGET_INACTIVE", "The requested rehearsal cue is not active.")
+      // The song ended while the finger was still on its way, for example after the first of two quick jumps near its end. There is nothing left to move.
+      if transportMode != "oms" { fault("SEEK_TARGET_INACTIVE", "The requested rehearsal cue is not active.") }
       return false
     }
     for voice in selected {

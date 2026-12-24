@@ -2265,7 +2265,8 @@ class ShowAudioService : MediaSessionService() {
     // Rehearsal seeks address only the currently admitted primary main voice.
     val selected = voices.values.filter { it.cue.id == cueId && isPrimaryMainVoice(it.id, mainVoiceId, it.mayAutoFollowMainStack) }
     if (selected.isEmpty()) {
-      throw NativeCommandException("CUE_NOT_ACTIVE", "Cue $cueId is not active and cannot be sought.")
+      // The song ended while the finger was still on its way, for example after the first of two quick jumps near its end. There is nothing left to move.
+      throw NativeCommandException(if (prepared?.transportMode == "oms") "RECOVERABLE_REFUSAL" else "CUE_NOT_ACTIVE", "Cue $cueId is not active and cannot be sought.")
     }
     selected.forEach {
       val source = positionMs.coerceIn(it.cue.trimInMs, (it.cue.trimOutMs ?: it.cue.sourceDurationMs) - 1)
