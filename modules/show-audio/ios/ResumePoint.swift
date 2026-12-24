@@ -93,3 +93,9 @@ func backTarget(selectedIndex: Int, mainActive: Bool, undo: BackTarget?, placeAr
   if placeArmed { return BackTarget(index: selectedIndex) }
   return selectedIndex > 0 ? BackTarget(index: selectedIndex - 1) : nil
 }
+
+/// The clock looks at a song 40 times a second to catch its end, but tells the screen, the pictures and the voice control ten times, as Android
+/// does. The 5 ms are what a timer may come early or late; without them every telling would wait for one look more.
+func clockIsDue(last: Double, now: Double) -> Bool {
+  return now - last >= 0.095
+}

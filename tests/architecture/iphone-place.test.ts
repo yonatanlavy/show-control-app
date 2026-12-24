@@ -29,6 +29,15 @@ describe('the place of a song on iPhone', () => {
     // The graph really has one rate for every song.
     expect(ios).toContain('engine.connect(slot.player, to: slot.timePitch, format: nil)')
   })
+  it('is told ten times a second, however often the clock looks', () => {
+    const due = swiftPolicy('modules/show-audio/ios/ResumePoint.swift', 'clockIsDue') as (last: number, now: number) => boolean
+    const told = (late: (tick: number) => number) => { let last = 0; let count = 0; for (let tick = 1; tick <= 400; tick += 1) { const now = 100 + tick * 0.025 + late(tick); if (due(last, now)) { last = now; count += 1 } } return count }
+    expect(told(() => 0)).toBe(100); expect(told((tick) => tick % 3 === 0 ? 0.004 : 0)).toBe(100)
+    const tick = between(ios, 'private func tickProgressClock(', 'private func emitProgress(')
+    expect(ios).toContain('repeating: .milliseconds(25)'); expect(tick).toContain('if clockIsDue(last: lastTickStateAt, now: now) { lastTickStateAt = now; emitRunState() }')
+    // Apart from that only the last look, when nothing plays any more.
+    expect(tick.match(/emitRunState\(\)/g)).toHaveLength(2); expect(tick).toMatch(/stopProgressTimer\(\)\n\s*emitRunState\(\)\n\s*emitStateAfterVoiceChange\(\)/)
+  })
   it('is shown at once after a jump in a paused rehearsal', () => {
     // The running clock stays silent in a pause, so the jump itself has to say where it went.
     expect(between(ios, 'private func tickProgressClock(', 'private func emitProgress(')).toContain('guard !paused else { return }')

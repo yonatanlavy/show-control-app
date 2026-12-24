@@ -202,6 +202,7 @@ public final class ShowAudioModule: Module {
   private var rootAdmission: RootAdmission?
   private var lastRootRefusal: [String: String]?
   private var progressTimer: DispatchSourceTimer?
+  private var lastTickStateAt: TimeInterval = 0
   private var interruptionObserver: NSObjectProtocol?
   private var routeObserver: NSObjectProtocol?
   private var mediaResetObserver: NSObjectProtocol?
@@ -1936,12 +1937,13 @@ public final class ShowAudioModule: Module {
          let outgoing = cues[voice.cueId], outgoing["crossfadeEnabled"] as? Bool == true,
          let incoming = cues[cueOrder[selectedIndex + 1]], incoming["autoPlay"] as? Bool == true,
          (duration - position) / voice.playbackRate <= number(incoming, "preWaitMs").doubleValue + number(outgoing, "crossfadeMs", default: 2000).doubleValue { advanceOms() }
-      if now - voice.lastProgressEventAt >= 0.1 { emitProgress(voice, position: position, at: now) }
+      if clockIsDue(last: voice.lastProgressEventAt, now: now) { emitProgress(voice, position: position, at: now) }
     }
-    emitRunState()
+    if clockIsDue(last: lastTickStateAt, now: now) { lastTickStateAt = now; emitRunState() }
 
     if voices.isEmpty && pendingActions.isEmpty && suspendedActions.isEmpty {
       stopProgressTimer()
+      emitRunState()
       emitStateAfterVoiceChange()
     }
   }
