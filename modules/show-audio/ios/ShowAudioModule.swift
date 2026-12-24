@@ -1640,14 +1640,16 @@ public final class ShowAudioModule: Module {
 
     for voice in selected {
       let current = currentEnvelopeGain(voice, at: now)
+      let left = voice.envelope.flatMap { $0.to < $0.from ? $0.startedAt + $0.duration - now : nil }
+      let seconds = fadeOutSeconds(wanted: duration, left: left)
       voice.cueFadeOutStarted = true
-      if duration == 0 {
+      if seconds == 0 {
         cancelGainEnvelope(voice, settingGainTo: 0)
         if stopAtEnd { removeVoice(voice.id, emitEnd: true) }
       } else {
         scheduleGainEnvelope(
           voice,
-          milliseconds: duration * 1_000,
+          milliseconds: seconds * 1_000,
           from: current,
           to: 0,
           curve: curve,

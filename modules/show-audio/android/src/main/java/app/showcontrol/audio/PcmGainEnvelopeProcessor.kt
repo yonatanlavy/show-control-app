@@ -140,13 +140,17 @@ internal class PcmGainEnvelopeProcessor(private val interruptionGate: AudioInter
 
   fun scheduleFadeToSilence(durationMs: Long, curve: Curve, onComplete: (() -> Unit)? = null) {
     val nowFrame = renderedFrames.get()
-    val from = multiplierAt(nowFrame, liveEnvelope.get())
+    val running = liveEnvelope.get()
+    val from = multiplierAt(nowFrame, running)
+    val wantedMs = (durationMs.coerceAtLeast(0) * playbackRate.get()).roundToLong()
+    // Every live fade ends in silence. A second one, like an impatient second press, may end it sooner but never later.
+    val leftMs = running?.let { (it.durationMs - (nowFrame - it.startFrame) * 1_000 / configuredSampleRate.get().coerceAtLeast(1)).coerceAtLeast(0) }
     liveEnvelope.set(
       LiveEnvelope(
         startFrame = nowFrame,
         fromMultiplier = from,
         toMultiplier = 0f,
-        durationMs = (durationMs.coerceAtLeast(0) * playbackRate.get()).roundToLong(),
+        durationMs = minOf(wantedMs, leftMs ?: wantedMs),
         curve = curve,
         completion = AtomicReference(onComplete),
       ),
