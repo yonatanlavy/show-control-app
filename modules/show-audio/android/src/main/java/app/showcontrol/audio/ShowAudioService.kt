@@ -1733,7 +1733,7 @@ class ShowAudioService : MediaSessionService() {
           if (pending.rootEpoch != null) safeStopInternal("root_action_failed", true)
           emitFault(code, message)
         }
-        if (voices.isEmpty() && reservedVoiceCount == 0) abandonAudioFocus()
+        releaseIdleFocus()
         emitAuthoritativeState()
       }
     }
@@ -1764,7 +1764,7 @@ class ShowAudioService : MediaSessionService() {
       startVoice(cue, generation, origin, startAtMs, onStarted)
     } finally {
       consumeVoiceReservation(reservation)
-      if (voices.isEmpty() && reservedVoiceCount == 0) abandonAudioFocus()
+      releaseIdleFocus()
     }
   }
 
@@ -2110,7 +2110,7 @@ class ShowAudioService : MediaSessionService() {
       }
     }
     selected.forEach(::cancelDelayedAction)
-    if (voices.isEmpty() && reservedVoiceCount == 0) abandonAudioFocus()
+    releaseIdleFocus()
     checkRootCompletion()
   }
 
