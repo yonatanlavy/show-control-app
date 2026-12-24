@@ -26,7 +26,7 @@ function result(kind: BackupResult['kind'], shows: readonly Show[], files: numbe
 export async function shareLibraryBackup(uri: string, options: BackupOptions = {}): Promise<void> {
   checkBackupCancelled(options.signal);
   const prefix = new Directory(libraryDirectory(), 'backups').uri.replace(/\/$/, '') + '/';
-  if (!uri.startsWith(prefix) || !/^Show-Control-\d{4}-\d{2}-\d{2}-[a-f0-9-]{36}\.zip$/.test(uri.slice(prefix.length))) throw new Error('Backup must be a complete app-owned archive.');
+  if (!uri.startsWith(prefix) || !savedArchive.test(uri.slice(prefix.length))) throw new Error('Backup must be a complete app-owned archive.');
   const file = new File(uri); if (!file.exists || file.size < 22) throw new Error('BACKUP_FILE_MISSING: Saved backup is missing. Create a new backup.');
   progress(options, 'sharing');
   if (!await Sharing.isAvailableAsync()) throw new Error('Backup was saved, but file sharing is unavailable on this device.');
@@ -39,8 +39,16 @@ export async function exportLibraryBackup(snapshot: LibrarySnapshot, options: Ba
   const finishJob = beginFileJob();
   try { return await buildLibraryBackup(snapshot, options); } finally { finishJob(); }
 }
+const savedArchive = /^Show-Control-\d{4}-\d{2}-\d{2}-[a-f0-9-]{36}\.zip$/;
+/** Each ZIP is as big as the library and only the newest can be shared again. The one before it stays, in case it is still being sent. */
+function removeOlderBackups(): void {
+  try {
+    const saved = new Directory(libraryDirectory(), 'backups').list().flatMap((entry) => entry instanceof File && savedArchive.test(entry.name) ? [{ entry, at: entry.info().modificationTime ?? 0 }] : []);
+    for (const { entry } of saved.sort((a, b) => b.at - a.at).slice(1)) entry.delete();
+  } catch { /* An old copy that cannot be removed must not stop a new backup. */ }
+}
 async function buildLibraryBackup(snapshot: LibrarySnapshot, options: BackupExportOptions): Promise<string> {
-  ensureLibraryDirectories();
+  ensureLibraryDirectories(); removeOlderBackups();
   const manifest = makeLibraryManifest(snapshot.shows, snapshot.controllerProfiles, snapshot.settings, snapshot.selectedShowId, snapshot.selectedSetId, randomUUID());
   const text = strToU8(JSON.stringify(manifest));
   if (text.length > ZIP_LIMITS.maxManifestBytes) throw new Error('Backup metadata exceeds the safety limit.');

@@ -1,7 +1,7 @@
-import { unlinkSync } from 'node:fs'
+import { unlinkSync, utimesSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { createLibraryStore } from '../../src/library/store'
-import { pickedFile, startPhone, stopPhone } from '../support/phone-storage'
+import { pickedFile, startPhone, stopPhone, stored } from '../support/phone-storage'
 
 jest.mock('expo-crypto', () => ({ randomUUID: () => jest.requireActual<typeof import('node:crypto')>('node:crypto').randomUUID() }))
 jest.mock('expo-file-system', () => jest.requireActual<typeof import('../support/phone-storage')>('../support/phone-storage').fileSystem())
@@ -35,5 +35,16 @@ describe('what a backup holds', () => {
     const utc = jest.spyOn(Date.prototype, 'toISOString').mockReturnValue('2026-12-23T22:30:00.000Z')
     try { const { store } = await library('Walk-in.mp3'); expect(await store.exportBackup({ share: false })).toMatch(/\/Show-Control-2026-12-24-[a-f0-9-]{36}\.zip$/) }
     finally { [...local, utc].forEach((spy) => spy.mockRestore()) }
+  })
+})
+
+describe('room on the phone', () => {
+  it('keeps the newest backup and the one before it, not every backup ever made', async () => {
+    const { store } = await library('Walk-in.mp3'); const made: string[] = []
+    for (let day = 1; day <= 5; day += 1) {
+      const uri = await store.exportBackup({ share: false }); made.push(uri.split('/').at(-1)!)
+      const saved = new Date(Date.now() - (10 - day) * 86_400_000); utimesSync(fileURLToPath(uri), saved, saved)
+    }
+    expect(stored('backups').sort()).toEqual(made.slice(-2).sort())
   })
 })
