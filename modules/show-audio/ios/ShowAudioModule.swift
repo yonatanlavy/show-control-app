@@ -1927,7 +1927,11 @@ public final class ShowAudioModule: Module {
       return
     }
     let now = monotonicNow
-    guard !paused else { return }
+    // Nothing moves in a pause, and a pause can last an hour. Resume starts the clock again.
+    guard !paused else {
+      stopProgressTimer()
+      return
+    }
 
     for voice in Array(voices.values) {
       guard voices[voice.id] != nil, let position = playbackPositionMs(voice) else { continue }
@@ -2046,7 +2050,7 @@ public final class ShowAudioModule: Module {
       scheduleAutomaticFadeOutIfNeeded(voice, startingFrame: currentFrame)
       voice.player.play()
     }
-    if !voices.isEmpty { startProgressTimerIfNeeded() }
+    startProgressTimerIfNeeded()
     resumeScheduledActions()
     if let admission = rootAdmission { maybeBeginRootAdmission(admission) }
     checkRootCompletion()

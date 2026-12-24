@@ -38,9 +38,17 @@ describe('the place of a song on iPhone', () => {
     // Apart from that only the last look, when nothing plays any more.
     expect(tick.match(/emitRunState\(\)/g)).toHaveLength(2); expect(tick).toMatch(/stopProgressTimer\(\)\n\s*emitRunState\(\)\n\s*emitStateAfterVoiceChange\(\)/)
   })
+  it('is not looked for in a pause, and again from Resume on', () => {
+    const tick = between(ios, 'private func tickProgressClock(', 'private func emitProgress(')
+    expect(tick).toMatch(/guard !paused else \{\s*stopProgressTimer\(\)\s*return\s*\}/); expect(tick.indexOf('guard !paused')).toBeLessThan(tick.indexOf('playbackPositionMs('))
+    // A waiting countdown without a song needs the clock as well, so nothing decides here whether it runs. It must see that the pause is over.
+    const resume = between(ios, 'private func resumeAll(', 'private func seek(')
+    expect(resume).toMatch(/\n {4}startProgressTimerIfNeeded\(\)\n/); expect(resume.indexOf('paused = false')).toBeLessThan(resume.indexOf('startProgressTimerIfNeeded()'))
+    expect(resume).not.toContain('{ startProgressTimerIfNeeded() }')
+  })
   it('is shown at once after a jump in a paused rehearsal', () => {
     // The running clock stays silent in a pause, so the jump itself has to say where it went.
-    expect(between(ios, 'private func tickProgressClock(', 'private func emitProgress(')).toContain('guard !paused else { return }')
+    expect(between(ios, 'private func tickProgressClock(', 'private func emitProgress(')).toMatch(/guard !paused else \{\s*stopProgressTimer\(\)\s*return\s*\}/)
     const seek = between(ios, 'private func seek(_ command:', '// MARK: - Scheduling and selection')
     const shown = seek.indexOf('else if !previewMode { emitProgress(voice, position: placeMs(voice), at: monotonicNow) }')
     expect(shown).toBeGreaterThan(seek.indexOf('scheduleVoice(voice, from:')); expect(seek.slice(0, shown)).toMatch(/if !paused \{ voice\.player\.play\(\) \}\s*\/\/[^\n]*\n\s*$/)

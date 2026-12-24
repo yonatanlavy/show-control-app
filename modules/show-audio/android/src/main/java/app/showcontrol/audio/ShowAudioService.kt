@@ -2148,6 +2148,7 @@ class ShowAudioService : MediaSessionService() {
     if (voices.isNotEmpty() && !requestAudioFocus()) {
       throw NativeCommandException("AUDIO_FOCUS_DENIED", "Android did not grant audio focus.")
     }
+    val rested = clockRestsInPause()
     enginePaused = false
     mainSound.resume(SystemClock.elapsedRealtime())
     resumePendingAutoWait()
@@ -2157,6 +2158,7 @@ class ShowAudioService : MediaSessionService() {
     checkRootCompletion()
     updateTransportPlayback()
     emit(mapOf("type" to "STATE", "state" to "playing"))
+    if (rested) scheduleProgress()
   }
 
   private fun panicFade() {
@@ -2307,6 +2309,7 @@ class ShowAudioService : MediaSessionService() {
       val relative = sourceToCuePosition(source, it.cue.trimInMs, it.cue.trimOutMs ?: it.cue.sourceDurationMs)
       it.player.seekTo(relative)
       it.envelope.seekCueTimeline(relative)
+      if (clockRestsInPause()) emitProgress(it)
     }
   }
 
@@ -2633,19 +2636,16 @@ class ShowAudioService : MediaSessionService() {
     if (voices.isNotEmpty() || pendingDelayedActions.isNotEmpty() || pendingAutoWait != null) commands.post(progressTick)
   }
 
+  private fun emitProgress(voice: Voice) = emit(mapOf("type" to "PROGRESS", "cueId" to voice.cue.id, "voiceId" to voice.id, "mainTransport" to voice.mayAutoFollowMainStack,
+    "positionMs" to voice.player.currentPosition, "durationMs" to voice.player.duration.coerceAtLeast(0)))
+
+  /** Nothing moves in a pause, and a pause can last an hour. One look a second is enough for a screen that opens in it. */
+  private fun clockRestsInPause(): Boolean = enginePaused && prepared?.transportMode == "oms"
+
   private val progressTick = object : Runnable {
     override fun run() {
       voices.values.toList().forEach { voice ->
-        emit(
-          mapOf(
-            "type" to "PROGRESS",
-            "cueId" to voice.cue.id,
-            "voiceId" to voice.id,
-            "mainTransport" to voice.mayAutoFollowMainStack,
-            "positionMs" to voice.player.currentPosition,
-            "durationMs" to voice.player.duration.coerceAtLeast(0),
-          ),
-        )
+        emitProgress(voice)
         if (prepared?.transportMode == "oms" && isPrimaryMainVoice(voice.id, mainVoiceId, voice.mayAutoFollowMainStack) && !transitioning && voice.id != refusedAutomaticCrossfadeVoiceId && voice.cue.endBehavior != "loop") {
           val next = prepared?.cueOrder?.getOrNull(selectedIndex + 1)?.let { prepared?.audio?.get(it) }
           val remaining = (voice.player.duration - voice.player.currentPosition) / voice.cue.playbackRate
@@ -2657,7 +2657,7 @@ class ShowAudioService : MediaSessionService() {
         }
       }
       emitRunState()
-      if (voices.isNotEmpty() || pendingDelayedActions.isNotEmpty() || pendingAutoWait != null) commands.postDelayed(this, PROGRESS_INTERVAL_MS)
+      if (voices.isNotEmpty() || pendingDelayedActions.isNotEmpty() || pendingAutoWait != null) commands.postDelayed(this, if (clockRestsInPause()) PAUSED_INTERVAL_MS else PROGRESS_INTERVAL_MS)
     }
   }
 
@@ -3262,6 +3262,7 @@ class ShowAudioService : MediaSessionService() {
     const val VOICE_LIMIT = 8
     const val DEFAULT_PANIC_MS = 2_000L
     const val PROGRESS_INTERVAL_MS = 100L
+    const val PAUSED_INTERVAL_MS = 1_000L
     const val SYSTEM_AUDIO_CHECK_INTERVAL_MS = 1_000L
     const val BACKGROUND_CHECK_INTERVAL_MS = 30_000L
     const val ENGINE_STARTUP_TIMEOUT_MS = 15_000L
