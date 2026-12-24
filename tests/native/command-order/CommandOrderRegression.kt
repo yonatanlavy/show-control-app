@@ -45,6 +45,7 @@ fun main() {
     contextIsCurrent = false; remote("STOP_ALL", epoch = null); expect(settle(), "mute", "STOP_ALL", "accepted STOP_ALL"); contextIsCurrent = true
     // One asked for later neither mutes now nor drops what is waiting.
     send(2, "GO"); remote("STOP_ALL", epoch = null, delayMs = 5000); expect(settle(), "later 5000", "accepted STOP_ALL", "GO", "ok 2")
+    remote("PANIC_FADE", epoch = null, delayMs = 5000); expect(settle(), "later 5000", "accepted PANIC_FADE")
     // An old notification button is not a new stop.
     val old = NativeRemoteCoordinator.commandEpoch("GO")!!; NativeRemoteCoordinator.commandEpoch("STOP_ALL")
     remote("STOP_ALL", epoch = old); expect(settle())

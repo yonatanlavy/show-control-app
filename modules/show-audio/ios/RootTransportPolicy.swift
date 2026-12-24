@@ -9,6 +9,11 @@ func rootGoAction(paused: Bool, transitioning: Bool, rootStarted: Bool, primaryA
   return .start
 }
 
+/// A stop or fade-out for right now. One with a delay, from a voice rule, waits its turn like any other command.
+func isImmediateStop(type: String, delayMs: Double) -> Bool {
+  delayMs == 0 && (type == "STOP_ALL" || type == "PANIC_FADE")
+}
+
 func rootCanComplete(started: Bool, launching: Bool, transitioning: Bool, voices: Int, pendingActions: Int, heldForRetry: Bool) -> Bool {
   started && !launching && !transitioning && !heldForRetry && voices == 0 && pendingActions == 0
 }

@@ -37,7 +37,7 @@ describe('a press with nothing to do', () => {
   })
   it('does not count a spoken iPhone stop or fade-out as nothing to do', () => {
     const context = between(ios, 'private func validateSemanticContext(', 'private func currentBackTarget(')
-    const always = context.indexOf('if ["STOP_ALL", "PANIC_FADE"].contains(command["type"] as? String ?? ""), number(command, "delayMs").doubleValue == 0 { return }')
+    const always = context.indexOf('if isImmediateStop(type: command["type"] as? String ?? "", delayMs: number(command, "delayMs").doubleValue) { return }')
     expect(always).toBeGreaterThan(0)
     expect(context.indexOf('throw error(')).toBeGreaterThan(always)
   })
