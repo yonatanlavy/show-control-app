@@ -3,6 +3,7 @@ import type { ControllerProfile, MediaAsset, Show } from '../domain';
 import { copyDocument, upgradeShowDocument } from '../library/operations';
 import { DEFAULT_LIBRARY_SETTINGS, REVISION_HISTORY_PAGE_SIZE, type AssistantPromptInput, type AssistantPromptKind, type AssistantPromptRecord, type LibrarySettings, type RevisionHistoryCursor, type RevisionHistoryPage, type ShowRevision } from '../library/types';
 import { migrateSqlite, SQLITE_MIGRATIONS, type MediaAssetRepository, type ShowRepository, type ShowSummary, type SqliteDriver, type SqliteExecutor, type SqlValueMap } from './contracts';
+import { atHome, showAtHome } from './library-home';
 
 export const LIBRARY_SQLITE_MIGRATIONS = [...SQLITE_MIGRATIONS, { version: 2, name: 'oms-revisions-settings-recovery', statements: [
   'CREATE TABLE IF NOT EXISTS show_revisions (id TEXT PRIMARY KEY NOT NULL, show_id TEXT NOT NULL, created_at TEXT NOT NULL, prompt TEXT, document_json TEXT NOT NULL)',
@@ -43,7 +44,7 @@ export function expoSqliteDriver(db: SQLiteDatabase): SqliteDriver {
     return result;
   } };
 }
-function parseShow(json: string): Show { return upgradeShowDocument(JSON.parse(json) as Show); }
+function parseShow(json: string): Show { return showAtHome(upgradeShowDocument(JSON.parse(json) as Show)); }
 export class SqliteShowRepository implements ShowRepository {
   constructor(private readonly db: SQLiteDatabase) {}
   async list(): Promise<readonly ShowSummary[]> {
@@ -105,7 +106,7 @@ export class SqliteMediaRepository implements MediaAssetRepository {
   constructor(private readonly db: SQLiteDatabase, private readonly commitGuard?: () => void) {}
   private async find(sql: string, value: string): Promise<MediaAsset | null> {
     const row = await this.db.getFirstAsync<{ metadata_json: string }>(sql, value);
-    return row ? JSON.parse(row.metadata_json) as MediaAsset : null;
+    return row ? atHome(JSON.parse(row.metadata_json) as MediaAsset) : null;
   }
   get(id: string): Promise<MediaAsset | null> { return this.find('SELECT metadata_json FROM media_assets WHERE id = ?', id); }
   getByChecksum(checksum: string): Promise<MediaAsset | null> { return this.find('SELECT metadata_json FROM media_assets WHERE checksum_sha256 = ?', checksum); }

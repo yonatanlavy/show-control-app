@@ -5,6 +5,7 @@ import ShowAudio from '../../modules/show-audio';
 import ShowVisual from '../../modules/show-visual';
 import { applyTransition, keepNeighbourTransitions, type AudioCue, type ControllerProfile, type Cue, type Show, type SongTransition, type VisualAsset } from '../domain';
 import { exportLibraryBackup, importLibraryBackup, shareLibraryBackup } from '../storage/backup';
+import { setLibraryHome } from '../storage/library-home';
 import { committedRestoreReloadError, isCommittedRestoreReloadRequired, type BackupExportOptions, type BackupOptions } from '../storage/backup-progress';
 import { MediaImportTransaction, type PickedMedia } from '../storage/contracts';
 import { inspectStagedFile } from '../storage/staged-inspection';
@@ -75,7 +76,7 @@ class PersistentLibraryStore implements LibraryStore {
         // second connection over a handle whose cleanup did not finish.
         if (this.db) { await this.db.closeAsync(); this.db = null; }
         ensureLibraryDirectories();
-        const directory = libraryDirectory();
+        const directory = libraryDirectory(); setLibraryHome(directory.uri);
         // This store owns its handle. Expo's fast-refresh cache can retain a
         // released handle across activity/bridge recreation; another store's
         // cleanup must not invalidate this store's connection.
