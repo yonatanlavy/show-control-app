@@ -61,4 +61,12 @@ describe('notices during a show', () => {
     await act(async () => { expect(await app.recoverShow()).toBe(true) })
     expect(app.session.phase).toBe('ready'); expect(app.error).toBeNull(); expect(notices.failure).toBeNull()
   })
+  it('does not call it a problem when Fade out all ends the silent getting ready', async () => {
+    await start()
+    emit({ type: 'INTERRUPTION', reason: 'phone_call' }); expect(app.session.phase).toBe('interrupted')
+    let finish!: () => void; mockPrepare.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve }))
+    let result!: Promise<boolean>; await act(async () => { result = app.recoverShow() }); expect(app.session.phase).toBe('preparing')
+    await act(async () => { app.panic() }); await act(async () => { finish(); expect(await result).toBe(false) })
+    expect(app.session.phase).toBe('idle'); expect(notices.failure).toBeNull()
+  })
 })

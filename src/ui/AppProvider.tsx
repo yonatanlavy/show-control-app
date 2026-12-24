@@ -358,6 +358,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         ShowAudio.configureQuietMode?.(fresh.settings.quietMode)
         const result = await showSession.prepareShow(runtimeShow, selectedSet.id, fresh.controllerProfiles, purpose, ...(place ? [place] as const : []))
         if (!mountedRef.current) { showSession.detach(); ensureMounted() }
+        if (!result.ok && result.replaced) throw new DOMException('Cancelled', 'AbortError')
         if (!result.ok || !result.nativePrepared) throw new Error(result.ok ? showSession.getState().detail : result.detail)
         if (controllerConfigured) {
           try { await ShowController.start(); ensureMounted(); const health = await ShowController.health(); ensureMounted(); setControllerHealth(health) }
@@ -378,6 +379,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       try {
         const result = await showSession.recoverShow(fromBeginning)
         if (!mountedRef.current) { showSession.detach(); throw new DOMException('Cancelled', 'AbortError') }
+        if (!result.ok && result.replaced) throw new DOMException('Cancelled', 'AbortError')
         if (!result.ok || !result.nativePrepared) throw new Error(result.ok ? showSession.getState().detail : result.detail)
       } finally {
         armingRef.current = false; criticalPreparationRef.current = false
