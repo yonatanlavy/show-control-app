@@ -39,8 +39,19 @@ jobs:
       - name: Which tools are here
         run: |
           xcodebuild -version; swift --version; pod --version; cmake --version | head -1
+      - uses: actions/cache/restore@v4
+        id: speech
+        with:
+          path: modules/show-voice/vendor
+          key: speech-d1be6fde11ac
       - name: Build the speech engine
+        if: steps.speech.outputs.cache-hit != 'true'
         run: node scripts/prepare-whisper.mjs --ios > whisper.log 2>&1 || { tail -60 whisper.log; exit 1; }
+      - uses: actions/cache/save@v4
+        if: steps.speech.outputs.cache-hit != 'true'
+        with:
+          path: modules/show-voice/vendor
+          key: speech-d1be6fde11ac
       - name: Generate the iPhone project
         run: |
           npx expo prebuild --platform ios --no-install
@@ -50,7 +61,7 @@ jobs:
         run: |
           set -o pipefail
           workspace=$(ls -d *.xcworkspace)
-          xcodebuild -workspace "$workspace" -scheme "${workspace%.xcworkspace}" -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -derivedDataPath build COMPILER_INDEX_STORE_ENABLE=NO > ../xcode.log 2>&1 || { grep -E "error:|fatal error|BUILD FAILED" ../xcode.log | sort -u | head -80; tail -40 ../xcode.log; exit 1; }
+          xcodebuild -workspace "$workspace" -scheme "${workspace%.xcworkspace}" -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -derivedDataPath build COMPILER_INDEX_STORE_ENABLE=NO -IDEBuildingContinueBuildingAfterErrors=YES > ../xcode.log 2>&1 || { grep -E "error:|fatal error|BUILD FAILED" ../xcode.log | sort -u | head -80; tail -40 ../xcode.log; exit 1; }
           tail -3 ../xcode.log; grep -E "warning:" ../xcode.log | grep "modules/show" | sort -u | head -40
       - uses: actions/upload-artifact@v4
         if: always()
