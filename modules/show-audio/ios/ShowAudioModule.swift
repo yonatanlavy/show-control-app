@@ -1944,7 +1944,7 @@ public final class ShowAudioModule: Module {
          let outgoing = cues[voice.cueId], outgoing["crossfadeEnabled"] as? Bool == true,
          let incoming = cues[cueOrder[selectedIndex + 1]], incoming["autoPlay"] as? Bool == true,
          (duration - position) / voice.playbackRate <= number(incoming, "preWaitMs").doubleValue + number(outgoing, "crossfadeMs", default: 2000).doubleValue { advanceOms() }
-      if clockIsDue(last: voice.lastProgressEventAt, now: now) { emitProgress(voice, position: position, at: now) }
+      if placeIsShown(mainTransport: voice.mainTransport, previewing: previewMode, contextual: transportMode == "oms"), clockIsDue(last: voice.lastProgressEventAt, now: now) { emitProgress(voice, position: position, at: now) }
     }
     if clockIsDue(last: lastTickStateAt, now: now) { lastTickStateAt = now; emitRunState() }
 

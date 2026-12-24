@@ -99,3 +99,8 @@ func backTarget(selectedIndex: Int, mainActive: Bool, undo: BackTarget?, placeAr
 func clockIsDue(last: Double, now: Double) -> Bool {
   return now - last >= 0.095
 }
+
+/// The screen and the pictures follow the song. Nobody asks where an effect is, and a looping one would say it ten times a second all evening.
+func placeIsShown(mainTransport: Bool, previewing: Bool, contextual: Bool) -> Bool {
+  return mainTransport || previewing || !contextual
+}

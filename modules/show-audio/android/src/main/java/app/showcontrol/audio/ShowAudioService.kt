@@ -2639,13 +2639,16 @@ class ShowAudioService : MediaSessionService() {
   private fun emitProgress(voice: Voice) = emit(mapOf("type" to "PROGRESS", "cueId" to voice.cue.id, "voiceId" to voice.id, "mainTransport" to voice.mayAutoFollowMainStack,
     "positionMs" to voice.player.currentPosition, "durationMs" to voice.player.duration.coerceAtLeast(0)))
 
+  /** The screen and the pictures follow the song. Nobody asks where an effect is, and a looping one would say it ten times a second all evening. */
+  private fun isPlaceShown(voice: Voice): Boolean = voice.mayAutoFollowMainStack || previewMode || prepared?.transportMode != "oms"
+
   /** Nothing moves in a pause, and a pause can last an hour. One look a second is enough for a screen that opens in it. */
   private fun clockRestsInPause(): Boolean = enginePaused && prepared?.transportMode == "oms"
 
   private val progressTick = object : Runnable {
     override fun run() {
       voices.values.toList().forEach { voice ->
-        emitProgress(voice)
+        if (isPlaceShown(voice)) emitProgress(voice)
         if (prepared?.transportMode == "oms" && isPrimaryMainVoice(voice.id, mainVoiceId, voice.mayAutoFollowMainStack) && !transitioning && voice.id != refusedAutomaticCrossfadeVoiceId && voice.cue.endBehavior != "loop") {
           val next = prepared?.cueOrder?.getOrNull(selectedIndex + 1)?.let { prepared?.audio?.get(it) }
           val remaining = (voice.player.duration - voice.player.currentPosition) / voice.cue.playbackRate

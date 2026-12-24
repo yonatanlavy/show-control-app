@@ -38,6 +38,13 @@ describe('the place of a song on iPhone', () => {
     // Apart from that only the last look, when nothing plays any more.
     expect(tick.match(/emitRunState\(\)/g)).toHaveLength(2); expect(tick).toMatch(/stopProgressTimer\(\)\n\s*emitRunState\(\)\n\s*emitStateAfterVoiceChange\(\)/)
   })
+  it('is told for the song, not for every effect beside it', () => {
+    const shown = swiftPolicy('modules/show-audio/ios/ResumePoint.swift', 'placeIsShown') as (...values: boolean[]) => boolean
+    expect([shown(true, false, true), shown(false, false, true)]).toEqual([true, false])
+    // An audition is told like an effect but has a clock on screen, and the cue stack of older shows keeps what it had.
+    expect([shown(false, true, true), shown(false, true, false), shown(false, false, false), shown(true, false, false)]).toEqual([true, true, true, true])
+    expect(between(ios, 'private func tickProgressClock(', 'private func emitProgress(')).toContain('if placeIsShown(mainTransport: voice.mainTransport, previewing: previewMode, contextual: transportMode == "oms"), clockIsDue(last: voice.lastProgressEventAt, now: now) { emitProgress(')
+  })
   it('is not looked for in a pause, and again from Resume on', () => {
     const tick = between(ios, 'private func tickProgressClock(', 'private func emitProgress(')
     expect(tick).toMatch(/guard !paused else \{\s*stopProgressTimer\(\)\s*return\s*\}/); expect(tick.indexOf('guard !paused')).toBeLessThan(tick.indexOf('playbackPositionMs('))
