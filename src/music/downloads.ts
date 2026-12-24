@@ -192,6 +192,14 @@ function follow(library: LibraryStore, id: string, signal?: AbortSignal, onProgr
   const result = waitForDownload(library, id, cancellation.signal, onProgress).finally(() => { signal?.removeEventListener('abort', abort); pending.delete(id); });
   pending.set(id, { promise: result, cancellation }); return result;
 }
+/** As many downloads as both phones keep in their list. */
+const HISTORY = 200;
+/** The list only remembers. Its oldest entry whose file is no longer needed makes room for the next song. */
+async function makeRoom(): Promise<void> {
+  const jobs = await NativeDownloads.getJobs(); if (jobs.length < HISTORY) return;
+  const oldest = [...jobs].filter((job) => job.stage !== 'ready' && !activeStages.has(job.stage)).sort((a, b) => a.createdAt - b.createdAt)[0];
+  if (oldest) await NativeDownloads.remove(oldest.id).catch(() => undefined);
+}
 export const MusicDownloads = {
   jobs: () => NativeDownloads.getJobs(),
   async testHelper(url: string, token: string, signal?: AbortSignal): Promise<void> {
@@ -227,6 +235,7 @@ export const MusicDownloads = {
     const cancel = () => { NativeDownloads.cancel(job.id); if (Platform.OS === 'ios') void helper('/jobs/' + job.id + '/cancel', { method: 'DELETE' }).catch(() => undefined); };
     signal?.addEventListener('abort', cancel);
     try {
+      await makeRoom(); active(signal);
       if (Platform.OS === 'android') await NativeDownloads.start(job);
       else {
         await NativeDownloads.registerExternal(job); active(signal);

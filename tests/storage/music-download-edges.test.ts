@@ -86,3 +86,20 @@ describe('a search that also finds a very long recording', () => {
     native.search.mockResolvedValue([mix]); expect(await MusicDownloads.search('ten hours')).toEqual([]);
   });
 });
+
+describe('a long history of downloads', () => {
+  const history = (count: number, stage: DownloadJob['stage'] = 'attached') => Array.from({ length: count }, (_, index) => ({ ...job(stage), id: `old-${index}`, createdAt: index }));
+  beforeEach(() => { Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true }); native.remove.mockResolvedValue(undefined); native.complete.mockResolvedValue(undefined); imported.mockResolvedValue({}); });
+  it('makes room for the next song by forgetting the oldest one that is already in a playlist', async () => {
+    // Both phones refuse a new download as soon as 200 are listed.
+    const ready = { ...job('ready'), uri: 'file:///downloads/song.mp3', bytes: 4_000 };
+    let kept: DownloadJob[] = [{ ...job('ready'), id: 'waiting', createdAt: -1 }, ...history(199)];
+    native.getJobs.mockReset().mockImplementation(async () => kept); native.remove.mockImplementation(async (id) => { kept = kept.filter((item) => item.id !== id); });
+    native.start.mockImplementation(async () => { if (kept.length >= 200) throw new Error('DOWNLOAD_HISTORY_FULL'); kept = [...kept, ready]; return ready; });
+    await expect(MusicDownloads.download(library, source, target)).resolves.toBe('attached');
+    expect(native.remove.mock.calls).toEqual([['old-0']]); expect(kept.some((item) => item.id === 'waiting')).toBe(true);
+    // A song that never reached a playlist is not thrown away for another one.
+    kept = history(200, 'ready'); native.remove.mockClear();
+    await expect(MusicDownloads.download(library, source, target)).rejects.toThrow('DOWNLOAD_HISTORY_FULL'); expect(native.remove).not.toHaveBeenCalled();
+  });
+});
