@@ -51,3 +51,14 @@ it('never saves over a show that changed while a long import was being copied', 
   const reopened = createLibraryStore(); await reopened.initialize(); const saved = reopened.getSnapshot().shows[0]!
   expect(saved.name).toBe('Renamed'); expect(saved.sets[0]!.cueOrder).toHaveLength(1)
 })
+it('lists the last change first in the version history after the phone clock was put right', async () => {
+  let clock = '2026-12-24T21:00:00.000Z'; const time = jest.spyOn(Date.prototype, 'toISOString').mockImplementation(() => clock)
+  try {
+    const store = createLibraryStore(); await store.initialize(); const show = await store.createShow('Mind Show')
+    for (let change = 1; change <= 25; change += 1) await store.renameShow(show.id, `Change ${change}`)
+    // The clock ran three hours fast and is corrected before the next change.
+    clock = '2026-12-24T18:05:00.000Z'; const last = await store.renameShow(show.id, 'Last change'); await store.recordPrompt(show.id, { prompt: 'First', response: '', kind: 'answer' })
+    const first = await store.history(show.id); expect(first.revisions[0]!.id).toBe(last.revisionId)
+    const second = await store.history(show.id, first.nextCursor!); expect(new Set([...first.revisions, ...second.revisions].map((revision) => revision.id)).size).toBe(27)
+  } finally { time.mockRestore() }
+})

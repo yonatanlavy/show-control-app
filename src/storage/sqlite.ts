@@ -97,10 +97,11 @@ export class SqliteShowRepository implements ShowRepository {
   async history(showId: string, cursor?: RevisionHistoryCursor): Promise<RevisionHistoryPage> {
     if (cursor !== undefined && (!cursor || typeof cursor !== 'object' || typeof cursor.createdAt !== 'string' || !cursor.createdAt || cursor.createdAt.length > 128 || typeof cursor.id !== 'string' || !cursor.id || cursor.id.length > 1024)) throw new Error('Invalid revision history cursor.');
     // Keep complete documents in SQLite. Even a very long history crosses the
-    // bridge as at most one page of metadata, with deterministic timestamp ties.
-    const where = cursor ? ' AND (created_at < ? OR (created_at = ? AND id < ?))' : '';
-    const parameters = cursor ? [showId, cursor.createdAt, cursor.createdAt, cursor.id, REVISION_HISTORY_PAGE_SIZE + 1] : [showId, REVISION_HISTORY_PAGE_SIZE + 1];
-    const rows = await this.db.getAllAsync<{ id: string; created_at: string; prompt: string | null }>(`SELECT id, created_at, prompt FROM show_revisions WHERE show_id = ?${where} ORDER BY created_at DESC, id DESC LIMIT ?`, parameters);
+    // bridge as at most one page of metadata, in the order it was saved: a clock
+    // that was put right must not bury the last change below older ones.
+    const where = cursor ? ' AND rowid < (SELECT rowid FROM show_revisions WHERE id = ?)' : '';
+    const parameters = cursor ? [showId, cursor.id, REVISION_HISTORY_PAGE_SIZE + 1] : [showId, REVISION_HISTORY_PAGE_SIZE + 1];
+    const rows = await this.db.getAllAsync<{ id: string; created_at: string; prompt: string | null }>(`SELECT id, created_at, prompt FROM show_revisions WHERE show_id = ?${where} ORDER BY rowid DESC LIMIT ?`, parameters);
     const revisions = rows.slice(0, REVISION_HISTORY_PAGE_SIZE).map((row) => ({ id: row.id, createdAt: row.created_at, ...(row.prompt === null ? {} : { prompt: row.prompt }) }));
     const last = revisions.at(-1);
     return { revisions, nextCursor: rows.length > REVISION_HISTORY_PAGE_SIZE && last ? { createdAt: last.createdAt, id: last.id } : null };
@@ -155,7 +156,7 @@ export class SqlitePromptRepository {
   }
   async list(showId: string): Promise<readonly AssistantPromptRecord[]> {
     const rows = await this.db.getAllAsync<{ id: string; created_at: string; prompt: string; response: string; kind: AssistantPromptKind; before_revision_id: string | null }>(
-      'SELECT id, created_at, prompt, response, kind, before_revision_id FROM assistant_prompts WHERE show_id = ? ORDER BY created_at DESC, rowid DESC', showId);
+      'SELECT id, created_at, prompt, response, kind, before_revision_id FROM assistant_prompts WHERE show_id = ? ORDER BY rowid DESC', showId);
     return rows.map((row) => ({ id: row.id, createdAt: row.created_at, prompt: row.prompt, response: row.response, kind: row.kind,
       ...(row.before_revision_id === null ? {} : { beforeRevisionId: row.before_revision_id }) }));
   }
