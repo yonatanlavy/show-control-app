@@ -28,7 +28,9 @@ export function taskRetryKey(error: string): MessageKey {
 }
 /** Short stage wording: a call or muted media ends by itself; anything else needs Recovery. */
 export function interruptionHint(error: string): MessageKey {
-  return ['use.audio.interrupted', 'use.audio.suppressed'].includes(operationErrorKey(error)) ? 'interrupt.waiting' : 'interrupt.failed'
+  if (['use.audio.interrupted', 'use.audio.suppressed'].includes(operationErrorKey(error))) return 'interrupt.waiting'
+  // These two come from the phone, before anyone tried anything. Only a refused attempt is called one.
+  return /^ROUTE_CHANGE\b/.test(error) ? 'run.routeWarning' : /^PLAYBACK_FAULT\b/.test(error) ? 'run.playbackWarning' : 'interrupt.failed'
 }
 export function operationErrorKey(error: string): MessageKey {
   if (isCommittedRestoreReloadRequired(error)) return 'backup.reopenHelp'
