@@ -51,6 +51,7 @@ function fixture(): Show {
 }
 const appView = (surface: 'run' | 'rehearsal' = 'rehearsal') => <SafeAreaInsetsContext.Provider value={{ top: 0, bottom: 0, left: 0, right: 0 }}><I18nProvider><AppProvider><Probe />{surface === 'run' ? <RunScreen /> : <RehearsalScreen />}</AppProvider></I18nProvider></SafeAreaInsetsContext.Provider>
 const mount = () => render(appView())
+const fadeAll = messages.en['run.fade'].replace('{seconds}', '2')
 async function prepare(screen: ReturnType<typeof mount>) {
   await waitFor(() => expect(screen.getByRole('button', { name: messages.en['practice.prepare'] })).toBeEnabled())
   fireEvent.press(screen.getByRole('button', { name: messages.en['practice.prepare'] }))
@@ -102,14 +103,14 @@ describe('complete rehearsal UI with the real session provider', () => {
     expect(screen.getByRole('button', { name: messages.en['command.PREVIOUS'] })).toBeDisabled()
     expect(screen.getByRole('button', { name: messages.en['recovery.replay'] })).toBeDisabled()
     expect(screen.getByRole('button', { name: /^GO/ })).toBeDisabled()
-    fireEvent.press(screen.getByRole('button', { name: messages.en['practice.select'] }))
+    fireEvent.press(screen.getByRole('button', { name: messages.en['practice.songs'] }))
     const song = screen.getByRole('button', { name: /^01 · House to stage/ })
     expect(song).toBeDisabled(); fireEvent.press(song)
     fireEvent.press(screen.getByRole('button', { name: messages.en['run.hits'] }))
     const hit = screen.getByRole('button', { name: /^01 · Reveal hit/ })
     expect(hit).toBeDisabled(); fireEvent.press(hit)
     expect(screen.getByRole('button', { name: messages.en['recovery.stop'] })).toBeEnabled()
-    expect(screen.getByRole('button', { name: messages.en['recovery.fade'] })).toBeEnabled()
+    expect(screen.getByRole('button', { name: fadeAll })).toBeEnabled()
     fireEvent.press(screen.getByRole('button', { name: messages.en['practice.exit'] }))
     await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/builder'))
     expect(app.session.snapshot).toBeNull(); expect(isCriticalSessionActive()).toBe(false)
@@ -126,7 +127,7 @@ describe('complete rehearsal UI with the real session provider', () => {
     fireEvent.press(hit)
     expect(mockDispatch).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: `${messages.en['run.resume']} · House to stage` })).toBeEnabled()
-    const fadeName = surface === 'run' ? messages.en['run.fade'].replace('{seconds}', '2') : messages.en['recovery.fade']
+    const fadeName = messages.en['run.fade'].replace('{seconds}', '2')
     expect(screen.getByRole('button', { name: fadeName })).toBeEnabled()
     await publish({ phase: 'playing' })
     expect(screen.getByRole('button', { name: hitName })).toBeEnabled()
@@ -141,7 +142,7 @@ describe('complete rehearsal UI with the real session provider', () => {
     expect(screen.getByRole('button', { name: messages.en['practice.seekTools'] }).props.accessibilityState.expanded).toBe(false)
     expect(screen.queryByRole('adjustable', { name: messages.en['editor.waveform'] })).toBeNull()
     expect(screen.getByRole('button', { name: `${messages.en['run.go']} · House to stage` })).toBeEnabled()
-    expect(screen.getByRole('button', { name: messages.en['recovery.fade'] })).toBeEnabled()
+    expect(screen.getByRole('button', { name: fadeAll })).toBeEnabled()
     expect(mockDispatch).not.toHaveBeenCalled(); expect(mockUrgent).not.toHaveBeenCalled()
   })
 
@@ -166,6 +167,8 @@ describe('complete rehearsal UI with the real session provider', () => {
     const screen = mount(); await prepare(screen)
     // On Run the count belongs to the Hits panel, where a full engine changes what a tap does.
     if (surface === 'run') { screen.rerender(appView('run')); expect(screen.queryByLabelText(`${messages.en['refine.voices']}: 0 / 8`)).toBeNull(); fireEvent.press(screen.getByRole('button', { name: messages.en['run.hits'] })) }
+    // A song's own page says how long is left; the count waits with the songs and the Hits.
+    else { expect(screen.queryByLabelText(`${messages.en['refine.voices']}: 0 / 8`)).toBeNull(); fireEvent.press(screen.getByRole('button', { name: messages.en['practice.songs'] })) }
     const label = (count: number) => `${messages.en['refine.voices']}: ${count} / 8`
     expect(screen.getByLabelText(label(0))).toBeTruthy()
     await publish({ phase: 'playing', currentCueId: 'opening', currentCueIndex: 0, activeVoiceCount: 8 })
@@ -224,7 +227,7 @@ describe('complete rehearsal UI with the real session provider', () => {
     await progress(1000); await progress(2000); await publish({ phase: 'paused', activeVoiceCount: 4 })
     expect(mockWaveform).toHaveBeenCalledTimes(1)
     expect(screen.getByRole('adjustable', { name: messages.en['editor.waveform'] }).props.accessibilityValue.now).toBe(3)
-    expect(screen.getByLabelText(`${messages.en['refine.voices']}: 4 / 8`)).toBeTruthy()
+    expect(app.session.activeVoiceCount).toBe(4)
     expect(mockDispatch).not.toHaveBeenCalled()
   })
 
@@ -248,7 +251,7 @@ describe('complete rehearsal UI with the real session provider', () => {
     expect(tools.props.accessibilityState.expanded).toBe(false); expect(mockWaveform).not.toHaveBeenCalled()
     await act(async () => fireEvent.press(tools))
     expect(screen.getByRole('adjustable', { name: messages[locale]['editor.waveform'] })).toBeDisabled()
-    expect(screen.getByRole('button', { name: messages[locale]['recovery.fade'] })).toBeEnabled()
+    expect(screen.getByRole('button', { name: messages[locale]['run.fade'].replace('{seconds}', '2') })).toBeEnabled()
     expect(mockDispatch).not.toHaveBeenCalled(); expect(mockUrgent).not.toHaveBeenCalled()
   })
 
@@ -259,7 +262,7 @@ describe('complete rehearsal UI with the real session provider', () => {
     expect(screen.getAllByLabelText(`${messages.en['refine.voices']}: 1 / 8`)).toHaveLength(1)
     await publish({ activeVoiceCount: 8 })
     expect(screen.getAllByLabelText(`${messages.en['refine.voices']}: 8 / 8`)).toHaveLength(1)
-    expect(screen.getByRole('button', { name: messages.en['run.recovery'] })).toBeEnabled()
+    expect(screen.getByRole('button', { name: messages.en['practice.songs'] })).toBeEnabled()
     expect(screen.getByRole('button', { name: messages.en['run.fade'].replace('{seconds}', '2') })).toBeEnabled()
     expect(screen.getByRole('button', { name: `${messages.en['run.next']} · Tension bed` })).toBeEnabled()
     fireEvent.press(screen.getByRole('button', { name: messages.en['common.cancel'] }))
@@ -282,7 +285,7 @@ describe('complete rehearsal UI with the real session provider', () => {
     await prepare(screen);
     expect(mockPrepare.mock.calls[0]![0].cueOrder).toHaveLength(160); expect(mockPrepare.mock.calls[0]![0].hitCueIds).toHaveLength(40);
     expect(mockDispatch).not.toHaveBeenCalled(); expect(screen.UNSAFE_queryAllByType(TextInput)).toHaveLength(0);
-    fireEvent.press(screen.getByRole('button', { name: messages.en['practice.select'] }));
+    fireEvent.press(screen.getByRole('button', { name: messages.en['practice.songs'] }));
     expect(within(screen.getByTestId('collection-viewport')).getByRole('button', { name: /^01 · House to stage/ })).toBeTruthy();
     expect(within(screen.getByTestId('collection-viewport')).queryAllByText(/^Practice song /).length).toBeLessThan(40);
     fireEvent.press(screen.getByRole('button', { name: messages.en['run.hits'] }));
@@ -326,7 +329,7 @@ describe('complete rehearsal UI with the real session provider', () => {
     mockSnapshot = { ...mockSnapshot, shows: [{ ...show, sets: [{ ...show.sets[0]!, hitCueIds: [] }] }] };
     const screen = mount(); await prepare(screen);
     expect(screen.queryByRole('button', { name: messages.en['run.hits'] })).toBeNull();
-    fireEvent.press(screen.getByRole('button', { name: messages.en['practice.select'] }));
+    fireEvent.press(screen.getByRole('button', { name: messages.en['practice.songs'] }));
     expect(within(screen.getByTestId('collection-viewport')).getByRole('button', { name: 'Tension bed' })).toBeEnabled();
     expect(mockDispatch).not.toHaveBeenCalled(); expect(screen.UNSAFE_queryAllByType(TextInput)).toHaveLength(0);
   });
@@ -335,7 +338,7 @@ describe('complete rehearsal UI with the real session provider', () => {
     const show = mockSnapshot.shows[0]!, bed = show.cues.bed!;
     mockSnapshot = { ...mockSnapshot, shows: [{ ...show, cues: { ...show.cues, bed: { ...bed, name: 'House to stage' } } }] };
     const screen = mount(); await prepare(screen);
-    fireEvent.press(screen.getByRole('button', { name: messages.en['practice.select'] }));
+    fireEvent.press(screen.getByRole('button', { name: messages.en['practice.songs'] }));
     const choices = within(screen.getByTestId('collection-viewport'));
     expect(choices.getByRole('button', { name: /^01 · House to stage · 0:10$/ })).toBeTruthy();
     fireEvent.press(choices.getByRole('button', { name: /^02 · House to stage ·/ }));
@@ -349,8 +352,8 @@ describe('complete rehearsal UI with the real session provider', () => {
 
   it('switches prepared workspaces without transport commands and keeps silent selection separate from GO', async () => {
     const screen = mount(); await prepare(screen); const revision = app.session.snapshot;
-    fireEvent.press(screen.getByRole('button', { name: messages.en['practice.select'] }));
-    expect(screen.getByRole('button', { name: messages.en['practice.select'] }).props.accessibilityState.selected).toBe(true);
+    fireEvent.press(screen.getByRole('button', { name: messages.en['practice.songs'] }));
+    expect(screen.getByRole('button', { name: messages.en['practice.songs'] }).props.accessibilityState.selected).toBe(true);
     const bed = within(screen.getByTestId('collection-viewport')).getByRole('button', { name: 'Tension bed' });
     expect(bed.props.accessibilityState.selected).toBe(false); fireEvent.press(bed);
     await waitFor(() => expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'SELECT', cueId: 'bed' })));
@@ -365,7 +368,7 @@ describe('complete rehearsal UI with the real session provider', () => {
     expect(screen.getByRole('button', { name: messages.en['use.editor.playback'] }).props.accessibilityState.selected).toBe(true);
     expect(app.session.snapshot).toBe(revision); expect(app.session.selectedCueId).toBe('bed');
     expect(mockDispatch.mock.calls.map(([command]) => command.type)).toEqual(['SELECT', 'TRIGGER_HIT']);
-    expect(screen.getByRole('button', { name: messages.en['recovery.stop'] })).toBeEnabled(); expect(screen.getByRole('button', { name: messages.en['recovery.fade'] })).toBeEnabled();
+    expect(screen.getByRole('button', { name: messages.en['recovery.stop'] })).toBeEnabled(); expect(screen.getByRole('button', { name: fadeAll })).toBeEnabled();
     expect(screen.UNSAFE_queryAllByType(TextInput)).toHaveLength(0);
   });
 
@@ -373,11 +376,11 @@ describe('complete rehearsal UI with the real session provider', () => {
     const screen = mount(); await prepare(screen); await openSeekTools(screen); await publish({ phase: 'interrupted' });
     expect(screen.getByRole('button', { name: messages.en['command.PREVIOUS'] })).toBeDisabled();
     expect(screen.getByRole('button', { name: messages.en['recovery.replay'] })).toBeDisabled();
-    fireEvent.press(screen.getByRole('button', { name: messages.en['practice.select'] }));
+    fireEvent.press(screen.getByRole('button', { name: messages.en['practice.songs'] }));
     expect(within(screen.getByTestId('collection-viewport')).getByRole('button', { name: 'Tension bed' })).toBeDisabled();
     fireEvent.press(screen.getByRole('button', { name: messages.en['run.hits'] }));
     expect(screen.getByRole('button', { name: 'Reveal hit' })).toBeDisabled();
-    fireEvent.press(screen.getByRole('button', { name: messages.en['recovery.stop'] })); fireEvent.press(screen.getByRole('button', { name: messages.en['recovery.fade'] }));
+    fireEvent.press(screen.getByRole('button', { name: messages.en['recovery.stop'] })); fireEvent.press(screen.getByRole('button', { name: fadeAll }));
     expect(mockDispatch).not.toHaveBeenCalled(); expect(mockUrgent.mock.calls.map(([command]) => command.type)).toEqual(['STOP_ALL', 'PANIC_FADE']);
   });
 
@@ -597,7 +600,7 @@ describe('complete rehearsal UI with the real session provider', () => {
 
   it('selects another song silently and plays it only after a separate GO', async () => {
     const screen = mount(); await prepare(screen)
-    fireEvent.press(screen.getByRole('button', { name: messages.en['practice.select'] }))
+    fireEvent.press(screen.getByRole('button', { name: messages.en['practice.songs'] }))
     fireEvent.press(screen.getByRole('button', { name: 'Tension bed' }))
     await waitFor(() => expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'SELECT', cueId: 'bed' })))
     expect(mockDispatch.mock.calls.map(([command]) => command.type)).toEqual(['SELECT'])
@@ -641,10 +644,10 @@ describe('complete rehearsal UI with the real session provider', () => {
     expect(resume).toBeEnabled(); fireEvent.press(resume)
     await waitFor(() => expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'GO' })))
     expect(screen.queryByRole('button', { name: messages.en['run.countdown'].replace('{seconds}', '2') })).toBeNull()
-    expect(screen.getByRole('button', { name: messages.en['recovery.fade'] })).toBeEnabled()
+    expect(screen.getByRole('button', { name: fadeAll })).toBeEnabled()
     await publish({ phase: 'fading' })
     expect(screen.getByRole('button', { name: messages.en['run.countdown'].replace('{seconds}', '2') })).toBeDisabled()
-    expect(screen.getByRole('button', { name: messages.en['recovery.fade'] })).toBeEnabled()
+    expect(screen.getByRole('button', { name: fadeAll })).toBeEnabled()
   })
 
   it('routes footer pause, resume, previous and independent Hits to semantic native commands', async () => {
@@ -654,10 +657,10 @@ describe('complete rehearsal UI with the real session provider', () => {
     await waitFor(() => expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'PAUSE' })))
     // A deliberate second press follows the shared 120 ms input bounce window.
     await act(async () => { await new Promise<void>((resolve) => setTimeout(resolve, 130)) })
-    await publish({ phase: 'paused' })
+    await publish({ phase: 'paused', backTarget: { cueId: 'opening', positionMs: null, durationMs: null } })
     fireEvent.press(screen.getByLabelText(messages.en['run.resume']))
     await waitFor(() => expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'RESUME' })))
-    fireEvent.press(screen.getByRole('button', { name: messages.en['command.PREVIOUS'] }))
+    fireEvent.press(screen.getByRole('button', { name: /^01 from the top/ }))
     await waitFor(() => expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'PREVIOUS' })))
     await publish({ generation: 2, phase: 'ready', currentCueId: '', currentCueIndex: -1, activeVoiceCount: 0 })
     fireEvent.press(screen.getByRole('button', { name: messages.en['run.hits'] }))
@@ -692,10 +695,10 @@ describe('complete rehearsal UI with the real session provider', () => {
     expect(screen.queryByRole('button', { name: new RegExp(`^${messages.en['run.go']} ·`) })).toBeNull()
     expect(screen.getByRole('button', { name: new RegExp(`^${messages.en['interrupt.getReady']}`) })).toBeEnabled()
     const scroll = screen.UNSAFE_getByType(ScrollView)
-    for (const key of ['recovery.stop', 'recovery.fade'] as const) {
-      const button = screen.getByRole('button', { name: messages.en[key] })
+    for (const name of [messages.en['recovery.stop'], fadeAll]) {
+      const button = screen.getByRole('button', { name })
       expect(button).toBeEnabled()
-      expect(scroll.findAllByProps({ accessibilityLabel: messages.en[key] })).toHaveLength(0)
+      expect(scroll.findAllByProps({ accessibilityLabel: name })).toHaveLength(0)
       fireEvent.press(button)
     }
     expect(mockUrgent.mock.calls.map(([command]) => command.type)).toEqual(['STOP_ALL', 'PANIC_FADE'])
@@ -708,7 +711,7 @@ describe('complete rehearsal UI with the real session provider', () => {
     expect(screen.getByText(messages.en['interrupt.waiting'])).toBeTruthy()
     expect(screen.queryByText(messages.en['run.playbackWarning'])).toBeNull()
     expect(screen.queryByRole('button', { name: new RegExp(`^${messages.en['run.go']} ·`) })).toBeNull()
-    fireEvent.press(screen.getByRole('button', { name: messages.en['recovery.fade'] }))
+    fireEvent.press(screen.getByRole('button', { name: fadeAll }))
     fireEvent.press(screen.getByRole('button', { name: messages.en['recovery.stop'] }))
     expect(mockUrgent.mock.calls.map(([command]) => command.type)).toEqual(['PANIC_FADE', 'STOP_ALL'])
     await act(async () => { fireEvent.press(screen.getByRole('button', { name: new RegExp(`^${messages.en['interrupt.getReady']}`) })) })
@@ -752,7 +755,7 @@ describe('complete rehearsal UI with the real session provider', () => {
     expect(screen.getByRole('button', { name: messages.en['common.complete'] })).toBeDisabled()
     expect(screen.getByText(messages.en['refine.restart'])).toBeTruthy()
     expect(screen.queryByRole('adjustable', { name: messages.en['editor.waveform'] })).toBeNull()
-    fireEvent.press(screen.getByRole('button', { name: messages.en['practice.select'] }))
+    fireEvent.press(screen.getByRole('button', { name: messages.en['practice.songs'] }))
     fireEvent.press(screen.getByRole('button', { name: 'Tension bed' }))
     await waitFor(() => expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'SELECT', cueId: 'bed' })))
     expect(mockDispatch.mock.calls.some(([command]) => command.type === 'GO')).toBe(false)
@@ -766,7 +769,7 @@ describe('complete rehearsal UI with the real session provider', () => {
     expect(screen.getByRole('button', { name: messages.en['run.go'] + ' · House to stage' })).toBeDisabled()
     expect(screen.getByRole('button', { name: messages.en['command.PREVIOUS'] })).toBeDisabled()
     fireEvent.press(screen.getByRole('button', { name: messages.en['recovery.stop'] }))
-    fireEvent.press(screen.getByRole('button', { name: messages.en['recovery.fade'] }))
+    fireEvent.press(screen.getByRole('button', { name: fadeAll }))
     expect(mockUrgent.mock.calls.map(([command]) => command.type)).toEqual(['STOP_ALL', 'PANIC_FADE'])
     expect(mockDispatch).not.toHaveBeenCalled()
     await act(async () => finish()); await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/builder'))

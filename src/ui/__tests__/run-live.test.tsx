@@ -82,15 +82,15 @@ describe('only what this show uses', () => {
     expect(screen.queryByText(messages.en['live.remoteHelp'])).toBeNull()
     expect(screen.getByRole('button', { name: text('run.fade', { seconds: '2' }) })).toBeEnabled()
   })
-  it('opens Recovery without stopping or fading anything', async () => {
-    playing(5); const screen = await run(); fireEvent.press(screen.getByRole('button', { name: messages.en['run.recovery'] }))
+  it('opens the songs without stopping or fading anything', async () => {
+    playing(5); const screen = await run(); fireEvent.press(screen.getByRole('button', { name: messages.en['practice.songs'] }))
     expect(mockRouter.push).toHaveBeenCalledWith('/recovery')
     expect(mockApp.stopAll).not.toHaveBeenCalled(); expect(mockApp.panic).not.toHaveBeenCalled(); expect(mockApp.previous).not.toHaveBeenCalled()
   })
-  it('keeps the count of active sounds in Recovery diagnostics', async () => {
+  it('keeps the count of active sounds with the rare tools', async () => {
     playing(5); const screen = render(view(<RecoveryScreen />)); await act(async () => undefined)
     expect(screen.queryByLabelText(`${messages.en['refine.voices']}: 1 / 8`)).toBeNull()
-    fireEvent.press(screen.getByRole('button', { name: messages.en['common.diagnostics'] }))
+    fireEvent.press(screen.getByRole('button', { name: messages.en['stage.moreTools'] }))
     expect(screen.getByLabelText(`${messages.en['refine.voices']}: 1 / 8`)).toBeTruthy(); expect(mockApp.stopAll).not.toHaveBeenCalled()
   })
 })

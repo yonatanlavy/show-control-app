@@ -6,7 +6,7 @@ import type { ShowSessionState } from '../runtime/show-session'
 import { useApp } from './AppProvider'
 import { CueTitle } from './CueTitle'
 import { AppText, CoverTile, Progress, uiStyles } from './primitives'
-import { useOutlookLine } from './run-copy'
+import { useOutlookLine, useRunCopy } from './run-copy'
 import { useSessionClock } from './use-session-clock'
 
 /** Remaining time rounds up so a cue with 400 ms left never reads 00:00 and a fresh 3:00 cue reads 03:00. */
@@ -44,7 +44,7 @@ export function isEnding({ phase, loop, elapsedMs, remainingMs }: { phase: ShowS
 const small = { maxFontSizeMultiplier: font.scale.stageMax, numberOfLines: 1 } as const
 
 /** Time left as the one big number, and a line with elapsed and the whole length at its ends. */
-export function SongClock({ timing, loop, clock, ending = false }: { timing: PlaybackReadout; loop: boolean; clock: ClockSize; ending?: boolean }) {
+export function SongClock({ timing, loop, clock, ending = false, dim = false }: { timing: PlaybackReadout; loop: boolean; clock: ClockSize; ending?: boolean; /** Blackout: the time left alone, at a low light. */ dim?: boolean }) {
   const { t } = useI18n(); const colors = useThemeColors(); const line = clock === 'time'; const known = timing.kind !== 'unknown'
   const elapsed = formatTime(timing.elapsedMs) ?? t('common.notMeasured'); const remaining = formatTime(timing.remainingMs, 'ceil') ?? t('common.notMeasured')
   const whole = timing.elapsedMs === null || timing.remainingMs === null ? null : formatTime(timing.elapsedMs + timing.remainingMs, 'ceil')
@@ -53,23 +53,24 @@ export function SongClock({ timing, loop, clock, ending = false }: { timing: Pla
   // The whole length closes the line for the eye. Elapsed and remaining already say it to a screen reader.
   const wholeClock = <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={line && uiStyles.grow}><AppText tone="caption" {...small} muted style={[uiStyles.figures, styles.whole]}>{whole ?? '—'}</AppText></View>
   const progress = <Progress stage value={timing.fraction} accessibilityText={t('common.notMeasured')} direction="ltr" />
-  const remainingClock = <View accessible accessibilityLabel={remainingLabel} accessibilityValue={{ text: remaining }} style={line ? undefined : styles.clockRoom}>
-    <AppText tone="time" maxFontSizeMultiplier={font.scale.goMax} numberOfLines={1} style={[styles.clock, clockType[clock], ending && { color: colors.warning }, !known && { color: colors.textSubtle }]}>{known ? line ? `−${remaining}` : remaining : '—'}</AppText>
-    {line ? null : <AppText tone="caption" {...small} muted style={styles.centered}>{remainingLabel}</AppText>}
+  const remainingClock = <View accessible accessibilityLabel={remainingLabel} accessibilityValue={{ text: remaining }} style={line || dim ? undefined : styles.clockRoom}>
+    <AppText tone="time" maxFontSizeMultiplier={font.scale.goMax} numberOfLines={1} style={[styles.clock, clockType[clock], ending && { color: colors.warning }, (dim || !known) && { color: colors.textSubtle }]}>{known ? line ? `−${remaining}` : remaining : '—'}</AppText>
+    {line || dim ? null : <AppText tone="caption" {...small} muted style={styles.centered}>{remainingLabel}</AppText>}
   </View>
+  if (dim) return remainingClock
   // Clocks follow the unmirrored progress line: elapsed sits at its origin in every language.
   return line ? <View style={styles.lineClocks}><View style={[uiStyles.row, styles.unmirrored]}>{elapsedClock}{remainingClock}{wholeClock}</View>{progress}</View>
     : <>{remainingClock}<View style={styles.lineClocks}>{progress}<View style={[uiStyles.row, styles.unmirrored, styles.ends]}>{elapsedClock}{wholeClock}</View></View></>
 }
 
 /** The clock of the song on stage. It and the countdown below are the only things that redraw while a song simply plays. */
-export function RunningClock({ loop, clock }: { loop: boolean; clock: ClockSize }) {
+export function RunningClock({ loop, clock, dim = false }: { loop: boolean; clock: ClockSize; dim?: boolean }) {
   const run = useSessionClock(); const timing = playbackReadout(run)
-  return <SongClock timing={timing} loop={loop} clock={clock} ending={isEnding({ phase: run.phase, loop, elapsedMs: timing.elapsedMs, remainingMs: timing.remainingMs })} />
+  return <SongClock timing={timing} loop={loop} clock={clock} dim={dim} ending={isEnding({ phase: run.phase, loop, elapsedMs: timing.elapsedMs, remainingMs: timing.remainingMs })} />
 }
 
 /** What the end of this song does, with its countdown when the next song starts by itself. */
-function Outlook() {
+export function Outlook() {
   const colors = useThemeColors(); const { text, automatic } = useOutlookLine(useSessionClock())
   return <AppText testID="run-outlook" tone="caption" {...small} adjustsFontSizeToFit style={[styles.captionLine, { color: automatic ? colors.accent : colors.textMuted }]}>{text}</AppText>
 }
@@ -89,26 +90,30 @@ export function CueDeck({ height, width, fontScale = 1, feedback, finished = fal
   const artworkId = cue?.type === 'audio' ? cue.artworkAssetId : undefined
   const artwork = artworkId ? (runShow?.visualAssets ?? show?.visualAssets)?.[artworkId] : undefined
   const loop = cue?.type === 'audio' && cue.endBehavior === 'loop'
-  const title = finished ? t('common.complete') : cue?.name ?? t('common.ready')
-  const nextName = names[nextCueId]?.name ?? t('common.complete')
+  const copy = useRunCopy(session)
+  // The number stands beside the name already, so the one a file carries is not said twice.
+  const title = finished ? t('common.complete') : cue ? runShow ? copy.bareTitle(cue.id) : cue.name : t('common.ready')
+  const nextName = names[nextCueId]?.name ?? t('common.complete'); const nextTitle = names[nextCueId] && runShow ? copy.titleOf(nextCueId) : nextName
   // Nothing is playing before the first GO or between songs, so the deck never claims NOW.
   const waiting = !finished && !currentCueId && isWaiting(session)
   const live = !finished && !waiting
   const deckLabel = t(!waiting ? 'run.now' : ordinal === 1 && !session.resumePoint ? 'live.upFirst' : 'live.readyNow')
   const displayedOrdinal = finished ? order.length : ordinal || Math.max(cueIndex + 1, 0)
   const artworkUri = artwork?.kind === 'image' ? artwork.localUri : undefined
-  const clock = stageClock({ height, width, fontScale, figures: whole ? whole.length - 1 : 4 }); const line = clock === 'time'
+  const figures = whole ? whole.length - 1 : 4; const clock = stageClock({ height, width, fontScale, figures }); const line = clock === 'time'
+  // A tall screen has room for a long name in full. The room is the same for a short one, so nothing moves between songs.
+  const tall = clock === 'clock' && stageClock({ height: height - font.lineHeight.title, width, fontScale, figures }) === 'clock'
   return <View style={[styles.deck, { gap: clock === 'clock' ? space.sm : line ? space.xxs : space.xs }]}>
-    <View style={uiStyles.row}><CoverTile title={title} uri={artworkUri} small={line} /><View style={uiStyles.grow}>
+    <View style={[uiStyles.row, tall && styles.nowTall]}><CoverTile title={title} uri={artworkUri} small={line} /><View style={uiStyles.grow}>
       <View style={uiStyles.row}><AppText tone="eyebrow" {...small} style={{ color: live ? colors.accent : colors.textMuted }}>{deckLabel}</AppText><AppText tone="caption" {...small} muted accessibilityLabel={`${displayedOrdinal} / ${order.length}`} style={uiStyles.figures}>{`\u2066${displayedOrdinal} / ${order.length}\u2069`}</AppText></View>
-      <CueTitle name={title} compact style={styles.nowName} />
+      <CueTitle name={title} compact={!tall} style={tall ? styles.nowNameTall : styles.nowName} />
     </View></View>
     <RunningClock loop={loop} clock={clock} />
     <View style={[styles.next, { borderTopColor: colors.borderSubtle, paddingTop: line ? space.xs : space.sm }]}>
       <AppText tone="eyebrow" {...small} muted>{t('run.next')}</AppText>
       {feedback ? <AppText tone="caption" maxFontSizeMultiplier={font.scale.stageMax} numberOfLines={2} adjustsFontSizeToFit accessibilityLabel={`${t('run.next')}: ${nextName}. ${feedback}`} accessibilityLiveRegion="polite" style={[uiStyles.grow, line ? styles.nextLine : styles.next2, { color: colors.warning }]}>{feedback}</AppText>
         // The name and what the end of this song does. Both lines keep their height, so nothing moves when the text changes.
-        : <View style={[uiStyles.grow, line ? styles.nextLine : styles.next2]}><AppText tone={line ? 'caption' : 'label'} {...small} adjustsFontSizeToFit accessibilityLabel={nextName} style={line ? styles.captionLine : styles.nextName}>{nextName}</AppText>
+        : <View style={[uiStyles.grow, line ? styles.nextLine : styles.next2]}><AppText tone={line ? 'caption' : 'label'} {...small} adjustsFontSizeToFit accessibilityLabel={nextName} style={line ? styles.captionLine : styles.nextName}>{nextTitle}</AppText>
           <Outlook /></View>}
     </View>
   </View>
@@ -118,7 +123,7 @@ const isWaiting = (session: ShowSessionState) => ['ready', 'stopped'].includes(s
 
 const styles = StyleSheet.create({
   deck: { flex: 1, minHeight: 0, overflow: 'hidden' },
-  nowName: { height: font.lineHeight.title },
+  nowName: { height: font.lineHeight.title }, nowNameTall: { minHeight: font.lineHeight.title, maxHeight: font.lineHeight.title * 2 }, nowTall: { height: font.lineHeight.title * 2 + font.lineHeight.caption },
   clockRoom: { flexGrow: 1, flexShrink: 1, minHeight: 0, justifyContent: 'center' },
   clock: { textAlign: 'center' },
   centered: { textAlign: 'center' },

@@ -214,19 +214,19 @@ export function Button({ label, onPress, onLongPress, onAccessibilityActivate, v
   const unlit = light && Boolean(disabled) && state === 'idle' && !dimmed
   const stage = stageSafe || variant === 'go'
   const ink = dimmed || unlit ? colors.textSubtle : light ? colors.goInk : variant === 'danger' ? colors.danger : variant === 'tool' ? colors.textMuted : colors.text
-  const stateFill = state === 'error' || state === 'confirmed'
+  const stateFill = !dimmed && (state === 'error' || state === 'confirmed')
   // GO, NEXT and their translations are huge. A sentence on the same key steps down, so it never breaks into two cramped lines.
   const word = split >= 0 ? split : visibleLabel.length
-  const caption = <AppText tone={variant === 'go' ? word > 12 ? 'title' : 'display' : stacked ? 'eyebrow' : 'label'} maxFontSizeMultiplier={variant === 'go' ? font.scale.goMax : stageSafe ? font.scale.stageMax : undefined} numberOfLines={variant === 'go' ? 2 : fitted ? 1 : undefined} adjustsFontSizeToFit={fitted} minimumFontScale={0.72} style={[styles.buttonLabel, light && styles.goInk, unlit && { color: colors.textMuted }, variant === 'danger' && styles.dangerText, stateFill && styles.stateInk, dimmed && styles.dimmedInk]}>{split >= 0 ? visibleLabel.slice(0, split) : visibleLabel}</AppText>
+  const caption = <AppText tone={variant === 'go' ? word > 12 ? 'title' : 'display' : stacked ? 'eyebrow' : 'label'} maxFontSizeMultiplier={variant === 'go' ? font.scale.goMax : stageSafe ? font.scale.stageMax : undefined} numberOfLines={variant === 'go' ? 2 : fitted ? 1 : undefined} adjustsFontSizeToFit={fitted} minimumFontScale={0.72} style={[styles.buttonLabel, light && styles.goInk, unlit && { color: colors.textMuted }, variant === 'danger' && styles.dangerText, stateFill && styles.stateInk, dimmed && (variant === 'danger' ? styles.dimmedDanger : styles.dimmedInk)]}>{split >= 0 ? visibleLabel.slice(0, split) : visibleLabel}</AppText>
   const key = <Pressable
     accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label} accessibilityHint={accessibilityHint}
     accessibilityState={{ disabled: Boolean(disabled || state === 'loading'), busy: state === 'loading', selected: state === 'confirmed', ...(expanded === undefined ? {} : { expanded }) }} disabled={disabled || state === 'loading'}
     accessibilityActions={onLongPress ? [{ name: 'activate', label: accessibilityHint ?? label }] : undefined}
     onAccessibilityAction={onLongPress ? (event) => { if (!disabled && state !== 'loading' && event.nativeEvent.actionName === 'activate') (onAccessibilityActivate ?? onLongPress)() } : undefined}
     onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onPress={onPress} onLongPress={onLongPress} {...(stage ? {} : { onPressIn, onPressOut })}
-    style={({ pressed }) => [styles.button, (variant === 'primary' || paired) && styles.buttonMain, Boolean(icon) && (stacked && !compact ? styles.buttonStacked : styles.buttonWithIcon), fit && styles.buttonFit, buttonVariants[variant], variant === 'secondary' && { backgroundColor: colors.control }, variant === 'tool' && { backgroundColor: colors.surface }, stageSafe && styles.stageSafe, stageSafe && stacked && styles.stageStacked, compact && stageSafe && styles.stageCompact, compact && variant === 'go' && { minHeight: size.goCompact, height: size.goCompact }, dimmed && styles.dimmed,
-      pressed && (dimmed ? styles.dimmedPressed : light ? styles.lightPressed : variant === 'danger' ? styles.pressed : { backgroundColor: colors.surfacePressed }), focused && styles.focused, unlit ? { backgroundColor: colors.control, borderColor: colors.control } : state === 'loading' ? styles.pressed : disabled && styles.disabled, state === 'error' && styles.error, state === 'confirmed' && styles.confirmed]}
-  >{icon && state === 'idle' && !(stacked && compact) ? <AppIcon name={icon} small tint={ink} /> : null}{detail && split < 0 ? <View style={styles.buttonLines}>{caption}<AppText tone="caption" maxFontSizeMultiplier={font.scale.stageMax} numberOfLines={1} style={[styles.buttonLabel, dimmed && styles.dimmedInk]}>{detail}</AppText></View> : caption}{split >= 0 ? <AppText tone="label" maxFontSizeMultiplier={font.scale.goCueMax} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} style={[styles.buttonLabel, styles.goInk, unlit && { color: colors.textSubtle }, stateFill && styles.stateInk, dimmed && styles.dimmedInk]}>{visibleLabel.slice(split + 3)}</AppText> : null}</Pressable>
+    style={({ pressed }) => [styles.button, (variant === 'primary' || paired) && styles.buttonMain, Boolean(icon) && (stacked && !compact ? styles.buttonStacked : styles.buttonWithIcon), fit && styles.buttonFit, buttonVariants[variant], variant === 'secondary' && { backgroundColor: colors.control }, variant === 'tool' && { backgroundColor: colors.surface }, stageSafe && styles.stageSafe, stageSafe && stacked && styles.stageStacked, stageSafe && Boolean(detail) && styles.stageLines, compact && stageSafe && styles.stageCompact, compact && variant === 'go' && { minHeight: size.goCompact, height: size.goCompact }, dimmed && styles.dimmed,
+      pressed && (dimmed ? styles.dimmedPressed : light ? styles.lightPressed : variant === 'danger' ? styles.pressed : { backgroundColor: colors.surfacePressed }), focused && styles.focused, unlit ? { backgroundColor: colors.control, borderColor: colors.control } : state === 'loading' ? styles.pressed : disabled && styles.disabled, stateFill && (state === 'error' ? styles.error : styles.confirmed)]}
+  >{icon && state === 'idle' && !(stacked && compact) ? <AppIcon name={icon} small tint={ink} /> : null}{detail && split < 0 ? <View style={styles.buttonLines}>{caption}<AppText tone="caption" maxFontSizeMultiplier={font.scale.stageMax} numberOfLines={1} style={[styles.buttonLabel, light && styles.goInk, unlit && { color: colors.textSubtle }, dimmed && styles.dimmedInk]}>{detail}</AppText></View> : caption}{split >= 0 ? <AppText tone="label" maxFontSizeMultiplier={font.scale.goCueMax} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} style={[styles.buttonLabel, styles.goInk, unlit && { color: colors.textSubtle }, stateFill && styles.stateInk, dimmed && styles.dimmedInk]}>{visibleLabel.slice(split + 3)}</AppText> : null}</Pressable>
   // Stage keys answer with their fill at once and never move.
   return stage ? key : <Animated.View style={pressStyle}>{key}</Animated.View>
 }
@@ -522,11 +522,13 @@ const styles = StyleSheet.create({
   ghost: { backgroundColor: color.transparent },
   go: { minHeight: size.go, height: size.go, paddingVertical: space.xs, backgroundColor: color.go, borderColor: color.go, borderRadius: radius.stage },
   stageSafe: { height: size.controlLarge, minHeight: size.control, paddingHorizontal: space.xs },
-  stageStacked: { paddingHorizontal: space.xxs },
+  stageStacked: { paddingHorizontal: space.xxs }, stageLines: { paddingVertical: space.xxs },
   stageCompact: { height: size.control, minHeight: size.control, paddingVertical: space.xxs, paddingHorizontal: space.xs },
   // Stage Blackout: same box and position, low-light fill and ink (no geometry change).
   dimmed: { backgroundColor: color.blackout, borderColor: color.borderSubtle },
   dimmedInk: { color: color.textSubtle },
+  // Fade out all stays the one warm word in the dark, at a low light.
+  dimmedDanger: { color: color.danger, opacity: opacity.muted },
   // Guard can be unlocked while blackout stays on; a press must not flash the bright GO fill on stage.
   dimmedPressed: { backgroundColor: color.surface },
   lightPressed: { backgroundColor: color.goPressed, borderColor: color.goPressed },

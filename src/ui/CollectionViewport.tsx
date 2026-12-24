@@ -1,4 +1,4 @@
-import { memo, type ReactElement, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { memo, type ReactElement, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Animated, type CellRendererProps, type GestureResponderEvent, Keyboard, KeyboardAvoidingView, Platform, SectionList, StyleSheet, View } from 'react-native'
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import { radius, space, useThemeColors } from '../design'
@@ -19,6 +19,11 @@ export type HoldRow = ((event: GestureResponderEvent) => void) | undefined
 type RenderRow<Item> = (item: Item, index: number, sectionKey: string, hold: HoldRow) => ReactElement | null
 type RenderBelow<Item> = (item: Item, index: number, sectionKey: string) => ReactElement | null
 
+/** A row this close to the top is in sight already. */
+const openingRows = 5
+/** Enough for a long show in one go, and still a quick first page for a playlist of a thousand. */
+const openingLimit = 80
+
 /** The number of a row, true at every moment, also while another row is carried past it. */
 export function RowPlace({ index, children }: { index: number; children: (index: number) => ReactElement }) { return children(useRowPlace(index)) }
 
@@ -27,7 +32,7 @@ export function RowPlace({ index, children }: { index: number; children: (index:
  * `onMove` lets a held row be carried to another place in its own section. It is asked once, when the finger lifts
  * over a new place, and answers whether the list takes that order over at once; anything else puts the row back.
  */
-export function CollectionViewport<Item>({ sections, renderItem, renderBelow, onMove, movable = true, keyExtractor, header, footer, resetKey, scopeKey, getResetOffset, stickyHeaders = false, compactHeadings = false }: {
+export function CollectionViewport<Item>({ sections, renderItem, renderBelow, onMove, movable = true, keyExtractor, header, footer, resetKey, scopeKey, getResetOffset, startAt, stickyHeaders = false, compactHeadings = false }: {
   sections: readonly CollectionSection<Item>[]
   renderItem: RenderRow<Item>
   /** The line between this row and the next. It reaches up into the row's own padding, so it stays a full target in little room. */
@@ -40,6 +45,8 @@ export function CollectionViewport<Item>({ sections, renderItem, renderBelow, on
   resetKey: string
   scopeKey: string
   getResetOffset?: () => number
+  /** The key of the row of the first section that the list opens on, with the rows before it in sight. */
+  startAt?: string | undefined
   stickyHeaders?: boolean
   compactHeadings?: boolean
 }) {
@@ -51,6 +58,15 @@ export function CollectionViewport<Item>({ sections, renderItem, renderBelow, on
   const colors = useThemeColors()
   const drag = useRowDrag(); const reducedMotion = useReducedMotion(); const held = useHeldRow(drag)
   const carries = onMove !== undefined
+  // Decided once: a list that is already open never jumps because another row became the current one.
+  const [opening] = useState(() => startAt === undefined ? -1 : sections[0]?.data.findIndex((item, index) => keyExtractor(item, index) === startAt) ?? -1)
+  const opened = useRef(opening < openingRows)
+  const open = () => {
+    if (opened.current) return
+    opened.current = true
+    // The heading takes the first place of the section, so a row stands one further.
+    list.current?.scrollToLocation({ sectionIndex: 0, itemIndex: opening + 1, viewPosition: 0.35, animated: false })
+  }
   const scroll = useCallback((requested: number) => {
     const y = Number.isFinite(requested) ? Math.max(0, requested) : 0
     list.current?.getScrollResponder()?.scrollTo({ x: 0, y, animated: false })
@@ -77,8 +93,11 @@ export function CollectionViewport<Item>({ sections, renderItem, renderBelow, on
       if (height > 0 && previous !== null && height < previous && Keyboard.isVisible() && resetKey.trim() && getResetOffset) scroll(getResetOffset())
     }}
     sections={sections} keyExtractor={keyExtractor} stickySectionHeadersEnabled={stickyHeaders}
-    initialNumToRender={8} maxToRenderPerBatch={8} windowSize={7} removeClippedSubviews={false}
+    initialNumToRender={Math.max(8, Math.min(opening + openingRows, openingLimit))} maxToRenderPerBatch={8} windowSize={7} removeClippedSubviews={false}
     keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
+    // Far down a very long playlist the rows are not measured yet: go near first, then exactly there.
+    onScrollToIndexFailed={({ index, averageItemLength }) => { scroll(index * averageItemLength); setTimeout(() => { list.current?.scrollToLocation({ sectionIndex: 0, itemIndex: index, viewPosition: 0.35, animated: false }) }, 50) }}
+    {...(carries ? {} : { onContentSizeChange: open })}
     {...(carries ? { CellRendererComponent: ListCellView, scrollEnabled: held === null, onScroll: (event) => drag.scrolled(event.nativeEvent.contentOffset.y), onContentSizeChange: (_width, height) => drag.length(height) } : {})}
     contentContainerStyle={styles.content} ListHeaderComponent={header} ListFooterComponent={footer}
     renderSectionHeader={({ section }) => section.heading ? <View style={[styles.heading, (compactHeadings || section.compact) && styles.compactHeading, stickyHeaders && { backgroundColor: colors.canvas }]}>{section.heading}</View> : null}

@@ -1,7 +1,10 @@
 import { useMemo } from 'react'
 import { transitionBetween } from '../domain'
 import { useI18n } from '../i18n'
+import { numbersFiles, songTitle } from '../library/names'
 import { songOutlook, type ShowSessionState } from '../runtime'
+import { hasOnlyIndependentVoices } from '../runtime/show-session'
+import { getReadyLabel, goContinuesAt } from './resume-place'
 import { listClock } from './timing'
 
 /** The number performers see beside a song in every list. */
@@ -16,6 +19,11 @@ export function useRunCopy(session: ShowSessionState) {
   const number = (cueId: string) => songNumber(order, cueId)
   const duration = (milliseconds: number) => seconds.format(milliseconds / 1000)
   const nameOf = (cueId: string) => snapshot?.cues[cueId]?.name ?? cueId
+  const padded = useMemo(() => numbersFiles((snapshot?.cueOrder ?? []).map((id) => snapshot?.cues[id]?.name)), [snapshot])
+  /** A song without the number that its file carries, for a place that already shows its number. */
+  const bareTitle = (cueId: string) => { const index = order.indexOf(cueId); return index < 0 ? nameOf(cueId) : songTitle(nameOf(cueId), index + 1, padded) }
+  /** Number and name, so "Back to 05" and the song on GO speak the same language. */
+  const titleOf = (cueId: string) => order.includes(cueId) ? `${number(cueId)} ${bareTitle(cueId)}` : nameOf(cueId)
 
   const oms = snapshot?.transportMode === 'oms'
   const target = session.backTarget ?? null
@@ -26,12 +34,12 @@ export function useRunCopy(session: ShowSessionState) {
   const clock = heardMs < 1000 ? null : listClock(heardMs)
   // Already on this song: Back only takes it to its beginning.
   const sameSong = target !== null && clock === null && target.cueId === (session.currentCueId || session.selectedCueId)
-  const backLabel = !target ? t('command.PREVIOUS') : t(sameSong ? 'live.fromTop' : 'live.backTo', { number: number(target.cueId) })
+  const backLabel = target ? t('live.backTo', { number: number(target.cueId) }) : t('command.PREVIOUS')
   const back = {
     label: backLabel,
-    /** The place that is kept, on its own line so the clock is never cut short. */
-    detail: clock ?? undefined,
-    accessibilityLabel: target ? [backLabel, ...(clock ? [clock] : []), nameOf(target.cueId)].join(' · ') : backLabel,
+    /** Where in that song, on its own line, so neither the number nor the clock is ever cut short. */
+    detail: target ? clock ?? listClock(0) : undefined,
+    accessibilityLabel: target ? [sameSong ? t('live.fromTop', { number: number(target.cueId) }) : backLabel, ...(clock ? [clock] : []), nameOf(target.cueId)].join(' · ') : backLabel,
     hint: target ? t('live.backHint', { name: nameOf(target.cueId) }) : undefined,
     // A playlist from before contextual transport has no undo; its plain Previous still works.
     available: ['ready', 'running', 'paused', 'fading', 'stopped'].includes(session.phase) && !session.pendingCommandIds.length &&
@@ -50,8 +58,31 @@ export function useRunCopy(session: ShowSessionState) {
     return current.fadeOutMs > 0 ? t('live.goFades', { current: from, next, seconds: duration(current.fadeOutMs) }) : t('live.goCuts', { current: from, next })
   })()
 
-  const endedHint = session.endedCueId && session.selectedCueId ? t('live.ended', { number: number(session.selectedCueId) }) : null
-  return { back, nextHint, endedHint, number, duration }
+  /** After Fade out all the next song waits, and Back still knows where the faded one was cut. */
+  const faded = oms && ['ready', 'stopped'].includes(session.phase) && place !== null && target !== null && session.selectedCueId !== '' && target.cueId !== session.selectedCueId ? target.cueId : ''
+  const endedHint = !session.selectedCueId ? null : session.endedCueId ? t('live.ended', { number: number(session.selectedCueId) }) : faded ? t('stage.faded', { number: number(faded), next: number(session.selectedCueId) }) : null
+  /**
+   * The words on the GO key: what one press does now, then the song it does it to.
+   * After a call the same key first makes the run ready, silently. GO stays a second, separate press.
+   */
+  const goLabel = ({ target, finished, resumable, counting, song }: { target: string; finished: boolean; resumable: boolean; counting: boolean; song: (cueId: string) => string }) => {
+    if (resumable) return getReadyLabel(session, t('interrupt.getReady'))
+    if (finished) return t('common.complete')
+    const named = (word: string) => target ? `${word} · ${song(target)}` : word
+    const { phase } = session; const waitSeconds = Math.ceil(session.countdownRemainingMs / 1000); const continuesAt = goContinuesAt(session, target)
+    // Fade out all is still at work. The key says so, and which song waits for the next GO.
+    if (phase === 'fading' && session.fadingCueId) return named(t('stage.fadingOut', { number: number(session.fadingCueId) }))
+    if (continuesAt) return `${t('run.go')} · ${continuesAt} · ${song(target)}`
+    if (phase === 'paused') {
+      const waiting = waitSeconds > 0 ? t('use.run.pausedDelay', { seconds: waitSeconds }) : session.activeVoiceCount === 0 && session.hasPendingActions === true ? t('run.scheduledActions') : hasOnlyIndependentVoices(session) ? t('run.hits') : ''
+      return waiting ? `${t('run.resume')} · ${waiting}` : named(t('run.resume'))
+    }
+    if (counting && waitSeconds > 0) return t('run.countdown', { seconds: waitSeconds })
+    // On the last song GO fades it out and ends the show; a bare NEXT would not say so.
+    if (phase === 'running' && oms && !session.nextCueId && session.currentCueId) return `${t('live.endShow')} · ${t('live.fadesOut', { name: song(session.currentCueId) })}`
+    return named(t(phase === 'running' ? 'run.next' : 'run.go'))
+  }
+  return { back, nextHint, endedHint, number, duration, titleOf, bareTitle, goLabel }
 }
 
 /** What the end of this song does. It counts down while the song plays, so only the line that shows it reads this. */

@@ -23,8 +23,8 @@ const es: BaseDictionary = {
   'library.create': 'Nuevo espectáculo', 'library.open': 'Abrir espectáculo', 'library.offline': 'Sin conexión',
   'builder.subtitle': 'Elige una lista y ajusta cada canción.', 'builder.import': 'Importar audio local', 'builder.loop': 'Bucle', 'builder.more': 'Acciones de la canción',
   'rehearsal.title': 'Ensayo', 'rehearsal.label': 'ENSAYO',
-  'rehearsal.start': 'Empezar aquí', 'rehearsal.back': 'Retroceder 10 s', 'rehearsal.forward': 'Avanzar 10 s', 'rehearsal.preflight': 'Abrir comprobaciones previas',
-  'preflight.title': 'Comprobaciones previas', 'preflight.recommended': 'Comprobaciones recomendadas',
+  'rehearsal.start': 'Empezar aquí', 'rehearsal.back': 'Retroceder 10 s', 'rehearsal.forward': 'Avanzar 10 s', 'rehearsal.preflight': 'Comprobar antes del show',
+  'preflight.title': 'Antes del show', 'preflight.recommended': 'Comprobaciones recomendadas',
   'preflight.remote': 'El mando principal está listo',
   'preflight.output': 'Salida por cable confirmada', 'preflight.battery': 'La batería supera el 50 %', 'preflight.notifications': 'Las notificaciones están silenciadas',
   'preflight.venue': 'Prueba de sonido del recinto completada', 'preflight.arm': 'Iniciar modo show', 'preflight.engine': 'Motor de audio nativo disponible',
@@ -41,7 +41,7 @@ const es: BaseDictionary = {
   'recovery.fade': 'Fundir todo', 'recovery.stop': 'Detener todo', 'recovery.silent': 'Continuar en silencio', 'recovery.armed': 'Volver al espectáculo', 'recovery.exit': 'Detener y salir del espectáculo',
   'controllers.title': 'Mandos', 'controllers.subtitle': 'Mantén el control del directo sencillo y táctil.', 'controllers.mapping': 'Asignación de botones', 'controllers.test': 'Prueba de diez pulsaciones',
   'settings.title': 'Ajustes', 'settings.subtitle': 'Valores seguros para el escenario en este dispositivo.', 'settings.language': 'Idioma', 'settings.appearance': 'Apariencia',
-  'more.title': 'Más', 'more.preflight': 'Comprobaciones previas', 'more.controllers': 'Mandos', 'more.settings': 'Ajustes',
+  'more.title': 'Más', 'more.preflight': 'Antes del show', 'more.controllers': 'Mandos', 'more.settings': 'Ajustes',
 };
 const fr: BaseDictionary = {
   'common.appName': 'Contrôle du spectacle', 'common.ready': 'Prêt', 'common.loading': 'Chargement',
@@ -65,8 +65,8 @@ const fr: BaseDictionary = {
   'library.create': 'Nouveau spectacle', 'library.open': 'Ouvrir le spectacle', 'library.offline': 'Hors connexion',
   'builder.subtitle': 'Choisissez une liste et réglez chaque morceau.', 'builder.import': 'Importer de l’audio local', 'builder.loop': 'Boucle', 'builder.more': 'Actions du morceau',
   'rehearsal.title': 'Répétition', 'rehearsal.label': 'RÉPÉTITION',
-  'rehearsal.start': 'Commencer ici', 'rehearsal.back': 'Reculer de 10 s', 'rehearsal.forward': 'Avancer de 10 s', 'rehearsal.preflight': 'Ouvrir les vérifications préalables',
-  'preflight.title': 'Vérifications préalables', 'preflight.recommended': 'Vérifications recommandées',
+  'rehearsal.start': 'Commencer ici', 'rehearsal.back': 'Reculer de 10 s', 'rehearsal.forward': 'Avancer de 10 s', 'rehearsal.preflight': 'Vérifier avant le spectacle',
+  'preflight.title': 'Avant le spectacle', 'preflight.recommended': 'Vérifications recommandées',
   'preflight.remote': 'La télécommande principale est prête',
   'preflight.output': 'Sortie filaire confirmée', 'preflight.battery': 'La batterie est au-dessus de 50 %', 'preflight.notifications': 'Les notifications sont coupées',
   'preflight.venue': 'La balance dans la salle est terminée', 'preflight.arm': 'Passer en mode spectacle', 'preflight.engine': 'Moteur audio natif disponible',
@@ -83,7 +83,7 @@ const fr: BaseDictionary = {
   'recovery.fade': 'Fondu général', 'recovery.stop': 'Tout arrêter', 'recovery.silent': 'Continuer en silence', 'recovery.armed': 'Revenir au spectacle', 'recovery.exit': 'Arrêter et quitter le spectacle',
   'controllers.title': 'Télécommandes', 'controllers.subtitle': 'Gardez les commandes du direct simples et tactiles.', 'controllers.mapping': 'Affectation des boutons', 'controllers.test': 'Test de dix pressions',
   'settings.title': 'Réglages', 'settings.subtitle': 'Réglages sûrs pour la scène sur cet appareil.', 'settings.language': 'Langue', 'settings.appearance': 'Apparence',
-  'more.title': 'Plus', 'more.preflight': 'Vérifications préalables', 'more.controllers': 'Télécommandes', 'more.settings': 'Réglages',
+  'more.title': 'Plus', 'more.preflight': 'Avant le spectacle', 'more.controllers': 'Télécommandes', 'more.settings': 'Réglages',
 };
 const de: BaseDictionary = {
   'common.appName': 'Show-Steuerung', 'common.ready': 'Bereit', 'common.loading': 'Wird geladen',
@@ -107,8 +107,8 @@ const de: BaseDictionary = {
   'library.create': 'Neue Show', 'library.open': 'Show öffnen', 'library.offline': 'Offline',
   'builder.subtitle': 'Wähle eine Wiedergabeliste und stimme jeden Titel ab.', 'builder.import': 'Lokales Audio importieren', 'builder.loop': 'Schleife', 'builder.more': 'Song-Aktionen',
   'rehearsal.title': 'Probe', 'rehearsal.label': 'PROBE',
-  'rehearsal.start': 'Hier starten', 'rehearsal.back': '10 s zurück', 'rehearsal.forward': '10 s vor', 'rehearsal.preflight': 'Vorabprüfung öffnen',
-  'preflight.title': 'Vorabprüfung', 'preflight.recommended': 'Empfohlene Prüfungen',
+  'rehearsal.start': 'Hier starten', 'rehearsal.back': '10 s zurück', 'rehearsal.forward': '10 s vor', 'rehearsal.preflight': 'Vor der Show prüfen',
+  'preflight.title': 'Vor der Show', 'preflight.recommended': 'Empfohlene Prüfungen',
   'preflight.remote': 'Die Hauptfernbedienung ist bereit',
   'preflight.output': 'Kabelausgang bestätigt', 'preflight.battery': 'Akku über 50 %', 'preflight.notifications': 'Benachrichtigungen sind stummgeschaltet',
   'preflight.venue': 'Soundcheck am Veranstaltungsort abgeschlossen', 'preflight.arm': 'Show-Modus starten', 'preflight.engine': 'Native Audio-Engine verfügbar',
@@ -125,7 +125,7 @@ const de: BaseDictionary = {
   'recovery.fade': 'Alles ausblenden', 'recovery.stop': 'Alles stoppen', 'recovery.silent': 'Ohne Ton fortfahren', 'recovery.armed': 'Zurück zur Show', 'recovery.exit': 'Show stoppen und verlassen',
   'controllers.title': 'Fernbedienungen', 'controllers.subtitle': 'Die Live-Bedienung soll einfach und ertastbar bleiben.', 'controllers.mapping': 'Tastenbelegung', 'controllers.test': 'Test mit zehn Tastendrücken',
   'settings.title': 'Einstellungen', 'settings.subtitle': 'Bühnensichere Voreinstellungen für dieses Gerät.', 'settings.language': 'Sprache', 'settings.appearance': 'Darstellung',
-  'more.title': 'Mehr', 'more.preflight': 'Vorabprüfung', 'more.controllers': 'Fernbedienungen', 'more.settings': 'Einstellungen',
+  'more.title': 'Mehr', 'more.preflight': 'Vor der Show', 'more.controllers': 'Fernbedienungen', 'more.settings': 'Einstellungen',
 };
 const it: BaseDictionary = {
   'common.appName': 'Controllo dello spettacolo', 'common.ready': 'Pronto', 'common.loading': 'Caricamento',
@@ -149,8 +149,8 @@ const it: BaseDictionary = {
   'library.create': 'Nuovo spettacolo', 'library.open': 'Apri spettacolo', 'library.offline': 'Senza connessione',
   'builder.subtitle': 'Scegli una playlist e regola ogni brano.', 'builder.import': 'Importa audio locale', 'builder.loop': 'Ripetizione', 'builder.more': 'Azioni del brano',
   'rehearsal.title': 'Prova', 'rehearsal.label': 'PROVA',
-  'rehearsal.start': 'Inizia qui', 'rehearsal.back': 'Indietro di 10 s', 'rehearsal.forward': 'Avanti di 10 s', 'rehearsal.preflight': 'Apri controlli preliminari',
-  'preflight.title': 'Controlli preliminari', 'preflight.recommended': 'Controlli consigliati',
+  'rehearsal.start': 'Inizia qui', 'rehearsal.back': 'Indietro di 10 s', 'rehearsal.forward': 'Avanti di 10 s', 'rehearsal.preflight': 'Controlla prima dello show',
+  'preflight.title': 'Prima dello show', 'preflight.recommended': 'Controlli consigliati',
   'preflight.remote': 'Il telecomando principale è pronto',
   'preflight.output': 'Uscita cablata confermata', 'preflight.battery': 'Batteria oltre il 50%', 'preflight.notifications': 'Notifiche silenziate',
   'preflight.venue': 'Prova audio della sala completata', 'preflight.arm': 'Avvia modalità show', 'preflight.engine': 'Motore audio nativo disponibile',
@@ -167,7 +167,7 @@ const it: BaseDictionary = {
   'recovery.fade': 'Sfuma tutto', 'recovery.stop': 'Ferma tutto', 'recovery.silent': 'Continua in silenzio', 'recovery.armed': 'Torna allo spettacolo', 'recovery.exit': 'Ferma ed esci dallo spettacolo',
   'controllers.title': 'Telecomandi', 'controllers.subtitle': 'Mantieni i comandi dal vivo semplici e riconoscibili al tatto.', 'controllers.mapping': 'Assegnazione dei pulsanti', 'controllers.test': 'Test di dieci pressioni',
   'settings.title': 'Impostazioni', 'settings.subtitle': 'Impostazioni sicure per il palco su questo dispositivo.', 'settings.language': 'Lingua', 'settings.appearance': 'Aspetto',
-  'more.title': 'Altro', 'more.preflight': 'Controlli preliminari', 'more.controllers': 'Telecomandi', 'more.settings': 'Impostazioni',
+  'more.title': 'Altro', 'more.preflight': 'Prima dello show', 'more.controllers': 'Telecomandi', 'more.settings': 'Impostazioni',
 };
 
 const pt: BaseDictionary = {
@@ -192,8 +192,8 @@ const pt: BaseDictionary = {
   'library.create': 'Novo espetáculo', 'library.open': 'Abrir espetáculo', 'library.offline': 'Sem conexão',
   'builder.subtitle': 'Escolha uma lista e ajuste cada música.', 'builder.import': 'Importar áudio local', 'builder.loop': 'Repetição', 'builder.more': 'Ações da música',
   'rehearsal.title': 'Ensaio', 'rehearsal.label': 'ENSAIO',
-  'rehearsal.start': 'Começar aqui', 'rehearsal.back': 'Voltar 10 s', 'rehearsal.forward': 'Avançar 10 s', 'rehearsal.preflight': 'Abrir verificações prévias',
-  'preflight.title': 'Verificações prévias', 'preflight.recommended': 'Verificações recomendadas',
+  'rehearsal.start': 'Começar aqui', 'rehearsal.back': 'Voltar 10 s', 'rehearsal.forward': 'Avançar 10 s', 'rehearsal.preflight': 'Verificar antes do espetáculo',
+  'preflight.title': 'Antes do espetáculo', 'preflight.recommended': 'Verificações recomendadas',
   'preflight.remote': 'O controle principal está pronto',
   'preflight.output': 'Saída por cabo confirmada', 'preflight.battery': 'Bateria acima de 50%', 'preflight.notifications': 'As notificações estão silenciadas',
   'preflight.venue': 'Passagem de som do local concluída', 'preflight.arm': 'Iniciar modo espetáculo', 'preflight.engine': 'Motor de áudio nativo disponível',
@@ -210,7 +210,7 @@ const pt: BaseDictionary = {
   'recovery.fade': 'Desvanecer tudo', 'recovery.stop': 'Parar tudo', 'recovery.silent': 'Continuar em silêncio', 'recovery.armed': 'Voltar ao espetáculo', 'recovery.exit': 'Parar e sair do espetáculo',
   'controllers.title': 'Controles', 'controllers.subtitle': 'Mantenha os comandos ao vivo simples e reconhecíveis ao toque.', 'controllers.mapping': 'Mapeamento de botões', 'controllers.test': 'Teste de dez pressões',
   'settings.title': 'Configurações', 'settings.subtitle': 'Padrões seguros para o palco neste dispositivo.', 'settings.language': 'Idioma', 'settings.appearance': 'Aparência',
-  'more.title': 'Mais', 'more.preflight': 'Verificações prévias', 'more.controllers': 'Controles', 'more.settings': 'Configurações',
+  'more.title': 'Mais', 'more.preflight': 'Antes do espetáculo', 'more.controllers': 'Controles', 'more.settings': 'Configurações',
 };
 const ru: BaseDictionary = {
   'common.appName': 'Управление шоу', 'common.ready': 'Готово', 'common.loading': 'Загрузка',
@@ -234,8 +234,8 @@ const ru: BaseDictionary = {
   'library.create': 'Новое шоу', 'library.open': 'Открыть шоу', 'library.offline': 'Без сети',
   'builder.subtitle': 'Выберите плейлист и настройте каждый трек.', 'builder.import': 'Импортировать локальное аудио', 'builder.loop': 'Повтор', 'builder.more': 'Действия с треком',
   'rehearsal.title': 'Репетиция', 'rehearsal.label': 'РЕПЕТИЦИЯ',
-  'rehearsal.start': 'Начать отсюда', 'rehearsal.back': 'Назад на 10 с', 'rehearsal.forward': 'Вперёд на 10 с', 'rehearsal.preflight': 'Открыть проверку перед шоу',
-  'preflight.title': 'Проверка перед шоу', 'preflight.recommended': 'Рекомендуемые проверки',
+  'rehearsal.start': 'Начать отсюда', 'rehearsal.back': 'Назад на 10 с', 'rehearsal.forward': 'Вперёд на 10 с', 'rehearsal.preflight': 'Проверить перед шоу',
+  'preflight.title': 'Перед шоу', 'preflight.recommended': 'Рекомендуемые проверки',
   'preflight.remote': 'Основной пульт готов',
   'preflight.output': 'Проводной выход подтверждён', 'preflight.battery': 'Заряд батареи выше 50%', 'preflight.notifications': 'Уведомления отключены',
   'preflight.venue': 'Проверка звука на площадке завершена', 'preflight.arm': 'Включить режим шоу', 'preflight.engine': 'Нативный аудиодвижок доступен',
@@ -252,7 +252,7 @@ const ru: BaseDictionary = {
   'recovery.fade': 'Заглушить всё', 'recovery.stop': 'Остановить всё', 'recovery.silent': 'Продолжить без звука', 'recovery.armed': 'Вернуться к шоу', 'recovery.exit': 'Остановить шоу и выйти',
   'controllers.title': 'Пульты', 'controllers.subtitle': 'Управление на сцене должно быть простым и удобным на ощупь.', 'controllers.mapping': 'Назначение кнопок', 'controllers.test': 'Тест десяти нажатий',
   'settings.title': 'Настройки', 'settings.subtitle': 'Безопасные сценические настройки этого устройства.', 'settings.language': 'Язык', 'settings.appearance': 'Оформление',
-  'more.title': 'Ещё', 'more.preflight': 'Проверка перед шоу', 'more.controllers': 'Пульты', 'more.settings': 'Настройки',
+  'more.title': 'Ещё', 'more.preflight': 'Перед шоу', 'more.controllers': 'Пульты', 'more.settings': 'Настройки',
 };
 const ja: BaseDictionary = {
   'common.appName': 'ショーコントロール', 'common.ready': '準備完了', 'common.loading': '読み込み中',
@@ -276,8 +276,8 @@ const ja: BaseDictionary = {
   'library.create': '新しいショー', 'library.open': 'ショーを開く', 'library.offline': 'オフライン',
   'builder.subtitle': 'プレイリストを選び、各曲を調整します。', 'builder.import': '端末の音声を読み込む', 'builder.loop': 'ループ', 'builder.more': '曲の操作',
   'rehearsal.title': 'リハーサル', 'rehearsal.label': 'リハーサル',
-  'rehearsal.start': 'ここから開始', 'rehearsal.back': '10秒戻る', 'rehearsal.forward': '10秒進む', 'rehearsal.preflight': '本番前チェックを開く',
-  'preflight.title': '本番前チェック', 'preflight.recommended': '推奨の確認',
+  'rehearsal.start': 'ここから開始', 'rehearsal.back': '10秒戻る', 'rehearsal.forward': '10秒進む', 'rehearsal.preflight': '本番前に確認する',
+  'preflight.title': '本番の前に', 'preflight.recommended': '推奨の確認',
   'preflight.remote': 'メインリモコンの準備完了',
   'preflight.output': '有線出力を確認済み', 'preflight.battery': 'バッテリー残量は50%以上', 'preflight.notifications': '通知は消音済み',
   'preflight.venue': '会場のサウンドチェック完了', 'preflight.arm': 'ショーモードを開始', 'preflight.engine': 'ネイティブ音声エンジンを利用可能',
@@ -294,7 +294,7 @@ const ja: BaseDictionary = {
   'recovery.fade': 'すべてフェードアウト', 'recovery.stop': 'すべて停止', 'recovery.silent': '無音で続行', 'recovery.armed': '本番に戻る', 'recovery.exit': '停止してショーを終了',
   'controllers.title': 'リモコン', 'controllers.subtitle': '本番の操作はシンプルで、触って識別できるものに。', 'controllers.mapping': 'ボタンの割り当て', 'controllers.test': '10回押してテスト',
   'settings.title': '設定', 'settings.subtitle': 'この端末の舞台向け安全設定。', 'settings.language': '言語', 'settings.appearance': '外観',
-  'more.title': 'その他', 'more.preflight': '本番前チェック', 'more.controllers': 'リモコン', 'more.settings': '設定',
+  'more.title': 'その他', 'more.preflight': '本番の前に', 'more.controllers': 'リモコン', 'more.settings': '設定',
 };
 const ar: BaseDictionary = {
   'common.appName': 'التحكم بالعرض', 'common.ready': 'جاهز', 'common.loading': 'جارٍ التحميل',
@@ -318,8 +318,8 @@ const ar: BaseDictionary = {
   'library.create': 'عرض جديد', 'library.open': 'فتح العرض', 'library.offline': 'دون اتصال',
   'builder.subtitle': 'اختر قائمة تشغيل واضبط كل أغنية.', 'builder.import': 'استيراد صوت محلي', 'builder.loop': 'تكرار', 'builder.more': 'إجراءات الأغنية',
   'rehearsal.title': 'التدريب', 'rehearsal.label': 'تدريب',
-  'rehearsal.start': 'ابدأ من هنا', 'rehearsal.back': 'رجوع 10 ثوانٍ', 'rehearsal.forward': 'تقديم 10 ثوانٍ', 'rehearsal.preflight': 'فتح فحوص ما قبل العرض',
-  'preflight.title': 'فحوص ما قبل العرض', 'preflight.recommended': 'الفحوص الموصى بها',
+  'rehearsal.start': 'ابدأ من هنا', 'rehearsal.back': 'رجوع 10 ثوانٍ', 'rehearsal.forward': 'تقديم 10 ثوانٍ', 'rehearsal.preflight': 'الفحص قبل العرض',
+  'preflight.title': 'قبل العرض', 'preflight.recommended': 'الفحوص الموصى بها',
   'preflight.remote': 'جهاز التحكم الرئيسي جاهز',
   'preflight.output': 'تأكدت سلامة المخرج السلكي', 'preflight.battery': 'البطارية فوق 50٪', 'preflight.notifications': 'الإشعارات صامتة',
   'preflight.venue': 'اكتمل فحص الصوت في المكان', 'preflight.arm': 'بدء وضع العرض', 'preflight.engine': 'محرك الصوت الأصلي متاح',
@@ -336,7 +336,7 @@ const ar: BaseDictionary = {
   'recovery.fade': 'تلاشي الكل', 'recovery.stop': 'إيقاف الكل', 'recovery.silent': 'المتابعة دون صوت', 'recovery.armed': 'العودة إلى العرض', 'recovery.exit': 'إيقاف العرض والخروج',
   'controllers.title': 'أجهزة التحكم', 'controllers.subtitle': 'اجعل أوامر العرض المباشر بسيطة وواضحة باللمس.', 'controllers.mapping': 'تعيين الأزرار', 'controllers.test': 'اختبار عشر ضغطات',
   'settings.title': 'الإعدادات', 'settings.subtitle': 'إعدادات افتراضية آمنة للمسرح على هذا الجهاز.', 'settings.language': 'اللغة', 'settings.appearance': 'المظهر',
-  'more.title': 'المزيد', 'more.preflight': 'فحوص ما قبل العرض', 'more.controllers': 'أجهزة التحكم', 'more.settings': 'الإعدادات',
+  'more.title': 'المزيد', 'more.preflight': 'قبل العرض', 'more.controllers': 'أجهزة التحكم', 'more.settings': 'الإعدادات',
 };
 
 export const translatedBase = { es, fr, de, it, pt, ru, ja, ar };

@@ -84,7 +84,7 @@ describe('connected OMS UI', () => {
       expect(screen.getByRole('button', { name: messages.en['common.complete'] })).toBeDisabled()
       expect(screen.getByText(messages.en['use.run.finished'])).toBeTruthy()
       fireEvent.press(screen.getByRole('button', { name: messages.en['common.complete'] })); expect(mockGo).not.toHaveBeenCalled()
-      expect(screen.getByRole('button', { name: messages.en['run.recovery'] })).toBeEnabled()
+      expect(screen.getByRole('button', { name: messages.en['practice.songs'] })).toBeEnabled()
       expect(screen.getByRole('button', { name: messages.en['run.fade'].replace('{seconds}', '2') })).toBeEnabled()
       // Independent Hits and their scheduled work do not reopen the main stack.
       Object.assign(mockApp.session, { activeVoiceCount: 2, hasPendingActions: true }); screen.rerender(wrap(<RunScreen />))
@@ -325,15 +325,12 @@ describe('connected OMS UI', () => {
     fireEvent.press(screen.getByRole('button', { name: messages.en['song.tags'] })); fireEvent.press(screen.getByRole('button', { name: messages.en['tag.red'] }))
     await waitFor(() => expect(mockLibrary.updateCue).toHaveBeenCalledWith(sampleShow.id, 'opening', { colorToken: 'red' }))
   })
-  it('makes recovery selection silent until a separate start action', () => {
+  it('marks a song in the running show, gets it ready silently and never starts it from there', () => {
     const screen = render(wrap(<RecoveryScreen />))
-    const orderedId = sampleShow.sets[0]!.cueOrder[1]!
-    fireEvent.press(screen.getByRole('button', { name: sampleShow.cues[orderedId]!.name }))
-    expect(mockSelect).toHaveBeenCalledWith(orderedId); expect(mockStart).not.toHaveBeenCalled()
-    mockApp.session.selectedCueId = orderedId
-    screen.rerender(wrap(<RecoveryScreen />))
-    fireEvent.press(screen.getByRole('button', { name: messages.en['recovery.select'] }))
-    expect(mockStart).toHaveBeenCalledWith(orderedId)
+    const orderedId = sampleShow.sets[0]!.cueOrder[1]!; const name = sampleShow.cues[orderedId]!.name
+    fireEvent.press(screen.getByLabelText(`02 · ${name}`)); expect(mockSelect).not.toHaveBeenCalled()
+    fireEvent.press(screen.getByRole('button', { name: `${messages.en['stage.getReady'].replace('{number}', '02')} · ${name}` }))
+    expect(mockSelect).toHaveBeenCalledWith(orderedId); expect(mockStart).not.toHaveBeenCalled(); expect(mockRouter.replace).toHaveBeenCalledWith('/run')
   })
   it('keeps Recovery Panic and Stop outside the scrolling content', () => {
     const screen = render(wrap(<RecoveryScreen />)); const scroll = screen.UNSAFE_getByType(ScrollView)
@@ -345,8 +342,8 @@ describe('connected OMS UI', () => {
   it('does not navigate a completed exit into a replacement activity after Recovery unmounts', async () => {
     let finish!: (exited: boolean) => void
     mockApp.exitShow.mockReturnValueOnce(new Promise<boolean>((resolve) => { finish = resolve }))
-    const screen = render(wrap(<RecoveryScreen />))
-    fireEvent.press(screen.getByRole('button', { name: messages.en['recovery.exit'] })); screen.unmount()
+    const screen = render(wrap(<RecoveryScreen />)); fireEvent.press(screen.getByRole('button', { name: messages.en['stage.moreTools'] }))
+    fireEvent.press(screen.getByRole('button', { name: messages.en['recovery.exit'] })); fireEvent.press(screen.getByRole('button', { name: messages.en['stage.confirmExit'] })); screen.unmount()
     await act(async () => { finish(true) })
     expect(mockRouter.replace).not.toHaveBeenCalled(); expect(mockRouter.dismissAll).not.toHaveBeenCalled()
   })
