@@ -786,7 +786,11 @@ public final class ShowAudioModule: Module {
       undoTarget = undo
       leftIndex = nil
       selectedIndex = target; nextCueIndex = target
-      if type == "REPLAY" || type == "START_SELECTED", !startSelectedOms(undo: undo) { throw recoverableRefusal() }
+      if type == "REPLAY" || type == "START_SELECTED" {
+        // A paused effect keeps the pause alive after its song is gone. A song chosen to start now ends the pause, or it would wait in silence.
+        if transportMode == "oms", paused { resumeAll() }
+        guard startSelectedOms(undo: undo) else { throw recoverableRefusal() }
+      }
     default: throw error(2, "Unsupported semantic command")
     }
   }

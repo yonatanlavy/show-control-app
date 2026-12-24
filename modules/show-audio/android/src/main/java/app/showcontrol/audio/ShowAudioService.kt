@@ -1102,7 +1102,11 @@ class ShowAudioService : MediaSessionService() {
         leftIndex = null
         selectedIndex = target
         goIndex = target
-        if (type == "START_SELECTED" || type == "REPLAY") startSelectedOms(undo ?: BackTarget(target))
+        if (type == "START_SELECTED" || type == "REPLAY") {
+          // A paused effect keeps the pause alive after its song is gone. A song chosen to start now ends the pause, or it would wait in silence.
+          if (oms && enginePaused) resumeAll()
+          startSelectedOms(undo ?: BackTarget(target))
+        }
       }
       else -> throw NativeCommandException("UNKNOWN_COMMAND", "Unknown semantic command.")
     }
