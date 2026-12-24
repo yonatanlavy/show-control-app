@@ -34,12 +34,13 @@ jobs:
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
           # No input: a licence that the machine's owner has not accepted stops this step.
           "$sdk/sdkmanager" --install "emulator" "platform-tools" "system-images;android-35;default;x86_64" < /dev/null | grep -v "=\]" | tail -5
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$sdk/avdmanager" create avd -n phone -k "system-images;android-35;default;x86_64" -d pixel_6 > /dev/null
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -memory 4096 -cores 4 > emulator.log 2>&1 &
-          "$ANDROID_HOME/platform-tools/adb" wait-for-device
+          timeout 150 "$ANDROID_HOME/platform-tools/adb" wait-for-device || { tail -40 emulator.log; exit 1; }
           for i in $(seq 1 120); do [ "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done
-          "$ANDROID_HOME/platform-tools/adb" shell getprop ro.build.version.release
+          "$ANDROID_HOME/platform-tools/adb" shell getprop ro.build.version.release; tail -5 emulator.log
       - name: Prepare the phone
         run: |
           python3 - <<'P'
