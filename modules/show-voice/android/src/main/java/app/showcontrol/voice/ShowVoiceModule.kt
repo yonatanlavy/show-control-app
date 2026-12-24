@@ -165,8 +165,12 @@ internal object VoiceRuntime {
     if (event.has("nativeCommandId")) acceptedCommands = event.optLong("nativeCommandId")
   }
   private fun moment() = SpeechMoment(runGeneration, selectedCue, acceptedCommands)
-  /** Vowel points, accents and invisible direction marks sit inside a word, so they are taken out. Punctuation stands between words and becomes a space, except in Japanese, which has none. */
-  private fun normalized(value: String) = Normalizer.normalize(value.lowercase(java.util.Locale.ROOT), Normalizer.Form.NFKC).replace(Regex("[\\p{M}\\p{Cf}]"), "").replace(Regex("[\\p{P}\\p{S}]"), " ").replace(Regex("\\s+"), if (locale == "ja") "" else " ").trim()
+  /**
+   * Vowel points, accents and invisible direction marks sit inside a word, so they are taken out, also from letters that
+   * hold theirs in one piece, like é and أ: few people type them. In Japanese such a mark makes another word.
+   * Punctuation stands between words and becomes a space, except in Japanese, which has none.
+   */
+  private fun normalized(value: String) = Normalizer.normalize(value.lowercase(java.util.Locale.ROOT), if (locale == "ja") Normalizer.Form.NFKC else Normalizer.Form.NFKD).replace(Regex("[\\p{M}\\p{Cf}]"), "").replace(Regex("[\\p{P}\\p{S}]"), " ").replace(Regex("\\s+"), if (locale == "ja") "" else " ").trim()
   /** What is heard besides speech is written down as [Music] or (applause). The song itself must not start the rule for the word "music". */
   private val namedSounds = Regex("\\[[^\\]]*\\]|\\([^)]*\\)|（[^）]*）|【[^】]*】|\\*[^*]*\\*|♪[^♪]*♪")
   private fun recognized(context: Context, text: String, confidence: Double, sequence: Long, heard: SpeechMoment) {

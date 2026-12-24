@@ -38,4 +38,8 @@ describe('phrases on iPhone', () => {
     expect(understand.indexOf('let next = self.waiting; self.waiting = nil')).toBeGreaterThan(understand.indexOf('bridge.transcribeSamples('))
     expect(understand).toContain('if let next {self.understand(next.window, heard: next.heard, capturedEpoch: capturedEpoch, bridge: bridge)}')
   })
+  it('match without accents, points and hamza, except in Japanese, where they make another word', () => {
+    expect(normalize).toContain('locale == "ja" ? spoken.precomposedStringWithCompatibilityMapping : String(String.UnicodeScalarView(spoken.decomposedStringWithCompatibilityMapping.unicodeScalars.filter { $0.properties.generalCategory != .nonspacingMark }))')
+    expect(normalize).not.toContain('diacriticInsensitive')
+  })
 })

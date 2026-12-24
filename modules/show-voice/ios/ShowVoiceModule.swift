@@ -197,8 +197,10 @@ public final class ShowVoiceModule: Module {
   }
   private func normalize(_ value: String) -> String {
     // A phrase pasted from a chat or a script can carry invisible direction marks, which nobody says.
-    String(String.UnicodeScalarView(value.unicodeScalars.filter { $0.properties.generalCategory != .format }))
-      .precomposedStringWithCompatibilityMapping.lowercased().folding(options: .diacriticInsensitive, locale: Locale(identifier: locale))
+    let spoken = String(String.UnicodeScalarView(value.unicodeScalars.filter { $0.properties.generalCategory != .format })).lowercased()
+    // Few people type é or أ with its mark, so marks do not count. In Japanese such a mark makes another word.
+    let plain = locale == "ja" ? spoken.precomposedStringWithCompatibilityMapping : String(String.UnicodeScalarView(spoken.decomposedStringWithCompatibilityMapping.unicodeScalars.filter { $0.properties.generalCategory != .nonspacingMark }))
+    return plain
       .components(separatedBy: CharacterSet.punctuationCharacters.union(.symbols)).joined(separator: " ")
       .components(separatedBy: .whitespacesAndNewlines).filter {!$0.isEmpty}.joined(separator: locale == "ja" ? "" : " ")
   }

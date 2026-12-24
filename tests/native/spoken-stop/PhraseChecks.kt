@@ -51,6 +51,13 @@ internal fun phraseChecks() {
       // Only the newest words wait, so a long story never builds a queue of old wishes.
       expect(listening("en", rule("next one", "GO"), rule("stop now", "STOP_ALL")).say("think of a card") { hear("next one"); hear("stop now") }, "STOP_ALL")
     },
+    "letters typed without their accent or hamza" to {
+      expect(listening("ar", rule("اوقف", "STOP_ALL")).say("أوقف."), "STOP_ALL")
+      expect(listening("es", rule("musica ya", "GO")).say("¡Música ya!"), "GO")
+      expect(listening("ru", rule("все стоп", "STOP_ALL")).say("Всё, стоп."), "STOP_ALL")
+      // In Japanese the small marks make another word.
+      expect(listening("ja", rule("かき", "GO")).say("がき"))
+    },
   ).mapNotNull { (name, check) -> runCatching(check).exceptionOrNull()?.let { "$name: ${it.message}" }.also { println(if (it == null) "PASS spoken phrase: $name" else "FAIL spoken phrase: $it") } }
   check(missed.isEmpty()) { missed.joinToString("\n") }
 }
