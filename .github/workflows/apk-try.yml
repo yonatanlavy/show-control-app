@@ -49,12 +49,16 @@ jobs:
               w = wave.open(name + '.wav', 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(22050)
               w.writeframes(b''.join(struct.pack('<h', int(9000 * math.sin(2 * math.pi * hz * i / 22050))) for i in range(22050 * seconds))); w.close()
           P
+          for i in $(seq 1 30); do adb shell touch /sdcard/Download/ready 2>/dev/null && break; sleep 3; done
           for f in "01 Opening" "02 Closer"; do adb push "$f.wav" "/sdcard/Download/$f.wav"; done
           adb shell cmd connectivity airplane-mode enable
           adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0
           adb shell content call --uri content://media/ --method scan_volume --arg external_primary > /dev/null || true
       - name: Open a fresh copy and play a show
         run: OUT=shots/fresh python3 -u try/fresh.py
+      - name: Install over a copy of 15 December that already holds a show
+        if: always()
+        run: OUT=shots/update python3 -u try/update.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
