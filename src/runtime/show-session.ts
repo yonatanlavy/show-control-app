@@ -719,7 +719,9 @@ export class ShowSession {
   /** A new preparation is the only operation that reopens audible admission. */
   private blockPlaybackForRecovery(): Partial<ShowSessionState> {
     this.acceptingPlaybackCommands = false;
-    const resumePoint = this.currentPlace();
+    // The last report before a lost player can be a song's last moment. Native would name the next song, so this does too.
+    const { snapshot } = this.state; const place = this.currentPlace();
+    const resumePoint = snapshot ? armablePlace(place, snapshot) : place;
     if (!this.playbackRecoveryRequired) {
       this.playbackRecoveryRequired = true;
       this.router?.invalidatePendingCommands();
