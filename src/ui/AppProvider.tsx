@@ -430,7 +430,15 @@ export function AppProvider({ children }: PropsWithChildren) {
     replay: () => showSession.replay('touch:replay'), previous: () => showSession.previous('touch:previous'), skip: () => showSession.skip('touch:skip'),
     startCue: (id) => showSession.startCue(id, `touch:start:${id}`), selectCue: (id) => showSession.select(id, `touch:select:${id}`),
     seek: (id, position) => showSession.seekRehearsal(id, position, `touch:seek:${id}:${position}`), triggerHit: (id) => showSession.triggerHit(id, `touch:hit:${id}`),
-    pauseResume: () => showSession.pauseResume('touch:pause'), exitShow: async () => { const { snapshot, sessionPurpose } = showSession.getState(); const exited = await showSession.exitRun(); if (exited && snapshot && sessionPurpose === 'performance') clearRunCheckpoint(); if (exited) { setTouchGuard(false); setBlackoutState(false); setError(null) }; return exited },
+    pauseResume: () => showSession.pauseResume('touch:pause'), exitShow: async () => {
+      const { snapshot, sessionPurpose } = showSession.getState(); const exited = await showSession.exitRun()
+      if (!exited) return false
+      if (snapshot && sessionPurpose === 'performance') clearRunCheckpoint()
+      setTouchGuard(false); setBlackoutState(false); setError(null)
+      // The remote belongs to the show. Held on to, it keeps its radio link and its notification for the rest of the night.
+      if (ShowController.isAvailable()) void ShowController.stop().catch(() => undefined)
+      return true
+    },
     previewLibrarySong: async (showId, cueId) => {
       if (isCriticalSessionActive() || liveSession || session.snapshot) throw new Error('editor.previewSafety')
       const fresh = readableLibrary(library)

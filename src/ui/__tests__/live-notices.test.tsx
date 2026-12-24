@@ -2,6 +2,7 @@ import { act, render } from '@testing-library/react-native'
 import { useEffect } from 'react'
 import { AppState } from 'react-native'
 import type { EngineEvent, NativeRunState } from '../../audio'
+import type { ControllerProfile } from '../../domain'
 import { I18nProvider } from '../../i18n'
 import { DEFAULT_LIBRARY_SETTINGS } from '../../library/types'
 import { setCriticalSessionActive } from '../../runtime'
@@ -14,11 +15,12 @@ const mockRecover = jest.fn(); const mockPrepare = jest.fn(); const mockShutdown
 let mockState: NativeRunState
 const mockEngine = { prepare: (...args: unknown[]) => mockPrepare(...args), dispatch: (...args: unknown[]) => mockDispatch(...args), shutdown: () => mockShutdown(), getState: async () => mockState,
   subscribe: (listener: (event: EngineEvent) => void) => { mockAudioListeners.add(listener); return { remove: () => { mockAudioListeners.delete(listener) } } } }
-const mockLibrary = { status: 'ready', saving: false, shows: [tenSongs], selectedShowId: tenSongs.id, selectedSetId: 'set-ten', controllerProfiles: [], settings: DEFAULT_LIBRARY_SETTINGS }
+const mockLibrary = { status: 'ready', saving: false, shows: [tenSongs], selectedShowId: tenSongs.id, selectedSetId: 'set-ten', controllerProfiles: [] as ControllerProfile[], settings: DEFAULT_LIBRARY_SETTINGS }
 jest.mock('../../audio', () => ({ ...jest.requireActual('../../audio'), resolveNativeAudioEngine: () => ({ available: true, engine: mockEngine }) }))
 jest.mock('../../library', () => ({ createLibraryStore: () => ({ getSnapshot: () => mockLibrary, subscribe: () => () => undefined, initialize: async () => undefined, clearError: () => undefined }) }))
 jest.mock('../../../modules/show-audio', () => ({ __esModule: true, default: { availability: () => ({ available: true }), addListener: () => ({ remove: () => undefined }), stopPreview: async () => undefined } }))
-jest.mock('../../../modules/show-controller', () => ({ __esModule: true, default: { isAvailable: () => false } }))
+const mockRemote = { isAvailable: jest.fn(() => false), stop: jest.fn(async () => undefined), start: jest.fn(async () => undefined), configure: async () => undefined, configureProfile: async () => undefined, health: async () => ({ active: mockRemote.start.mock.calls.length > mockRemote.stop.mock.calls.length - 1 }), addInputListener: () => ({ remove: () => undefined }), addHealthListener: () => ({ remove: () => undefined }), addScanListener: () => ({ remove: () => undefined }) }
+jest.mock('../../../modules/show-controller', () => ({ __esModule: true, get default() { return mockRemote } }))
 jest.mock('../../../modules/show-voice', () => ({ VoiceNative: { getStatus: async () => ({ available: false }), subscribe: () => ({ remove: () => undefined }), disarm: async () => undefined } }))
 jest.mock('../../../modules/show-visual', () => ({ __esModule: true, default: { configure: async () => undefined } }))
 jest.mock('../../music/downloads', () => ({ MusicDownloads: { recover: () => mockRecover() } }))
@@ -89,5 +91,20 @@ describe('notices during a show', () => {
     await act(async () => { fail(new Error('library.armed')) })
     expect(notices.failure).toBeNull()
     await act(async () => { expect(await app.exitShow()).toBe(true) }); expect(mockRecover).toHaveBeenCalledTimes(2)
+  })
+  it('lets go of the remote when the performer leaves the show', async () => {
+    mockRemote.isAvailable.mockReturnValue(true)
+    const profile = { id: 'remote', name: 'Flic', bindings: [{ inputKey: 'primary', command: { type: 'GO' } }, { inputKey: 'hold', command: { type: 'PANIC_FADE' } }] } satisfies ControllerProfile
+    mockLibrary.shows = [{ ...tenSongs, controllerProfileId: profile.id }]; mockLibrary.controllerProfiles = [profile]
+    try {
+      await start(); expect(mockRemote.start).toHaveBeenCalledTimes(1)
+      const before = mockRemote.stop.mock.calls.length
+      await act(async () => { expect(await app.exitShow()).toBe(true) })
+      expect(mockRemote.stop.mock.calls.length - before).toBe(1)
+      // A show that could not be left keeps its remote.
+      await act(async () => { expect(await app.beginRehearsal()).toBe(true) }); mockShutdown.mockRejectedValueOnce(new Error('busy'))
+      const during = mockRemote.stop.mock.calls.length
+      await act(async () => { expect(await app.exitShow()).toBe(false) }); expect(mockRemote.stop).toHaveBeenCalledTimes(during)
+    } finally { mockRemote.isAvailable.mockReturnValue(false); mockLibrary.shows = [tenSongs]; mockLibrary.controllerProfiles = [] }
   })
 })
