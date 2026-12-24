@@ -7,7 +7,7 @@ import { applyTransition, keepNeighbourTransitions, type AudioCue, type Controll
 import { exportLibraryBackup, importLibraryBackup, shareLibraryBackup } from '../storage/backup';
 import { setLibraryHome } from '../storage/library-home';
 import { committedRestoreReloadError, isCommittedRestoreReloadRequired, type BackupExportOptions, type BackupOptions } from '../storage/backup-progress';
-import { MediaImportTransaction, type PickedMedia } from '../storage/contracts';
+import { importCancelled, MediaImportTransaction, type PickedMedia } from '../storage/contracts';
 import { inspectStagedFile } from '../storage/staged-inspection';
 import { cleanupAbandonedStaging, ensureLibraryDirectories, ExpoMediaFiles, libraryDirectory, pickMedia, pickMediaFiles, releasePickedCopy, requireFreeSpace, sweepPickedCopies } from '../storage/media-files';
 import { configureLibraryBusyTimeout, fileInUse, listProfiles, migrateLibrary, portableSettings, readSetting, retryLibraryRead, saveTogether, SqliteMediaRepository, SqlitePromptRepository, SqliteShowRepository, writeSetting } from '../storage/sqlite';
@@ -38,7 +38,7 @@ function savedSelection(value: unknown, fallback: { showId: string | null; setId
   return { showId: typeof showId === 'string' ? showId : null, setId: typeof setId === 'string' ? setId : null };
 }
 const requireIdleLibrary = () => { if (isCriticalSessionActive()) throw new Error('library.armed'); };
-const cancelled = (signal?: AbortSignal) => { if (signal?.aborted) throw new Error('Import cancelled.'); requireIdleLibrary(); };
+const cancelled = (signal?: AbortSignal) => { if (signal?.aborted) throw importCancelled(); requireIdleLibrary(); };
 class PersistentLibraryStore implements LibraryStore {
   private snapshot: LibrarySnapshot = freeze({ status: 'loading', saving: false, shows: [], controllerProfiles: [], selectedShowId: null, selectedSetId: null, settings: DEFAULT_LIBRARY_SETTINGS });
   private readonly listeners = new Set<() => void>();

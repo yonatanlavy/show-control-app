@@ -62,3 +62,10 @@ it('lists the last change first in the version history after the phone clock was
     const second = await store.history(show.id, first.nextCursor!); expect(new Set([...first.revisions, ...second.revisions].map((revision) => revision.id)).size).toBe(27)
   } finally { time.mockRestore() }
 })
+it('does not report an import that the performer cancelled as an error', async () => {
+  const store = createLibraryStore(); await store.initialize(); const show = await store.createShow('Mind Show'); const cancel = new AbortController()
+  const files = ['1.mp3', '2.mp3', '3.mp3'].map((name) => pickedFile(name))
+  // The app shows every rejection as a failure with Retry, except one named AbortError.
+  await expect(store.importSongs(show.id, show.sets[0]!.id, { picked: files, signal: cancel.signal, onProgress: ({ done }) => { if (done === 2) cancel.abort() } })).rejects.toMatchObject({ name: 'AbortError' })
+  expect(store.getSnapshot().error).toBeUndefined(); expect(store.getSnapshot().shows[0]!.sets[0]!.cueOrder).toHaveLength(1)
+})

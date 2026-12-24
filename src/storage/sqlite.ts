@@ -2,7 +2,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import type { ControllerProfile, MediaAsset, Show } from '../domain';
 import { copyDocument, upgradeShowDocument } from '../library/operations';
 import { DEFAULT_LIBRARY_SETTINGS, REVISION_HISTORY_PAGE_SIZE, type AssistantPromptInput, type AssistantPromptKind, type AssistantPromptRecord, type LibrarySettings, type RevisionHistoryCursor, type RevisionHistoryPage, type ShowRevision } from '../library/types';
-import { migrateSqlite, SQLITE_MIGRATIONS, type MediaAssetRepository, type ShowRepository, type ShowSummary, type SqliteDriver, type SqliteExecutor, type SqlValueMap } from './contracts';
+import { importCancelled, migrateSqlite, SQLITE_MIGRATIONS, type MediaAssetRepository, type ShowRepository, type ShowSummary, type SqliteDriver, type SqliteExecutor, type SqlValueMap } from './contracts';
 import { atHome, showAtHome } from './library-home';
 
 export const LIBRARY_SQLITE_MIGRATIONS = [...SQLITE_MIGRATIONS, { version: 2, name: 'oms-revisions-settings-recovery', statements: [
@@ -68,10 +68,10 @@ export class SqliteShowRepository implements ShowRepository {
   async save(show: Show, prompt?: string, signal?: AbortSignal, restoreDeleted = false, commitGuard?: () => void, saved?: Show): Promise<void> {
     await saveTogether(this.db, async (tx) => {
       commitGuard?.();
-      if (signal?.aborted) throw new Error('Import cancelled.');
+      if (signal?.aborted) throw importCancelled();
       await this.saveIn(tx, show, prompt, saved);
       if (restoreDeleted) await tx.runAsync('DELETE FROM deleted_shows WHERE id = ?', show.id);
-      if (signal?.aborted) throw new Error('Import cancelled.');
+      if (signal?.aborted) throw importCancelled();
       commitGuard?.();
     });
   }
