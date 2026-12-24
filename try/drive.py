@@ -36,6 +36,17 @@ def tap(label, seconds=30, exact=False, must=True, hold=0):
     if hold: adb('shell', 'input', 'swipe', str(x), str(y), str(x), str(y), str(hold))
     else: adb('shell', 'input', 'tap', str(x), str(y))
     print(f'tapped "{label}"', flush=True); time.sleep(1.5); return True
+def see(name):
+    shot(name); print(f'[{name}] ON SCREEN:', says(), flush=True)
+def pick(files):
+    """In the phone's own file list: hold the first file, tap the others, open them."""
+    for _ in range(3):
+        if wait(files[0], 15): break
+        if tap('Show roots', 3, must=False): tap('Downloads', 5, must=False)
+    see('file-list'); tap(files[0], 10, hold=900)
+    for f in files[1:]: tap(f, 10)
+    if not (tap('Select', 5, exact=True, must=False) or tap('Open', 5, exact=True, must=False)): see('no-select')
+    time.sleep(4)
 def crashed():
     log = adb('logcat', '-d', '-v', 'time', timeout=120); open(f'{OUT}/log.txt', 'a').write(log)
     bad = [l for l in log.split('\n') if re.search(r'FATAL EXCEPTION|Fatal signal|ReactNativeJS.*(Error|Unhandled)|ANR in ' + PKG, l)]
