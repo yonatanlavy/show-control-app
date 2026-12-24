@@ -1330,6 +1330,7 @@ class ShowAudioService : MediaSessionService() {
     if (!rootAdmissionIsCurrent(admission) || !admission.gate.refuse(triggerGeneration, mainRootEpoch)) return
     refusedAutomaticCrossfadeVoiceId = admission.crossfade?.id
     cancelRootAdmission()
+    releaseIdleFocus()
     rootHeldForGo = mainCueId != null
     transitioning = false
     lastRootRefusal = mapOf("code" to code, "message" to message)
@@ -2388,9 +2389,7 @@ class ShowAudioService : MediaSessionService() {
     if (voices.isEmpty() && pendingDelayedActions.isEmpty() && rootAdmission == null && !rootLaunching && !rootAwaitingFirstStart) transitioning = false
     updateActiveSignal()
     updateTransportPlayback()
-    if (voices.isEmpty() && reservedVoiceCount == 0) {
-      abandonAudioFocus()
-    }
+    releaseIdleFocus()
     emitAuthoritativeState()
     checkRootCompletion()
   }
@@ -2916,6 +2915,11 @@ class ShowAudioService : MediaSessionService() {
     focusGranted.set(admitted)
     if (granted && !admitted) abandonAudioFocus()
     return admitted
+  }
+
+  /** Silence before a song that is on its way, like the wait after a crossfade, still belongs to the show. */
+  private fun releaseIdleFocus() {
+    if (voices.isEmpty() && reservedVoiceCount == 0 && rootAdmission == null) abandonAudioFocus()
   }
 
   private fun abandonAudioFocus() {
