@@ -73,11 +73,11 @@ export function RunScreen() {
   const outputUnsure = !session.outputRoute || session.outputRoute === 'speaker'
   const badgeHelp = explaining === 'remote' ? t('live.remoteHelp') : t(!session.outputRoute ? 'live.outputHelp' : session.outputRoute === 'speaker' ? 'stage.speakerHelp' : 'stage.outputHelp')
   const urgentHint = resumable ? t(error ? interruptionHint(error) : 'interrupt.hint') : recoveryRequired ? t('run.playbackWarning') : touchGuard ? t('run.unlock') : error ? t(operationErrorKey(error))
-    : waitSeconds > 0 ? t(phase === 'paused' ? 'use.run.pausedDelay' : 'run.countdown', { seconds: waitSeconds }) : session.pendingCommandIds.length || phase === 'fading' ? t('use.run.wait') : finished ? t('use.run.finished') : explaining ? badgeHelp : null
+    : waitSeconds > 0 ? t(phase === 'paused' ? 'use.run.pausedDelay' : 'run.countdown', { seconds: waitSeconds }) : session.pendingCommandIds.length || phase === 'fading' ? t('use.run.wait') : finished ? t('stage.finishedHint') : explaining ? badgeHelp : null
   const actionHint = urgentHint ?? (phase === 'paused' ? t('use.run.resume') : phase === 'running' ? copy.nextHint : continuesAt ? t('interrupt.continues', { time: continuesAt }) : copy.endedHint ?? t('use.run.ready'))
   // Blackout is a low-light stage, not just a darker canvas: every key steps back in its place. Recovery breaks blackout visibly.
   const dim = blackout && !recoveryRequired
-  const settled = useSettled(resumable ? 'ready' : phase === 'paused' ? 'resume' : 'go')
+  const settled = useSettled(resumable ? 'ready' : phase === 'paused' ? 'resume' : 'go', phase === 'paused')
   const pressGo = () => { if (resumable) void recoverShow(); else go(); haptics.stage() }
   const onStage = session.currentCueId || session.selectedCueId; const stageCue = snapshot?.cues[onStage]
   const leaveBlackout = () => { setBlackout(false); setTouchGuard(false) }
@@ -93,11 +93,12 @@ export function RunScreen() {
       onBack={previous} onFade={panic}
       go={<Button label={copy.goLabel({ ...goWords, song: copy.titleOf })} accessibilityLabel={copy.goLabel({ ...goWords, song: nameOf })} compact={compact} variant="go" dimmed={dim} disabled={resumable ? busy : touchGuard || !canGo || (!goTarget && !['running', 'paused'].includes(phase))} onPress={pressGo}
         // GO starts as the finger lands. Getting ready after a call is not a moment on the beat, so it waits for the release.
-        onTouchDown={resumable ? undefined : () => { if (settled()) pressGo() }} />}
+        onTouchDown={resumable ? undefined : () => { if (!settled()) return false; pressGo(); return true }} />}
       pair={[
-        <Button key="guard" label={t('run.guard')} accessibilityLabel={t(touchGuard ? 'run.guardOn' : 'run.guard')} compact={compact} stageSafe variant="tool" icon="lock" dimmed={dim} accessibilityHint={touchGuard ? t('run.unlock') : undefined} onPress={() => { if (!touchGuard) setTouchGuard(true) }} onLongPress={() => { if (touchGuard) setTouchGuard(false) }} onAccessibilityActivate={() => setTouchGuard(!touchGuard)} state={touchGuard ? 'confirmed' : 'idle'} />,
+        <Button key="guard" label={t('run.guard')} accessibilityLabel={t(touchGuard ? 'run.guardOn' : 'run.guard')} compact={compact} stageSafe variant="tool" icon="lock" dimmed={dim} accessibilityHint={touchGuard ? t('run.unlock') : undefined} onPress={() => { if (!touchGuard) setTouchGuard(true) }} onLongPress={() => setTouchGuard(!touchGuard)} onAccessibilityActivate={() => setTouchGuard(!touchGuard)} state={touchGuard ? 'confirmed' : 'idle'} />,
         // One tap makes the room dark. Leaving takes a hold, so a pocket or a sleeve cannot light it up or open the keys.
-        <Button key="blackout" label={t(blackout ? 'stage.leaveBlackout' : 'run.blackout')} accessibilityLabel={blackout ? `${t('run.blackoutOn')} · ${t('stage.leaveBlackout')}` : t('run.blackout')} compact={compact} stageSafe variant="tool" icon="moon" dimmed={dim} disabled={touchGuard && !blackout} onPress={() => { if (!blackout) setBlackout(true) }} {...(blackout ? { onLongPress: leaveBlackout, onAccessibilityActivate: leaveBlackout } : {})} />,
+        // The hold is always listened to: a key that stops listening halfway takes the release for a new tap and goes dark again.
+        <Button key="blackout" label={t(blackout ? 'stage.leaveBlackout' : 'run.blackout')} accessibilityLabel={blackout ? `${t('run.blackoutOn')} · ${t('stage.leaveBlackout')}` : t('run.blackout')} compact={compact} stageSafe variant="tool" icon="moon" dimmed={dim} disabled={touchGuard && !blackout} onPress={() => { if (!blackout) setBlackout(true) }} onLongPress={() => { if (blackout) leaveBlackout(); else setBlackout(true) }} {...(blackout ? { onAccessibilityActivate: leaveBlackout } : {})} />,
       ]}
       tools={[
         hasHits ? <Button key="hits" label={t('polish.hits')} accessibilityLabel={t('run.hits')} compact={compact} stageSafe stacked icon="bolt" dimmed={dim} disabled={touchGuard} variant="tool" expanded={hitsOpen} onPress={() => { setHitsOpen(!hitsOpen); setTimer(false) }} /> : null,

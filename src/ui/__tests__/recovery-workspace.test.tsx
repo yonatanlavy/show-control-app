@@ -18,7 +18,7 @@ if (!compiled.ok) throw new Error('The large Recovery fixture must compile')
 const snapshot = compiled.snapshot
 const mockRouter = { push: jest.fn(), replace: jest.fn(), dismissAll: jest.fn() }
 const mockApp = {
-  session: { snapshot: snapshot as RunSnapshot | null, selectedCueId: cueOrder[0]!, currentCueId: '', backTarget: null as ShowSessionState['backTarget'], pendingCommandIds: [] as number[], phase: 'ready' as ShowSessionState['phase'], detail: '', sessionPurpose: 'performance', nativeGeneration: 1, activeVoiceCount: 0 },
+  session: { snapshot: snapshot as RunSnapshot | null, selectedCueId: cueOrder[0]!, currentCueId: '', backTarget: null as ShowSessionState['backTarget'], replayCueId: '', pendingCommandIds: [] as number[], phase: 'ready' as ShowSessionState['phase'], detail: '', sessionPurpose: 'performance', nativeGeneration: 1, activeVoiceCount: 0 },
   liveSession: true, busy: false, error: null as string | null, clearError: jest.fn(), retryLastTask: jest.fn(),
   libraryState: { status: 'ready', error: null, saving: false },
   replay: jest.fn(), previous: jest.fn(), skip: jest.fn(), selectCue: jest.fn(), startCue: jest.fn(),
@@ -42,6 +42,7 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); setCriticalSessionActive(false); jest.restoreAllMocks() })
 
+const safetyKeys: string[] = [messages.en['recovery.stop'], messages.en['run.fade'].replace('{seconds}', '2')]
 it('offers one deliberate native recovery path without telling the operator to open the current page', () => {
   mockApp.session.phase = 'interrupted'; mockApp.session.detail = 'TEST_INTERRUPT'; mockApp.error = 'PLAYBACK_FAULT: TEST_INTERRUPT'
   const screen = mount()
@@ -54,7 +55,7 @@ it('offers one deliberate native recovery path without telling the operator to o
   expect(screen.getByText('TEST_INTERRUPT')).toBeTruthy()
   expect(mockApp.retryLastTask).not.toHaveBeenCalled(); expect(mockApp.startCue).not.toHaveBeenCalled()
   expect(screen.getByRole('button', { name: messages.en['recovery.stop'] })).toBeEnabled()
-  expect(screen.getByRole('button', { name: messages.en['recovery.fade'] })).toBeEnabled()
+  expect(screen.getByRole('button', { name: messages.en['run.fade'].replace('{seconds}', '2') })).toBeEnabled()
 })
 
 it('windows the actual 1,200-cue Recovery chooser without shrinking its source order', () => {
@@ -74,7 +75,7 @@ it('keeps the recovery footer within the keyboard-avoiding surface during a crit
   const shell = surfaces.find((surface) => surface.props.testID === 'app-keyboard-surface')!
   expect(shell.props.enabled).toBe(true)
   expect(shell.props.keyboardVerticalOffset).toBe(0)
-  expect(shell.findAllByType(Button).filter((button) => ['recovery.stop', 'recovery.fade'].some((key) => button.props.label === messages.en[key as keyof typeof messages.en]))).toHaveLength(2)
+  expect(shell.findAllByType(Button).filter((button) => safetyKeys.includes(button.props.label))).toHaveLength(2)
   expect(surfaces.filter((surface) => surface !== shell).every((surface) => surface.props.enabled === false)).toBe(true)
 })
 
@@ -207,10 +208,10 @@ it('keeps a long mixed-script song name complete for people who listen to the sc
 it('keeps Stop and Fade outside the virtualized reading region and active during pending work', () => {
   mockApp.session.pendingCommandIds = [42]
   const screen = mount(); mark(screen, '02 · Recovery cue 0002'); const list = screen.UNSAFE_getByType(SectionList)
-  for (const key of ['recovery.stop', 'recovery.fade'] as const) {
-    expect(list.findAllByProps({ accessibilityLabel: messages.en[key] })).toHaveLength(0)
-    expect(screen.getByRole('button', { name: messages.en[key] })).toBeEnabled()
-    fireEvent.press(screen.getByRole('button', { name: messages.en[key] }))
+  for (const name of safetyKeys) {
+    expect(list.findAllByProps({ accessibilityLabel: name })).toHaveLength(0)
+    expect(screen.getByRole('button', { name })).toBeEnabled()
+    fireEvent.press(screen.getByRole('button', { name }))
   }
   expect(mockApp.stopAll).toHaveBeenCalledTimes(1)
   expect(mockApp.panic).toHaveBeenCalledTimes(1)
@@ -224,7 +225,7 @@ it.each(['interrupted', 'fault', 'preparing', 'unavailable'] as const)('withhold
   const row = screen.getByLabelText(/^01 · Recovery cue 0001/)
   expect(row).toBeDisabled(); fireEvent.press(row)
   expect(screen.queryByRole('button', { name: /^Get 01 ready/ })).toBeNull()
-  expect(screen.getByRole('button', { name: messages.en['recovery.fade'] })).toBeEnabled()
+  expect(screen.getByRole('button', { name: messages.en['run.fade'].replace('{seconds}', '2') })).toBeEnabled()
   expect(mockApp.startCue).not.toHaveBeenCalled()
 })
 
@@ -261,15 +262,19 @@ it('clears the search when the prepared revision changes without issuing transpo
   expect(mockApp.startCue).not.toHaveBeenCalled()
 })
 
-it('names the song that Play again starts only when that is certain', () => {
+it('names the song that Play again really starts, in the engine’s own words', () => {
   const screen = mount(); fireEvent.press(screen.getByRole('button', { name: messages.en['stage.moreTools'] }))
   const again = (number: string) => screen.getByRole('button', { name: messages.en['stage.playAgain'].replace('{number}', number) })
   expect(again('01')).toBeEnabled()
-  // Right after Fade out all the next song waits, and Play again means the one that faded.
-  mockApp.session = { ...mockApp.session, selectedCueId: cueOrder[1]!, backTarget: { cueId: cueOrder[0]!, positionMs: 30_000, durationMs: 60_000 } }; screen.rerender(view())
-  expect(again('01')).toBeEnabled()
-  mockApp.session = { ...mockApp.session, backTarget: { cueId: cueOrder[0]!, positionMs: null, durationMs: null } }; screen.rerender(view())
-  expect(again('02')).toBeEnabled(); fireEvent.press(again('02')); expect(mockApp.replay).toHaveBeenCalledTimes(1)
+  // 02 was started by mistake and stopped at once: it waits, Back leads to 01, and Play again starts 02.
+  const ready = { selectedCueId: cueOrder[1]!, backTarget: { cueId: cueOrder[0]!, positionMs: 30_000, durationMs: 60_000 } }
+  mockApp.session = { ...mockApp.session, ...ready, replayCueId: cueOrder[1]! }; screen.rerender(view()); expect(again('02')).toBeEnabled()
+  // 01 was really heard and faded: 02 waits, and Play again starts 01.
+  mockApp.session = { ...mockApp.session, ...ready, replayCueId: cueOrder[0]! }; screen.rerender(view()); expect(again('01')).toBeEnabled()
+  fireEvent.press(again('01')); expect(mockApp.replay).toHaveBeenCalledTimes(1)
+  // An engine that does not say: no name, rather than a wrong one.
+  mockApp.session = { ...mockApp.session, ...ready, replayCueId: '' }; screen.rerender(view())
+  expect(screen.queryByRole('button', { name: /^Play 0/ })).toBeNull(); expect(screen.getByRole('button', { name: messages.en['recovery.replay'] })).toBeEnabled()
 })
 
 it('rejects callbacks after leaving and dismisses the keyboard only on a deliberate choice', () => {
@@ -331,6 +336,6 @@ it.each(Object.keys(messages) as Locale[])('retains full cue identity, search an
   fireEvent.changeText(screen.getByLabelText(messages[locale]['finder.search']), '１２００')
   expect(screen.getByLabelText(/^1200 · Recovery cue 1200/)).toBeTruthy()
   expect(screen.getByRole('button', { name: messages[locale]['recovery.stop'] })).toBeEnabled()
-  expect(screen.getByRole('button', { name: messages[locale]['recovery.fade'] })).toBeEnabled()
+  expect(screen.getByRole('button', { name: messages[locale]['run.fade'].replace('{seconds}', '2') })).toBeEnabled()
   expect(mockApp.startCue).not.toHaveBeenCalled()
 })

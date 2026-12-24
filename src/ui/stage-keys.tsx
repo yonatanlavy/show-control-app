@@ -34,10 +34,13 @@ export function useStageLayout() {
   }
 }
 
-/** A key that has just appeared, or just changed what it does, takes no touch yet: the finger was meant for what was there before. */
-export function useSettled(role: string, waitMs = 500): () => boolean {
+/**
+ * A key that has just appeared, or just changed what it does, takes no touch yet: the finger was meant for what was there before.
+ * `calm` is for a role that a hurried finger may always press, such as Resume right after Pause.
+ */
+export function useSettled(role: string, calm = false, waitMs = 400): () => boolean {
   const since = useRef(Number.POSITIVE_INFINITY)
-  useLayoutEffect(() => { since.current = performance.now() }, [role])
+  useLayoutEffect(() => { since.current = calm ? Number.NEGATIVE_INFINITY : performance.now() }, [role, calm])
   return () => performance.now() - since.current >= waitMs
 }
 

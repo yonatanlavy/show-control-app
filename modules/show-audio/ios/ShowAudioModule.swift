@@ -1126,6 +1126,8 @@ public final class ShowAudioModule: Module {
   private func runState() -> [String: Any] {
     let selected = selectedIndex < cueOrder.count ? cueOrder[selectedIndex] : ""
     let fading = panicFadeCueId ?? ""
+    let replayIndex = leftIndex ?? selectedIndex
+    let replaying = transportMode == "oms" && replayIndex < cueOrder.count ? cueOrder[replayIndex] : ""
     let remaining = !transitioning ? 0 : paused ? (suspendedActions.filter(\.mainTransport).map(\.remaining).min() ?? 0) : max(0, (pendingActions.values.filter(\.mainTransport).map(\.deadline).min() ?? monotonicNow) - monotonicNow)
     let mainPlaying = mainVoiceId.map { voices[$0] != nil } ?? false
     let nativeNextIndex = transportMode == "oms" ? selectedIndex + 1 : nextCueIndex
@@ -1139,6 +1141,7 @@ public final class ShowAudioModule: Module {
       "hasPendingActions": !pendingActions.isEmpty || !suspendedActions.isEmpty || rootAdmission != nil || rootHeldForGo,
       "mainSequenceVoiceCount": voices.values.filter { $0.belongsToMainSequence }.count,
       "transitionRefusal": lastRootRefusal as Any? ?? NSNull(), "fadingCueId": fading,
+      "replayCueId": replaying,
       "resumePoint": resumePoint.map { ["cueId": $0.cueId, "positionMs": $0.positionMs as Any? ?? NSNull(), "durationMs": $0.durationMs as Any? ?? NSNull()] as [String: Any] } as Any? ?? NSNull(),
       "backTarget": back as Any? ?? NSNull(),
       "countdownRemainingMs": remaining * 1000, "nativeCommandId": nativeSequence, "playbackRate": mainCueId.flatMap { cues[$0] }.map { number($0, "playbackRate", default: 1).doubleValue } ?? 1]
@@ -1942,9 +1945,9 @@ public final class ShowAudioModule: Module {
   }
 
   private func pauseAll(userInitiated: Bool) {
-    if userInitiated, !selectionFadeVoiceIds.isEmpty {
+    let leaving = selectionFadeVoiceIds.union(panicFadeVoiceIds)
+    if userInitiated, !leaving.isEmpty {
       // The fading song was already left. End it now, so Resume or GO can never bring its last moment back.
-      let leaving = selectionFadeVoiceIds
       leaving.forEach { removeVoice($0, emitEnd: true) }
       if voices.isEmpty, pendingActions.isEmpty { return }
     }

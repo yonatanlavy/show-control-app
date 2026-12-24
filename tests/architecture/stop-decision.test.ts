@@ -42,4 +42,8 @@ describe('a song finished by Fade out all or Stop all', () => {
       expect(text.slice(text.indexOf(forget), text.indexOf(forget) + 500)).toContain('forgetPanicFade()')
     }
   })
+  it('ends the fading song when the performer pauses, and names the song that Play again starts', () => {
+    expect(ios).toContain('let leaving = selectionFadeVoiceIds.union(panicFadeVoiceIds)'); expect(android).toContain('val leaving = selectionFadeVoiceIds + panicFadeVoiceIds')
+    expect(ios).toContain('let replayIndex = leftIndex ?? selectedIndex'); expect(ios).toContain('"replayCueId": replaying'); expect(android).toContain('show?.cueOrder?.getOrNull(leftIndex ?: selectedIndex)')
+  })
 })

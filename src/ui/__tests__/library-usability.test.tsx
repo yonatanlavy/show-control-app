@@ -1,7 +1,7 @@
 import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native'
 import { ScrollView, SectionList } from 'react-native'
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
-import { sampleShow, type AudioCue, type Show, type ShowSet } from '../../domain'
+import { sampleControllerProfiles, sampleShow, type AudioCue, type Show, type ShowSet } from '../../domain'
 import { I18nProvider, messages } from '../../i18n'
 import { usabilityLibraryEnglish } from '../../i18n/usability-library-messages'
 import { polishEnglish } from '../../i18n/polish-messages'
@@ -16,10 +16,11 @@ const mockLibrary = {
 const mockPreview = jest.fn()
 let mockShow: Show
 let mockSet: ShowSet
+const mockBeginRehearsal = jest.fn<Promise<boolean>, []>()
 const mockApp = {
   show: sampleShow as Show, set: sampleShow.sets[0] as ShowSet, library: mockLibrary, busy: false, error: null,
-  clearError: jest.fn(), retryLastTask: jest.fn(), preview: mockPreview,
-  libraryState: { status: 'ready', saving: false, shows: [sampleShow] as readonly Show[], selectedShowId: sampleShow.id, selectedSetId: sampleShow.sets[0]!.id, settings: { locale: 'en', theme: 'darkBlue' } },
+  clearError: jest.fn(), retryLastTask: jest.fn(), preview: mockPreview, beginRehearsal: mockBeginRehearsal,
+  libraryState: { controllerProfiles: sampleControllerProfiles, status: 'ready', saving: false, shows: [sampleShow] as readonly Show[], selectedShowId: sampleShow.id, selectedSetId: sampleShow.sets[0]!.id, settings: { locale: 'en', theme: 'darkBlue' } },
   runTask: async (work: () => Promise<unknown>) => { try { await work(); return true } catch { return false } },
 }
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter }))
@@ -42,8 +43,8 @@ beforeEach(() => {
   mockSet = { ...original.sets[0]!, cueOrder: ['opening', 'bed', 'last'], hitCueIds: ['hit-only', 'second-hit'], transportMode: 'oms' }
   mockShow = { ...original, sets: [mockSet, { ...mockSet, id: 'second-set', name: 'Second set', cueOrder: ['last'], hitCueIds: [] }], cues: { ...original.cues, opening: { ...opening, name: 'Opening Theme' }, last: { ...opening, id: 'last', name: 'Finale' }, 'hit-only': { ...opening, id: 'hit-only', name: 'Comic Sting', notes: 'Late volunteer' }, 'second-hit': { ...opening, id: 'second-hit', name: 'Soft Bell' } } }
   mockApp.show = mockShow; mockApp.set = mockSet; mockApp.busy = false
-  mockApp.libraryState = { ...mockApp.libraryState, status: 'ready', shows: [mockShow, { ...mockShow, id: 'other-show', name: 'Afternoon Cabaret' }], selectedShowId: mockShow.id, selectedSetId: mockSet.id }
-  mockLibrary.select.mockResolvedValue(undefined); mockLibrary.reorderCues.mockResolvedValue(undefined)
+  mockApp.libraryState = { ...mockApp.libraryState, controllerProfiles: sampleControllerProfiles, status: 'ready', shows: [mockShow, { ...mockShow, id: 'other-show', name: 'Afternoon Cabaret' }], selectedShowId: mockShow.id, selectedSetId: mockSet.id }
+  mockBeginRehearsal.mockReset().mockResolvedValue(true); mockLibrary.select.mockResolvedValue(undefined); mockLibrary.reorderCues.mockResolvedValue(undefined)
 })
 
 afterEach(() => { jest.useRealTimers() })
@@ -139,9 +140,15 @@ describe('library and playlist task usability', () => {
     fireEvent.press(page(screen).getByRole('button', { name: messages.en['nav.rehearsal'] }))
     expect(mockLibrary.select).toHaveBeenCalledTimes(1)
     expect(mockLibrary.select).toHaveBeenCalledWith(mockShow.id, mockSet.id)
-    expect(mockRouter.push).not.toHaveBeenCalled()
+    expect(mockRouter.push).not.toHaveBeenCalled(); expect(mockBeginRehearsal).not.toHaveBeenCalled()
     await act(async () => finish())
-    expect(mockRouter.push).toHaveBeenCalledWith('/rehearsal'); expect(mockPreview).not.toHaveBeenCalled()
+    // The prepared rehearsal opens by itself; nothing sounds until GO.
+    expect(mockBeginRehearsal).toHaveBeenCalledTimes(1); expect(mockRouter.push).not.toHaveBeenCalled(); expect(mockPreview).not.toHaveBeenCalled()
+  })
+  it('opens the rehearsal page when the playlist cannot be made ready, so it can say why', async () => {
+    mockBeginRehearsal.mockResolvedValue(false)
+    const screen = render(wrap(<BuilderScreen />)); fireEvent.press(page(screen).getByRole('button', { name: messages.en['nav.rehearsal'] }))
+    await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith('/rehearsal')); expect(mockRouter.push).toHaveBeenCalledTimes(1)
   })
 
   it('does not open a route when selection finishes after leaving the library', async () => {
@@ -151,7 +158,7 @@ describe('library and playlist task usability', () => {
     fireEvent.press(page(screen).getByRole('button', { name: messages.en['nav.rehearsal'] }))
     screen.unmount()
     await act(async () => finish())
-    expect(mockRouter.push).not.toHaveBeenCalled()
+    expect(mockRouter.push).not.toHaveBeenCalled(); expect(mockBeginRehearsal).not.toHaveBeenCalled()
   })
 
   it('does not navigate when selecting the current show fails', async () => {

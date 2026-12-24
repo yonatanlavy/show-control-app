@@ -44,6 +44,8 @@ export function PreflightScreen({ promotion }: NonLiveScreenProps = {}) {
   const canPrepare = !!show && !!set?.cueOrder.length && rehearsed && session.engineAvailable && session.phase !== 'preparing' && !busy
   const needsTouch = needsControllerPreparationFallback(show, set, libraryState.controllerProfiles)
   const canArm = canPrepare && !needsTouch
+  // On a phone held sideways the question has to stay in view beside the key it opens.
+  const short = useWindowDimensions().height < size.runReadout * 2
   const checksDisabled = busy || session.phase === 'preparing'
   // An observed result shown beside the performer's own answer. It never gates Arm by
   // itself: arming compiles again and refuses on failure, so this only reports what Arm will find.
@@ -74,7 +76,7 @@ export function PreflightScreen({ promotion }: NonLiveScreenProps = {}) {
     if (armed && mounted.current) { router.dismissAll(); router.replace('/run') }
   }
   const renderCheck = (key: string) => <CheckRow key={key} label={t(checkKey[key]!)} checked={Boolean(checks[key])} disabled={checksDisabled} onPress={() => toggleCheck(key)} />
-  return <AppShell current="/preflight" footer={promotion} actionBar={<><AppText tone="caption" muted accessibilityLiveRegion="polite" style={styles.centered}>{armHelp}</AppText>{savedPlace && session.phase !== 'fault' ? <Button label={savedPlaceLabel} disabled={!canPrepare} accessibilityHint={armHelp} onPress={() => { void armFromPlace() }} /> : null}<Button label={t('preflight.arm')} variant="go" disabled={!canArm} state={session.phase === 'preparing' ? 'loading' : 'idle'} accessibilityHint={armHelp} onPress={() => { void armShow().then((armed) => { if (armed && mounted.current) { router.dismissAll(); router.replace('/run') } }) }} /></>}>
+  return <AppShell current="/preflight" footer={promotion} actionBar={<><AppText tone="caption" muted accessibilityLiveRegion="polite" style={styles.centered}>{armHelp}</AppText>{savedPlace && session.phase !== 'fault' ? <Button label={savedPlaceLabel} disabled={!canPrepare} accessibilityHint={armHelp} onPress={() => { void armFromPlace() }} /> : null}<Button label={t('preflight.arm')} variant={short ? 'primary' : 'go'} disabled={!canArm} state={session.phase === 'preparing' ? 'loading' : 'idle'} accessibilityHint={armHelp} onPress={() => { void armShow().then((armed) => { if (armed && mounted.current) { router.dismissAll(); router.replace('/run') } }) }} /></>}>
     <SectionHeader title={t('preflight.title')} /><ScreenIdentity title={show?.name ?? t('common.empty')} subtitle={set?.name ?? t('preflight.resolve')} artworkUri={show ? showArtwork(show) : undefined}><ShowIdentityContext identity={show ? identities.get(show.id) : undefined} />{session.engineAvailable ? null : <Badge label={t('preflight.engineUnavailable')} tone="warning" />}</ScreenIdentity><OperationStatus />
     {session.phase === 'fault' ? <Surface><AppText>{t('common.errorHelp')}</AppText><Button label={t('common.diagnostics')} expanded={diagnostics} onPress={() => setDiagnostics(!diagnostics)} />{diagnostics ? <AppText selectable>{session.detail}</AppText> : null}</Surface> : null}
     {/* The choice sits beside Arm show, so answering the question never leaves only the start-over button in view. */}

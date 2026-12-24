@@ -49,7 +49,8 @@ describe('the playlist gives its room to the songs', () => {
 describe('one number per song', () => {
   it('takes the file number off a name that stands beside the same number, for the eye only', () => {
     use(named(['01 Walk-in', '03 Moved here', '3 Rings', '04_Finale'], ['01 Sting'])); const screen = render(view())
-    for (const name of ['Walk-in', '03 Moved here', '3 Rings', 'Finale', 'Sting']) expect(screen.getByText(name)).toBeTruthy()
+    // A song that was moved keeps only its place here: two different numbers would read as two songs.
+    for (const name of ['Walk-in', 'Moved here', '3 Rings', 'Finale', 'Sting']) expect(screen.getByText(name)).toBeTruthy()
     // Said once, in full, exactly as it was saved. Searching finds it by that name too.
     expect(screen.getByRole('button', { name: en['editor.open'] + ' · 01 Walk-in' })).toBeTruthy()
     fireEvent.press(screen.getByRole('button', { name: en['use.library.findCue'] })); fireEvent.changeText(screen.getByLabelText(en['use.library.findCue']), '04_fin'); expect(screen.getByText('Finale')).toBeTruthy(); expect(screen.queryByText('Walk-in')).toBeNull()

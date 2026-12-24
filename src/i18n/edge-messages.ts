@@ -10,7 +10,7 @@ const copy = [
   ['edge.timer.reset', 'Reset', 'איפוס', 'Reiniciar', 'Réinitialiser', 'Zurücksetzen', 'Azzera', 'Zerar', 'Сброс', 'リセット', 'إعادة ضبط'],
   ['edge.timer.hide', 'Hide', 'הסתרה', 'Ocultar', 'Masquer', 'Ausblenden', 'Nascondi', 'Ocultar', 'Скрыть', '隠す', 'إخفاء'],
   ['edge.timer.short', 'Timer', 'שעון', 'Crono', 'Chrono', 'Stoppuhr', 'Crono', 'Timer', 'Таймер', 'タイマー', 'المؤقت'],
-  ['edge.voice.disarmShort', 'Disarm', 'נטרול', 'Desarmar', 'Désarmer', 'Abschalten', 'Disarma', 'Desarmar', 'Отключить', '解除', 'تعطيل'],
+  ['edge.voice.disarmShort', 'Voice off', 'כיבוי קול', 'Quitar voz', 'Couper voix', 'Sprache aus', 'Voce off', 'Desligar voz', 'Без голоса', '音声オフ', 'إيقاف الصوت'],
   ['edge.seekBack', '−10 s', '⁦−10⁩ שנ׳', '−10 s', '−10 s', '−10 s', '−10 s', '−10 s', '−10 с', '−10秒', '⁦−10⁩ ث'],
   ['edge.seekForward', '+10 s', '⁦+10⁩ שנ׳', '+10 s', '+10 s', '+10 s', '+10 s', '+10 s', '+10 с', '+10秒', '⁦+10⁩ ث'],
   ['edge.noSelection', 'No song selected', 'לא נבחר שיר', 'Ninguna canción seleccionada', 'Aucun morceau sélectionné', 'Kein Song ausgewählt', 'Nessun brano selezionato', 'Nenhuma música selecionada', 'Трек не выбран', '曲が選択されていません', 'لم تُحدَّد أي أغنية'],

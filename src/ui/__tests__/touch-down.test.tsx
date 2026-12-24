@@ -69,6 +69,12 @@ describe('GO answers the finger, not its release', () => {
     later(180); act(() => { go.onTouchStart(at(200)); go.onPressIn(at(200)); go.onTouchEnd(at(200)); go.onPress() }); expect(mockApp.go).not.toHaveBeenCalled()
     later(600); act(() => { go.onTouchStart(at(200)); go.onPressIn(at(200)) }); expect(mockApp.go).toHaveBeenCalledTimes(1)
   })
+  it('answers a finger that landed a moment too early when it lifts, and Resume at once', async () => {
+    const screen = await mount(); const go = pressable(screen, /^GO/)
+    later(350); act(() => { go.onPressIn(at(200)) }); expect(mockApp.go).not.toHaveBeenCalled(); later(100); act(() => { go.onPress() }); expect(mockApp.go).toHaveBeenCalledTimes(1)
+    stage({ phase: 'paused', currentCueId: 'song-1', selectedCueId: 'song-1', activeVoiceCount: 1, mainSequenceVoiceCount: 1 }); screen.rerender(view()); later(60)
+    const resume = pressable(screen, /^Resume/); act(() => { resume.onPressIn(at(200)) }); expect(mockApp.go).toHaveBeenCalledTimes(2)
+  })
   it('gets ready after a call only on release, and the GO that replaces it does not take the same tap', async () => {
     stage({ phase: 'interrupted' }); const screen = await mount(); later(600)
     const ready = key(screen, /^Get ready/); expect(ready.props.onTouchDown).toBeUndefined()
@@ -83,20 +89,32 @@ describe('GO answers the finger, not its release', () => {
 })
 
 describe('one touch, one act', () => {
+  const [one, two, three] = [{}, {}, {}]
   it('treats a second finger on the key as part of the first', () => {
     const touch = createTouchDown(); const act = jest.fn()
-    touch.start('0', true); touch.land('0', act); touch.start('1', false); touch.end('1'); touch.end('0'); touch.lift(act)
+    touch.start('0', one, true); touch.land('0', one, act); touch.start('1', two, false); touch.end('1'); touch.end('0'); touch.lift(act, act)
     expect(act).toHaveBeenCalledTimes(1)
+  })
+  it('knows the touch that has just landed, whether the phone names the press or the touch first', () => {
+    const touch = createTouchDown(); const act = jest.fn()
+    touch.land('0', one, act); touch.start('0', one, true); touch.lift(act, act); touch.end('0'); expect(act).toHaveBeenCalledTimes(1)
+    touch.start('0', two, true); touch.land('0', two, act); touch.lift(act, act); touch.end('0'); expect(act).toHaveBeenCalledTimes(2)
   })
   it('recovers when the end of a touch was never told', () => {
     const touch = createTouchDown(); const act = jest.fn()
-    touch.start('0', true); touch.land('0', act); touch.start('1', true); touch.land('1', act)
+    touch.start('0', one, true); touch.land('0', one, act); touch.start('1', two, true); touch.land('1', two, act)
     expect(act).toHaveBeenCalledTimes(2)
+    // The same finger number again, told in the phone's order: the key is late, never dead.
+    touch.land('1', three, act); touch.start('1', three, true); touch.lift(act, act); expect(act).toHaveBeenCalledTimes(3)
+  })
+  it('asks once more on release when the landing came too early', () => {
+    const touch = createTouchDown(); const press = jest.fn(); const act = jest.fn().mockReturnValueOnce(false)
+    touch.land('0', one, act); touch.start('0', one, true); touch.lift(press, act); expect(act).toHaveBeenCalledTimes(2); expect(press).not.toHaveBeenCalled()
   })
   it('does not let the end of the last touch open the release of the next one', () => {
     const touch = createTouchDown(); const act = jest.fn()
-    touch.start('0', true); touch.land('0', act); touch.end('0')
-    touch.start('0', true); touch.land('0', act); jest.advanceTimersByTime(50); touch.lift(act)
+    touch.start('0', one, true); touch.land('0', one, act); touch.end('0')
+    touch.start('0', two, true); touch.land('0', two, act); jest.advanceTimersByTime(50); touch.lift(act, act)
     expect(act).toHaveBeenCalledTimes(2)
   })
 })

@@ -81,6 +81,19 @@ fun main(arguments: Array<String>) = onStage(arguments, "a song finished by a fa
     Stage(song("a"), song("b"), song("c"), mode = "legacyCueStack").run { press("GO").play(9.0).press(type).play(4.0); same(listOf(state["nextCueId"], state["selectedCueId"]), listOf("b", "a"), "An older playlist is unchanged"); press("GO").play(1.0); same(sound.keys, setOf("b"), "and goes on") }
     Stage(song("a", 6), song("b"), others = listOf(song("hit")), mode = "legacyCueStack").run { press("GO").play(7.0).press("TRIGGER_HIT", "cueId" to "hit").play(1.0).press("PANIC_FADE").play(0.5); same(state["fadingCueId"], "", "and never claims that its ended song is fading") }
   }
+  // Pause during the fade means silence now. The song was already left, so GO starts the next one and never its last moment.
+  Stage(song("a"), song("b"), song("c")).run {
+    press("GO").play(20.0).press("PANIC_FADE").play(0.5).press("PAUSE").play(5.0)
+    same(listOf(phase, ready, back, sound.keys, state["fadingCueId"]), listOf("ready", "b", "a@20.0", emptySet<String>(), ""), "Pause ends the fade")
+    press("GO").play(1.0); same(listOf(now, sound.keys), listOf("b", setOf("b")), "and GO starts the song that waits")
+  }
+  Stage(song("a"), song("b"), mode = "legacyCueStack").run { press("GO").play(9.0).press("PANIC_FADE").play(0.5).press("PAUSE").play(1.0); same(phase, "paused", "An older playlist still pauses inside its fade") }
+  // Play again names what it starts: the song on stage, the one a fade or stop has finished, or the one that was hardly heard.
+  Stage(song("a"), song("b"), song("c")).run {
+    fun replays(cue: String, why: String) = same(state["replayCueId"], cue, "Play again means $why")
+    replays("a", "the song that is ready"); press("GO").play(20.0); replays("a", "the song on stage"); press("PANIC_FADE").play(0.5); replays("a", "the song that fades out"); play(3.0); replays("a", "the song that has just gone")
+    press("GO").play(3.0).press("STOP_ALL").play(1.0); replays("b", "a song that was hardly heard"); press("REPLAY").play(1.0); same(now, "b", "and starts exactly that one")
+  }
   // Back, Skip and a chosen song work while the fade is still heard.
   Stage(song("a"), song("b"), song("c")).run { press("GO").play(9.0).press("PANIC_FADE").play(0.5).press("PREVIOUS"); same(listOf(ready, kept, state["fadingCueId"]), listOf("a", "a@9.0", ""), "Back during the fade"); play(1.0); same(listOf(phase, sound.keys), listOf("ready", emptySet<String>()), "is silent soon") }
   Stage(song("a"), song("b"), song("c")).run { press("GO").play(9.0).press("PANIC_FADE").play(0.5).press("START_SELECTED", "cueId" to "c").play(0.2); same(listOf(now, sound.keys, state["fadingCueId"]), listOf("c", setOf("c"), ""), "A song started by name ends the fade") }

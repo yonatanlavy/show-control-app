@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { transitionBetween } from '../domain'
 import { useI18n } from '../i18n'
-import { numbersFiles, songTitle } from '../library/names'
+import { numberedFiles, songTitle } from '../library/names'
 import { songOutlook, type ShowSessionState } from '../runtime'
 import { hasOnlyIndependentVoices } from '../runtime/show-session'
 import { getReadyLabel, goContinuesAt } from './resume-place'
@@ -19,9 +19,9 @@ export function useRunCopy(session: ShowSessionState) {
   const number = (cueId: string) => songNumber(order, cueId)
   const duration = (milliseconds: number) => seconds.format(milliseconds / 1000)
   const nameOf = (cueId: string) => snapshot?.cues[cueId]?.name ?? cueId
-  const padded = useMemo(() => numbersFiles((snapshot?.cueOrder ?? []).map((id) => snapshot?.cues[id]?.name)), [snapshot])
+  const numbered = useMemo(() => numberedFiles((snapshot?.cueOrder ?? []).map((id) => snapshot?.cues[id]?.name)), [snapshot])
   /** A song without the number that its file carries, for a place that already shows its number. */
-  const bareTitle = (cueId: string) => { const index = order.indexOf(cueId); return index < 0 ? nameOf(cueId) : songTitle(nameOf(cueId), index + 1, padded) }
+  const bareTitle = (cueId: string) => { const index = order.indexOf(cueId); return index < 0 ? nameOf(cueId) : songTitle(nameOf(cueId), index + 1, numbered) }
   /** Number and name, so "Back to 05" and the song on GO speak the same language. */
   const titleOf = (cueId: string) => order.includes(cueId) ? `${number(cueId)} ${bareTitle(cueId)}` : nameOf(cueId)
 
@@ -72,6 +72,8 @@ export function useRunCopy(session: ShowSessionState) {
     const { phase } = session; const waitSeconds = Math.ceil(session.countdownRemainingMs / 1000); const continuesAt = goContinuesAt(session, target)
     // Fade out all is still at work. The key says so, and which song waits for the next GO.
     if (phase === 'fading' && session.fadingCueId) return named(t('stage.fadingOut', { number: number(session.fadingCueId) }))
+    // GO's own fade: the song on stage goes out, and the next one starts right after.
+    if (phase === 'fading' && oms && session.currentCueId && waitSeconds <= 0 && (session.mainSequenceVoiceCount ?? 0) > 0) return named(t('stage.fadingOut', { number: number(session.currentCueId) }))
     if (continuesAt) return `${t('run.go')} · ${continuesAt} · ${song(target)}`
     if (phase === 'paused') {
       const waiting = waitSeconds > 0 ? t('use.run.pausedDelay', { seconds: waitSeconds }) : session.activeVoiceCount === 0 && session.hasPendingActions === true ? t('run.scheduledActions') : hasOnlyIndependentVoices(session) ? t('run.hits') : ''

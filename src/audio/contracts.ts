@@ -108,6 +108,8 @@ export interface NativeRunState {
   readonly backTarget?: ResumePoint | null;
   /** The main song that Fade out all is fading right now; empty once it is silent or anything else starts. Absent on older bridges. */
   readonly fadingCueId?: Id;
+  /** The song that `REPLAY` starts from its beginning: the one playing, or the one a stop or a fade has just finished. Absent on older bridges. */
+  readonly replayCueId?: Id;
   readonly countdownRemainingMs: number;
   readonly playbackRate?: number;
 }

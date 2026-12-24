@@ -4,7 +4,7 @@ import { isCommittedRestoreReloadRequired } from '../storage/backup-progress'
 
 /** What a finished task says. Values name the thing that changed, for example the song that was added. */
 export interface TaskMessage { readonly message: MessageKey; readonly values?: TranslationValues | undefined }
-export interface TaskFeedback extends TaskMessage { readonly id: number; readonly undo?: (() => Promise<unknown>) | undefined }
+export interface TaskFeedback extends TaskMessage { readonly id: number; /** When it was first said, on the monotonic clock. */ readonly at?: number; readonly undo?: (() => Promise<unknown>) | undefined }
 /**
  * A notice covers part of the screen, so a task shows one only when it says something the screen does not:
  * pass `message`, or `describe` when the words depend on the result. Without either it finishes quietly.

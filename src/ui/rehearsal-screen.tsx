@@ -92,7 +92,7 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
   const preparationCopy = useTransitionCopy(show ?? emptyDocument, set ?? emptyDocument)
   const recoveryRequired = ['fault', 'interrupted'].includes(session.phase)
   const resumable = canGetReadyAgain(session)
-  const settled = useSettled(`${prepared}:${resumable ? 'ready' : session.phase === 'paused' ? 'resume' : 'go'}`)
+  const settled = useSettled(`${prepared}:${resumable ? 'ready' : session.phase === 'paused' ? 'resume' : 'go'}`, session.phase === 'paused')
   const ordinaryUnavailable = exiting || busy || recoveryRequired || session.phase === 'unavailable'
   const perform = (work: () => unknown) => { if (!exitingRef.current && !ordinaryUnavailable) work() }
   if (!prepared && (!show || !set)) return <EmptySelection current="/builder" navigationRoute="/rehearsal" title={t('rehearsal.title')} />
@@ -152,7 +152,7 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
       <CollectionViewport<RehearsalRow> sections={[{ key: pane, data: paneRows, heading: paneHeading }]} resetKey={pane} scopeKey={scope} keyExtractor={(row) => `${row.kind}:${row.id}`} compactHeadings stickyHeaders={viewport.height > size.control * 12 && viewport.fontScale <= font.scale.stageMax}
         header={<View style={styles.header}>
           <View style={styles.headerActions}><View style={[uiStyles.row, styles.badges]}><Badge label={t('rehearsal.label')} tone="warning" /><Badge label={t(`state.${session.phase}` as MessageKey)} tone={canGo ? 'success' : 'warning'} /></View><View style={styles.exitAction}><Button label={t('practice.exit')} disabled={exiting} state={exiting ? 'loading' : 'idle'} onPress={() => { void leave() }} /></View></View>
-          <View style={uiStyles.row}><AppText tone="label" accessibilityRole="header" accessibilityLabel={snapshot!.setName} numberOfLines={1} style={uiStyles.grow}>{snapshot!.setName}</AppText><AppText tone="caption" muted accessibilityLabel={t('practice.locked')}>{t('practice.lockedShort')}</AppText></View>
+          <View style={uiStyles.row}><AppText tone="label" accessibilityRole="header" accessibilityLabel={snapshot!.setName} accessibilityHint={t('practice.locked')} numberOfLines={1} style={uiStyles.grow}>{snapshot!.setName}</AppText></View>
         </View>}
         renderItem={(row, index) => {
           const cue = names[row.id]; const media = cue?.type === 'audio' ? cue.mediaAsset : undefined
@@ -160,28 +160,29 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
           const ordinal = String(row.index + 1).padStart(2, '0')
           return <CollectionRow slim title={row.kind === 'songs' ? copy.bareTitle(row.id) : cue?.name ?? row.id} label={`${ordinal} · ${cue?.name ?? row.id}${duration ? ` · ${duration}` : ''}`} subtitle={duration} hint={t(row.kind === 'hits' ? session.phase === 'paused' ? 'use.run.resume' : 'practice.hitsHelp' : 'practice.selectionHelp')} indicator={row.kind === 'hits' ? 'play' : 'chevron'} leading={<AppText tone="caption" muted style={styles.ordinal}>{ordinal}</AppText>} selected={row.kind === 'songs' && selected === row.id} last={index === paneRows.length - 1} disabled={ordinaryUnavailable || row.kind === 'hits' && session.phase === 'paused'} onPress={() => perform(() => row.kind === 'hits' ? triggerHit(row.id) : selectCue(row.id))} />
         }}
-        footer={pane === 'playback' ? <View style={styles.playback}>
+        footer={pane !== 'playback' ? <View style={styles.listFooter} /> : finished ? <View style={styles.playback}>
+          {/* At the end one thing is left to say, so it takes the place of the song instead of waiting below it. */}
+          <StatusBanner title={t('refine.finished')} body={t('refine.restart')} tone="success">{rehearsed ? null : <Button label={t('stage.markRehearsed')} variant="primary" icon="check" onPress={() => setRehearsed(true)} />}</StatusBanner>
+        </View> : <View style={styles.playback}>
           <View style={styles.now}>
-            <View style={uiStyles.row}><CoverTile title={current?.name ?? t(finished ? 'refine.finished' : 'common.ready')} uri={audio?.artworkAssetId ? snapshot!.visualAssets?.[audio.artworkAssetId]?.localUri : undefined} /><View style={uiStyles.grow}>
-              <View style={uiStyles.row}><AppText tone="eyebrow" style={{ color: ['running', 'fading'].includes(session.phase) ? colors.accent : colors.textMuted }}>{t(['running', 'fading', 'paused'].includes(session.phase) || finished ? 'run.now' : 'live.readyNow')}</AppText>{current ? <AppText tone="caption" muted style={uiStyles.figures}>{`\u2066${snapshot!.cueOrder.indexOf(current.id) + 1} / ${snapshot!.cueOrder.length}\u2069`}</AppText> : null}</View>
-              <CueTitle name={current ? copy.bareTitle(current.id) : t(finished ? 'refine.finished' : 'common.ready')} /></View></View>
+            <View style={uiStyles.row}><CoverTile title={current?.name ?? t('common.ready')} uri={audio?.artworkAssetId ? snapshot!.visualAssets?.[audio.artworkAssetId]?.localUri : undefined} /><View style={uiStyles.grow}>
+              <View style={uiStyles.row}><AppText tone="eyebrow" style={{ color: ['running', 'fading'].includes(session.phase) ? colors.accent : colors.textMuted }}>{t(['running', 'fading', 'paused'].includes(session.phase) ? 'run.now' : 'live.readyNow')}</AppText>{current ? <AppText tone="caption" muted style={uiStyles.figures}>{`\u2066${snapshot!.cueOrder.indexOf(current.id) + 1} / ${snapshot!.cueOrder.length}\u2069`}</AppText> : null}</View>
+              <CueTitle name={current ? copy.bareTitle(current.id) : t('common.ready')} /></View></View>
             {audio ?
               <View style={styles.songClock}><RunningClock loop={loop} clock={compactClock ? 'time' : 'clockSmall'} /></View>
-              : <Button stageSafe compact label={t('recovery.replay')} disabled={ordinaryUnavailable || finished} onPress={() => perform(replay)} />}
+              : <Button stageSafe compact label={t('recovery.replay')} disabled={ordinaryUnavailable} onPress={() => perform(replay)} />}
           </View>
           <View accessible accessibilityRole="text" accessibilityLabel={`${t('run.next')}: ${names[session.nextCueId]?.name ?? t('common.complete')}`} style={[styles.next, { borderTopColor: colors.borderSubtle }]}><AppText tone="eyebrow" muted>{t('run.next')}</AppText><View style={uiStyles.grow}><CueTitle name={names[session.nextCueId] ? copy.titleOf(session.nextCueId) : t('common.complete')} tone="label" /><Outlook /></View></View>
-          {finished ? <StatusBanner title={t('refine.finished')} body={t('refine.restart')} tone="success">{rehearsed ? null : <Button label={t('stage.markRehearsed')} variant="primary" icon="check" onPress={() => setRehearsed(true)} />}</StatusBanner> : null}
           {audio ? <Disclosure key={scope} title={t('practice.seekTools')}><Surface>
               <RunningWaveform audio={audio} library={library} disabled={!canSeek || busy} retryDisabled={exiting || busy} onSeek={(positionMs) => perform(() => seek(audio.id, positionMs))} />
               {canSeek ? null : <AppText tone="caption" muted>{t('edge.seekUnavailable')}</AppText>}
               <Button icon="rehearse" label={t('recovery.replay')} disabled={ordinaryUnavailable} onPress={() => perform(replay)} />
           </Surface></Disclosure> : null}
-          {audio ? <Disclosure title={t('use.editor.savedBehavior')}><Surface><SongMetadata cue={audio} asset={asset} transportMode={snapshot!.transportMode} /></Surface></Disclosure> : null}
-        </View> : <View style={styles.listFooter} />} />
+        </View>} />
     </View>
     {/* The keys of the show, in the places they have in the show, so a rehearsal teaches the hand as well as the ear. */}
     <StageKeys copy={copy} fadeMs={snapshot!.panicFadeMs} compact={compact} wrapped={wraps(2)} locked={ordinaryUnavailable} hint={goHint} style={landscapePane} onBack={() => perform(previous)} onFade={panic}
-      go={<Button label={copy.goLabel({ ...goWords, song: copy.titleOf })} accessibilityLabel={copy.goLabel({ ...goWords, song: (id) => names[id]?.name ?? id })} compact={compact} variant="go" disabled={resumable ? exiting || busy : !canGo} onPress={pressGo} onTouchDown={resumable ? undefined : () => { if (settled()) pressGo() }} />}
+      go={<Button label={copy.goLabel({ ...goWords, song: copy.titleOf })} accessibilityLabel={copy.goLabel({ ...goWords, song: (id) => names[id]?.name ?? id })} compact={compact} variant="go" disabled={resumable ? exiting || busy : !canGo} onPress={pressGo} onTouchDown={resumable ? undefined : () => { if (!settled()) return false; pressGo(); return true }} />}
       pair={[
         <Button key="back" stageSafe compact={compact} variant="tool" label={t('edge.seekBack')} accessibilityLabel={t('rehearsal.back')} disabled={!canSeek || busy} onPress={() => perform(() => seekBy(-10_000))} />,
         <Button key="forward" stageSafe compact={compact} variant="tool" label={t('edge.seekForward')} accessibilityLabel={t('rehearsal.forward')} disabled={!canSeek || busy} onPress={() => perform(() => seekBy(10_000))} />,

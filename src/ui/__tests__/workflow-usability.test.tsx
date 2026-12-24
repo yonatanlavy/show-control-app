@@ -117,7 +117,7 @@ describe('whole-workflow usability protections without provider requests', () =>
     }
     expect(mockApp.replay).not.toHaveBeenCalled(); expect(mockApp.skip).not.toHaveBeenCalled(); expect(mockApp.startCue).not.toHaveBeenCalled()
     fireEvent.press(screen.getByRole('button', { name: messages.en['recovery.stop'] }))
-    fireEvent.press(screen.getByRole('button', { name: messages.en['recovery.fade'] }))
+    fireEvent.press(screen.getByRole('button', { name: messages.en['run.fade'].replace('{seconds}', '2') }))
     expect(mockApp.stopAll).toHaveBeenCalledTimes(1); expect(mockApp.panic).toHaveBeenCalledTimes(1)
     const recheck = screen.getByRole('button', { name: messages.en['use.audio.recheck'] })
     fireEvent.press(recheck); fireEvent.press(recheck)
@@ -228,8 +228,8 @@ describe('whole-workflow usability protections without provider requests', () =>
     expect(screen.getByRole('button', { name: new RegExp(sampleShow.cues.opening!.name) })).toBeTruthy()
     expect(mockApp.startCue).not.toHaveBeenCalled()
     const scroll = screen.UNSAFE_getByType(ScrollView)
-    expect(scroll.findAllByProps({ accessibilityLabel: messages.en['recovery.fade'] })).toHaveLength(0)
-    fireEvent.press(screen.getByRole('button', { name: messages.en['recovery.fade'] }))
+    expect(scroll.findAllByProps({ accessibilityLabel: messages.en['run.fade'].replace('{seconds}', '2') })).toHaveLength(0)
+    fireEvent.press(screen.getByRole('button', { name: messages.en['run.fade'].replace('{seconds}', '2') }))
     expect(mockApp.panic).toHaveBeenCalledTimes(1)
   })
 

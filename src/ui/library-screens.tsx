@@ -23,8 +23,9 @@ import { isolateName } from './CueTitle'
 import { CollectionSearch, collectionSearchMatches as searchMatches } from './CollectionSearch'
 import { EmptyState, PrimaryAction, SectionLabel, ShowHero, StudioWelcome, showArtwork } from './studio-components'
 import { isCriticalSessionActive } from '../runtime/critical-session-gate'
-import { checkedName, copiedLibraryName, numbersFiles, songTitle, validLibraryName } from '../library/names'
+import { checkedName, copiedLibraryName, numberedFiles, songTitle, validLibraryName } from '../library/names'
 import { cuesRemovedWith } from '../library/operations'
+import { needsControllerPreparationFallback } from './ControllerPreparationFallback'
 import { ShowIdentityContext, useShowIdentities } from './ShowIdentityContext'
 import { buildShowIdentities } from './show-identity'
 
@@ -83,8 +84,17 @@ function SongColor({ token }: { token?: string | undefined }) {
   const { t } = useI18n(); const value = canonicalColor(token)
   return value === 'none' ? null : <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xxs, alignSelf: 'flex-start' }}><View style={{ width: space.xs, height: space.xs, borderRadius: radius.round, backgroundColor: tagInk[value] }} /><AppText tone="caption" muted>{t(`tag.${value}`)}</AppText></View>
 }
+/** Rehearse gets the playlist ready at once and opens on GO. The page before it is for what has to be settled first. */
+function useRehearse() {
+  const router = useRouter(); const mounted = useMounted(); const { show, set, libraryState, beginRehearsal } = useApp()
+  return () => {
+    if (needsControllerPreparationFallback(show, set, libraryState.controllerProfiles)) { router.push('/rehearsal'); return }
+    void beginRehearsal().then((ready) => { if (!ready && mounted.current) router.push('/rehearsal') })
+  }
+}
+
 export function LibraryScreen({ promotion }: { promotion?: ReactNode } = {}) {
-  const router = useRouter(); const mounted = useMounted(); const { t, locale } = useI18n(); const { library, libraryState, runTask, busy } = useApp()
+  const router = useRouter(); const mounted = useMounted(); const { t, locale } = useI18n(); const { library, libraryState, runTask, busy } = useApp(); const rehearse = useRehearse()
   const identities = useShowIdentities()
   const opening = useRef(false)
   const mutate = useOneMutation(runTask)
@@ -115,7 +125,8 @@ export function LibraryScreen({ promotion }: { promotion?: ReactNode } = {}) {
   const openShow = (id: string, route: '/builder' | '/rehearsal' | '/preflight' = '/builder') => {
     if (unavailable || opening.current) return
     opening.current = true
-    void runTask(async () => { await library.select(id, id === current?.id ? currentSet?.id : undefined); if (mounted.current) router.push(route) }, { silent: true }).finally(() => { opening.current = false })
+    void runTask(async () => { await library.select(id, id === current?.id ? currentSet?.id : undefined); if (mounted.current && route !== '/rehearsal') router.push(route) }, { silent: true })
+      .then((selected) => { if (selected && mounted.current && route === '/rehearsal') rehearse() }).finally(() => { opening.current = false })
   }
   const countLabel = (count: number) => t(count === 1 ? 'common.cueCountOne' : 'common.cueCount', { count })
   const header = <View style={styles.page}>
@@ -180,7 +191,7 @@ export function BuilderScreen({ promotion }: { promotion?: ReactNode } = {}) {
   return show ? <BuilderContent key={JSON.stringify([show.id, set?.id ?? null])} {...(promotion ? { promotion } : {})} /> : <EmptySelection />
 }
 function BuilderContent({ promotion }: { promotion?: ReactNode }) {
-  const { t, locale } = useI18n(); const router = useRouter(); const { show: saved, set: savedSet, library, busy: working, liveSession, runTask } = useApp()
+  const { t, locale } = useI18n(); const router = useRouter(); const { show: saved, set: savedSet, library, busy: working, liveSession, runTask } = useApp(); const rehearse = useRehearse()
   // A song that was just set down stays there while it is saved. The saved show takes over as soon as there is one, or puts it back.
   const [planned, setPlanned] = useState<Show | null>(null)
   const moving = planned !== null && planned.revisionId === saved?.revisionId
@@ -197,7 +208,7 @@ function BuilderContent({ promotion }: { promotion?: ReactNode }) {
   const [editorSection, setEditorSection] = useState<EditorSection>('audio')
   const mutate = useOneMutation(runTask)
   const importing = useSongImport(show && set ? { showId: show.id, setId: set.id } : null)
-  const padded = useMemo(() => numbersFiles((set?.cueOrder ?? []).map((id) => show?.cues[id]?.name)), [show, set])
+  const numbered = useMemo(() => numberedFiles((set?.cueOrder ?? []).map((id) => show?.cues[id]?.name)), [show, set])
   if (!show) return <EmptySelection />
   const editing = editingCueId ? show.cues[editingCueId] : undefined
   if (set && editing?.type === 'audio' && [...set.cueOrder, ...set.hitCueIds].includes(editing.id)) return <AppShell key={'editor-' + editing.id} current="/builder" scroll={false} hideNavigation><OperationStatus suppressLoading /><SongEditor key={editing.id} cue={editing} show={show} set={set} section={editorSection} onSection={setEditorSection} onOpenSong={setEditingCueId} onClose={() => { setEditingCueId(null); setEditorSection('audio') }} /></AppShell>
@@ -224,7 +235,7 @@ function BuilderContent({ promotion }: { promotion?: ReactNode }) {
     const details = cue.type === 'audio' ? [listClock(playableDuration(cue, show.media[cue.mediaAssetId])), ...(speed === rate.format(1) ? [] : [speed + '×'])].join(' · ') : undefined
     const tag = canonicalColor(cue.colorToken) === 'none' ? undefined : <SongColor token={cue.colorToken} />
     const length = (asHit ? set.hitCueIds : set.cueOrder).length; const orderable = !filtering && !busy
-    return <CollectionRow numbered title={songTitle(cue.name, index + 1, !asHit && padded)} subtitle={details} leading={<View style={styles.rowLeading}><RowPlace index={index}>{(place) => <AppText tone="caption" muted maxFontSizeMultiplier={font.scale.stageMax} numberOfLines={1} style={styles.rowNumber}>{String(place + 1).padStart(2, '0')}</AppText>}</RowPlace><CoverTile title={cue.name} uri={artwork?.localUri} /></View>} label={t(asHit ? 'use.library.editHit' : cue.type === 'audio' ? 'editor.open' : 'common.manage') + ' · ' + cue.name} last={visibleIndex === count - 1 || gapBelow({ id, index }, asHit)} disabled={busy} onHold={hold}
+    return <CollectionRow numbered title={songTitle(cue.name, index + 1, asHit ? undefined : numbered)} subtitle={details} leading={<View style={styles.rowLeading}><RowPlace index={index}>{(place) => <AppText tone="caption" muted maxFontSizeMultiplier={font.scale.stageMax} numberOfLines={1} style={styles.rowNumber}>{String(place + 1).padStart(2, '0')}</AppText>}</RowPlace><CoverTile title={cue.name} uri={artwork?.localUri} /></View>} label={t(asHit ? 'use.library.editHit' : cue.type === 'audio' ? 'editor.open' : 'common.manage') + ' · ' + cue.name} last={visibleIndex === count - 1 || gapBelow({ id, index }, asHit)} disabled={busy} onHold={hold}
       onMoveUp={orderable && index > 0 ? () => { move(asHit, index, index - 1) } : undefined} onMoveDown={orderable && index < length - 1 ? () => { move(asHit, index, index + 1) } : undefined}
       onPress={() => { if (moving) return; if (cue.type === 'audio') setEditingCueId(id); else manage() }} action={<IconButton label={t(asHit ? 'use.library.manageHit' : 'common.manage') + ' · ' + cue.name} icon="more" disabled={busy} onPress={manage} />}>{cue.type === 'audio' ? <SongMetadata cue={cue} asset={show.media[cue.mediaAssetId]} transportMode={set.transportMode} leading={tag} /> : tag}</CollectionRow>
   }
@@ -242,7 +253,7 @@ function BuilderContent({ promotion }: { promotion?: ReactNode }) {
     {set ? <View style={styles.top}>
       <View style={styles.topHalf}>{searching || filtering ? <CollectionSearch value={search} onChange={setSearch} onClose={() => { setSearch(''); setSearching(false) }} label={t('use.library.findCue')} resultCount={visibleCues.length + visibleHits.length} totalCount={songs} onLayout={(event) => { searchOffset.current = event.nativeEvent.layout.y }} />
         : <PlaylistTitle show={show} set={set} audioMs={overview?.audioMs ?? null} disabled={busy} onOpen={openPlaylists}>{songs > 1 ? <IconButton label={t('use.library.findCue')} icon="search" onPress={() => setSearching(true)} /> : null}</PlaylistTitle>}</View>
-      {set.cueOrder.length ? <View style={styles.topHalf}><ActionPair><Button label={t('nav.rehearsal')} fit icon="rehearse" disabled={busy} onPress={() => router.push('/rehearsal')} /><Button label={t('nav.run')} fit icon="play" variant="primary" disabled={busy} onPress={() => router.push('/preflight')} /></ActionPair></View> : null}
+      {set.cueOrder.length ? <View style={styles.topHalf}><ActionPair><Button label={t('nav.rehearsal')} fit icon="rehearse" disabled={busy} onPress={rehearse} /><Button label={t('nav.run')} fit icon="play" variant="primary" disabled={busy} onPress={() => router.push('/preflight')} /></ActionPair></View> : null}
     </View> : <><AppText tone="heading" accessibilityRole="header" accessibilityLabel={show.name} numberOfLines={2}>{show.name}</AppText><EmptyState title={t('edge.noPlaylists')}><Button label={t('library.newPlaylist')} variant="primary" disabled={busy} onPress={openPlaylists} /></EmptyState></>}
     <OperationStatus suppressLoading={moving || importing.progress !== null && importing.progress.total > 1} /><SongImportStatus task={importing} />
     {set && empty ? <EmptyState title={t('playlist.empty')} body={t('playlist.emptyHelp', { import: t('polish.import') })} /> : null}

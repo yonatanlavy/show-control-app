@@ -12,7 +12,7 @@ import { haptics } from './haptics'
 import { AppIcon, type IconName } from './icons'
 import { KeyboardAvoidanceContext } from './keyboard-avoidance'
 import { useAppear, usePressScale } from './motion'
-import { useTouchDown } from './touch-down'
+import { useTouchDown, type TouchDownAct } from './touch-down'
 
 type Tone = 'body' | 'micro' | 'caption' | 'label' | 'heading' | 'title' | 'display' | 'time' | 'eyebrow'
 export function AppText({ tone = 'body', muted, style, ...props }: TextProps & { tone?: Tone; muted?: boolean }) {
@@ -201,7 +201,7 @@ export function WorkflowStep({ number, title, detail, complete = false, children
 type ButtonVariant = 'tool' | 'primary' | 'secondary' | 'danger' | 'go' | 'ghost'
 type AsyncState = 'idle' | 'loading' | 'error' | 'confirmed'
 export function Button({ label, onPress, onTouchDown, onLongPress, onAccessibilityActivate, variant = 'secondary', disabled, state = 'idle', accessibilityHint, accessibilityLabel, stageSafe = false, compact = false, dimmed = false, icon, stacked = false, fit = false, expanded, detail }:
-  { label: string; /** A short second line, for example a clock. */ detail?: string | undefined; expanded?: boolean; onPress?: (() => void) | undefined; /** GO only: acts as the finger lands, and its release then does nothing. `onPress` still serves screen readers and switches. */ onTouchDown?: (() => void) | undefined; onLongPress?: (() => void) | undefined; onAccessibilityActivate?: (() => void) | undefined; variant?: ButtonVariant; disabled?: boolean; state?: AsyncState; accessibilityHint?: string | undefined; accessibilityLabel?: string; stageSafe?: boolean; compact?: boolean; dimmed?: boolean; icon?: IconName; stacked?: boolean; fit?: boolean }) {
+  { label: string; /** A short second line, for example a clock. */ detail?: string | undefined; expanded?: boolean; onPress?: (() => void) | undefined; /** GO only: acts as the finger lands, and its release then does nothing. `onPress` still serves screen readers and switches. */ onTouchDown?: TouchDownAct | undefined; onLongPress?: (() => void) | undefined; onAccessibilityActivate?: (() => void) | undefined; variant?: ButtonVariant; disabled?: boolean; state?: AsyncState; accessibilityHint?: string | undefined; accessibilityLabel?: string; stageSafe?: boolean; compact?: boolean; dimmed?: boolean; icon?: IconName; stacked?: boolean; fit?: boolean }) {
   const [focused, setFocused] = useState(false)
   const colors = useThemeColors(); const { fontScale } = useWindowDimensions(); const paired = useContext(Paired); const { pressStyle, onPressIn, onPressOut } = usePressScale()
   const press = useTouchDown(onPress, onTouchDown)
@@ -309,10 +309,14 @@ export function BackLink({ onPress, disabled = false, label }: { onPress: () => 
   return <Pressable accessibilityRole="button" accessibilityLabel={label ?? t('use.back')} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} {...focusHandlers} style={({ pressed }) => [styles.backLink, pressed && { opacity: opacity.muted }, focused && styles.focused, disabled && styles.disabled]}><AppIcon name="back" rtl={isRTL} tint={colors.textMuted} /><AppText tone="label" muted>{label ?? t('use.back')}</AppText></Pressable>
 }
 
+/** Long enough to read. One that can take something back stays longer. The time runs on across pages, so a notice never follows the hand. */
+const noticeMs = 4000
+const undoNoticeMs = 10_000
 function FeedbackToast({ maxHeight }: { maxHeight: number }) {
   const { feedback, failure, dismiss, undo } = useTaskFeedback(); const { t } = useI18n(); const colors = useThemeColors(); const { focused, focusHandlers } = useFocusRing()
   const visible = maxHeight > 0
-  useEffect(() => { if (!feedback || failure || !visible) return undefined; const timer = setTimeout(dismiss, 10000); return () => clearTimeout(timer) }, [feedback, failure, dismiss, visible])
+  useEffect(() => { if (!feedback || failure || !visible) return undefined; const timer = setTimeout(dismiss, Math.max(0, (feedback.undo ? undoNoticeMs : noticeMs) - (feedback.at === undefined ? 0 : performance.now() - feedback.at))); return () => clearTimeout(timer) }, [feedback, failure, dismiss, visible])
+  const leave = useRef(dismiss); useEffect(() => { leave.current = dismiss }, [dismiss]); useEffect(() => () => leave.current(), [])
   const toastStyle = [styles.toast, { maxHeight, backgroundColor: failure ? colors.warningSurface : colors.surfaceRaised }]
   if (!visible) return null
   if (failure) return <FailureNotice key={failure.detail} failure={failure} style={toastStyle} />

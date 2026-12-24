@@ -56,8 +56,7 @@ async function prepare(screen: ReturnType<typeof mount>) {
   await waitFor(() => expect(screen.getByRole('button', { name: messages.en['practice.prepare'] })).toBeEnabled())
   fireEvent.press(screen.getByRole('button', { name: messages.en['practice.prepare'] }))
   await waitFor(() => expect(app.session.phase).toBe('ready'))
-  expect(screen.getByText(messages.en['practice.lockedShort'])).toBeTruthy()
-  expect(screen.getByLabelText(messages.en['practice.locked'])).toBeTruthy()
+  expect(screen.getByHintText(messages.en['practice.locked'])).toBeTruthy()
 }
 async function openSeekTools(screen: ReturnType<typeof mount>) {
   await act(async () => { fireEvent.press(screen.getByRole('button', { name: messages.en['practice.seekTools'] })) })

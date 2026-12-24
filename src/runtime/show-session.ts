@@ -66,6 +66,8 @@ export interface ShowSessionState {
   readonly endedCueId?: Id;
   /** The song Fade out all is fading right now. The song that is ready may already be the next one. */
   readonly fadingCueId?: Id;
+  /** The song that Play again starts, in the engine's own words. Empty when it does not say. */
+  readonly replayCueId?: Id;
   readonly pendingCommandIds: readonly number[];
   readonly lastEvent: EngineEvent | null;
 }
@@ -149,6 +151,7 @@ function initialState(engineAvailable: boolean, detail: string): ShowSessionStat
     backTarget: null,
     endedCueId: '',
     fadingCueId: '',
+    replayCueId: '',
     pendingCommandIds: Object.freeze([]),
     lastEvent: null,
   });
@@ -721,7 +724,7 @@ export class ShowSession {
     }
     this.pendingMainGo.clear();
     this.acknowledgements.clear();
-    return { resumePoint, backTarget: null, endedCueId: '', fadingCueId: '', countdownRemainingMs: 0, hasPendingActions: null, mainSequenceVoiceCount: null, progressCueId: '', progressPositionMs: null, progressDurationMs: null, pendingCommandIds: Object.freeze([]) };
+    return { resumePoint, backTarget: null, endedCueId: '', fadingCueId: '', replayCueId: '', countdownRemainingMs: 0, hasPendingActions: null, mainSequenceVoiceCount: null, progressCueId: '', progressPositionMs: null, progressDurationMs: null, pendingCommandIds: Object.freeze([]) };
   }
 
   private handleCancelledCommands(commands: readonly EngineCommand[]): void {
@@ -777,6 +780,7 @@ export class ShowSession {
           backTarget: event.phase === 'interrupted' ? null : validResumePoint(event.backTarget, snapshot),
           endedCueId: this.endedCue(event, snapshot),
           fadingCueId: event.phase === 'fading' && typeof event.fadingCueId === 'string' && snapshot.cueOrder.includes(event.fadingCueId) ? event.fadingCueId : '',
+          replayCueId: event.phase !== 'interrupted' && typeof event.replayCueId === 'string' && snapshot.cueOrder.includes(event.replayCueId) ? event.replayCueId : '',
           nativeGeneration: event.generation,
           selectedCueId: event.selectedCueId,
           // A later interrupted observation never downgrades a fault: a faulted
@@ -949,6 +953,7 @@ export class ShowSession {
       backTarget: null,
       endedCueId: '',
       fadingCueId: '',
+      replayCueId: '',
       pendingCommandIds: Object.freeze([]),
       lastEvent: null,
     });

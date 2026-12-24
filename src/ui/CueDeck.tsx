@@ -91,26 +91,29 @@ export function CueDeck({ height, width, fontScale = 1, feedback, finished = fal
   const artwork = artworkId ? (runShow?.visualAssets ?? show?.visualAssets)?.[artworkId] : undefined
   const loop = cue?.type === 'audio' && cue.endBehavior === 'loop'
   const copy = useRunCopy(session)
+  // The end of the show is one line. The clock and the next song have nothing left to say.
+  if (finished) return <View style={[styles.deck, styles.over]}><AppText tone="heading" accessibilityRole="header" maxFontSizeMultiplier={font.scale.stageMax} style={styles.centered}>{t('refine.finished')}</AppText>
+    {feedback ? <AppText tone="caption" maxFontSizeMultiplier={font.scale.stageMax} accessibilityLiveRegion="polite" muted style={styles.centered}>{feedback}</AppText> : null}</View>
   // The number stands beside the name already, so the one a file carries is not said twice.
-  const title = finished ? t('common.complete') : cue ? runShow ? copy.bareTitle(cue.id) : cue.name : t('common.ready')
+  const title = cue ? runShow ? copy.bareTitle(cue.id) : cue.name : t('common.ready')
   const nextName = names[nextCueId]?.name ?? t('common.complete'); const nextTitle = names[nextCueId] && runShow ? copy.titleOf(nextCueId) : nextName
   // Nothing is playing before the first GO or between songs, so the deck never claims NOW.
-  const waiting = !finished && !currentCueId && isWaiting(session)
-  const live = !finished && !waiting
+  const waiting = !currentCueId && isWaiting(session)
   const deckLabel = t(!waiting ? 'run.now' : ordinal === 1 && !session.resumePoint ? 'live.upFirst' : 'live.readyNow')
-  const displayedOrdinal = finished ? order.length : ordinal || Math.max(cueIndex + 1, 0)
+  const displayedOrdinal = ordinal || Math.max(cueIndex + 1, 0)
   const artworkUri = artwork?.kind === 'image' ? artwork.localUri : undefined
   const figures = whole ? whole.length - 1 : 4; const clock = stageClock({ height, width, fontScale, figures }); const line = clock === 'time'
   // A tall screen has room for a long name in full. The room is the same for a short one, so nothing moves between songs.
   const tall = clock === 'clock' && stageClock({ height: height - font.lineHeight.title, width, fontScale, figures }) === 'clock'
   return <View style={[styles.deck, { gap: clock === 'clock' ? space.sm : line ? space.xxs : space.xs }]}>
-    <View style={[uiStyles.row, tall && styles.nowTall]}><CoverTile title={title} uri={artworkUri} small={line} /><View style={uiStyles.grow}>
-      <View style={uiStyles.row}><AppText tone="eyebrow" {...small} style={{ color: live ? colors.accent : colors.textMuted }}>{deckLabel}</AppText><AppText tone="caption" {...small} muted accessibilityLabel={`${displayedOrdinal} / ${order.length}`} style={uiStyles.figures}>{`\u2066${displayedOrdinal} / ${order.length}\u2069`}</AppText></View>
+    <View style={[uiStyles.row, tall && styles.nowTall]}><CoverTile title={cue?.name ?? title} uri={artworkUri} small={line} /><View style={uiStyles.grow}>
+      <View style={uiStyles.row}><AppText tone="eyebrow" {...small} style={{ color: !waiting ? colors.accent : colors.textMuted }}>{deckLabel}</AppText><AppText tone="caption" {...small} muted accessibilityLabel={`${displayedOrdinal} / ${order.length}`} style={uiStyles.figures}>{`\u2066${displayedOrdinal} / ${order.length}\u2069`}</AppText></View>
       <CueTitle name={title} compact={!tall} style={tall ? styles.nowNameTall : styles.nowName} />
     </View></View>
     <RunningClock loop={loop} clock={clock} />
     <View style={[styles.next, { borderTopColor: colors.borderSubtle, paddingTop: line ? space.xs : space.sm }]}>
-      <AppText tone="eyebrow" {...small} muted>{t('run.next')}</AppText>
+      {/* A hint takes the whole line: "NEXT" in front of it would read as part of the sentence. */}
+      {feedback ? null : <AppText tone="eyebrow" {...small} muted>{t('run.next')}</AppText>}
       {feedback ? <AppText tone="caption" maxFontSizeMultiplier={font.scale.stageMax} numberOfLines={2} adjustsFontSizeToFit accessibilityLabel={`${t('run.next')}: ${nextName}. ${feedback}`} accessibilityLiveRegion="polite" style={[uiStyles.grow, line ? styles.nextLine : styles.next2, { color: colors.warning }]}>{feedback}</AppText>
         // The name and what the end of this song does. Both lines keep their height, so nothing moves when the text changes.
         : <View style={[uiStyles.grow, line ? styles.nextLine : styles.next2]}><AppText tone={line ? 'caption' : 'label'} {...small} adjustsFontSizeToFit accessibilityLabel={nextName} style={line ? styles.captionLine : styles.nextName}>{nextTitle}</AppText>
@@ -122,7 +125,7 @@ export function CueDeck({ height, width, fontScale = 1, feedback, finished = fal
 const isWaiting = (session: ShowSessionState) => ['ready', 'stopped'].includes(session.phase) || session.phase === 'fading' && session.snapshot?.transportMode === 'oms'
 
 const styles = StyleSheet.create({
-  deck: { flex: 1, minHeight: 0, overflow: 'hidden' },
+  deck: { flex: 1, minHeight: 0, overflow: 'hidden' }, over: { justifyContent: 'center', gap: space.xs },
   nowName: { height: font.lineHeight.title }, nowNameTall: { minHeight: font.lineHeight.title, maxHeight: font.lineHeight.title * 2 }, nowTall: { height: font.lineHeight.title * 2 + font.lineHeight.caption },
   clockRoom: { flexGrow: 1, flexShrink: 1, minHeight: 0, justifyContent: 'center' },
   clock: { textAlign: 'center' },

@@ -43,29 +43,40 @@ export function importedSongName(displayName: string, fallback = 'Audio'): strin
   return name.trim() || fallback;
 }
 
-/**
- * A song's name for a place that already shows its number: "01 Walk-in" at place 1 reads "Walk-in".
- * Display only, the saved name never changes. A number that disagrees with the place stays, because that
- * difference matters, and so does every number that may belong to the title: "7 Rings", "3-Way Split", "1.5 Miles".
- * `padded` says that this playlist numbers its files 01, 02, … (`numbersFiles`): only then is the "10" of
- * "10 Bows" at place 10 a file number too, since there is no zero left to show it.
- */
-export function songTitle(name: string, position: number, padded = false): string {
+/** The number a file name starts with, when a title is left behind it: "01 Walk-in", "1. Walk-in", "10 Bows". */
+function leadingNumber(name: string) {
   const match = /^\s*(\d+)(\s*[.\-_–—)]\s*|\s+)(?=(.*))/su.exec(name);
-  if (!match) return name;
+  if (!match) return null;
   const [taken, digits, separator, rest] = match as unknown as [string, string, string, string];
-  if (Number(digits) !== position || !/[^\d\s.\-_–—)]/u.test(rest)) return name;
-  const zero = digits.startsWith('0');
-  const spaced = /\s/.test(separator); const mark = separator.trim();
-  if (!mark && !zero && !(padded && position >= 10)) return name;
-  if (/^[\-–—]$/.test(mark) && !zero && !spaced) return name;
-  if (mark && !spaced && /^\d/.test(rest)) return name;
-  return name.slice(taken.length).trim();
+  if (!/[^\d\s.\-_–—)]/u.test(rest)) return null;
+  const zero = digits.startsWith('0'); const spaced = /\s/.test(separator); const mark = separator.trim();
+  // "3-Way Split" and "1.5 Miles" are titles.
+  const title = /^[\-–—]$/.test(mark) && !zero && !spaced || Boolean(mark) && !spaced && /^\d/.test(rest);
+  return { value: Number(digits), width: digits.length, zero, title: name.slice(taken.length).trim(), sure: !title && (zero || Boolean(mark)), bare: !mark && !zero };
 }
 
-/** Whether a playlist's files carry their own places with a zero in front, for `songTitle`. */
-export function numbersFiles(names: readonly (string | undefined)[]): boolean {
-  return names.some((name, index) => name !== undefined && /^\s*0/.test(name) && songTitle(name, index + 1) !== name);
+/**
+ * The names in a playlist that carry a file number, when the playlist numbers its files 01, 02, …
+ * They keep counting as numbers after a song is moved: beside the place 02, "04 Drawing" would read as two songs.
+ */
+export function numberedFiles(names: readonly (string | undefined)[]): ReadonlySet<string> {
+  const found = names.flatMap((name) => { const lead = name === undefined ? null : leadingNumber(name); return lead ? [{ name: name!, ...lead }] : [] });
+  const sure = found.filter((file) => file.sure);
+  if (new Set(sure.map((file) => file.value)).size < 2 || sure.length * 2 < names.length) return new Set();
+  // Someone who writes 01 … 09 writes a plain 10 next. "99 Luftballons" is not the tenth of ten, and "7 Rings" would be 07.
+  const width = sure.find((file) => file.zero)?.width;
+  const tens = found.filter((file) => file.bare && file.width === width && file.value <= names.length && found.filter((other) => other.value === file.value).length === 1);
+  return new Set([...sure, ...tens].map((file) => file.name));
+}
+
+/**
+ * A song's name for a place that already shows its number: "01 Walk-in" at place 1 reads "Walk-in".
+ * Display only, the saved name never changes. Every number that may belong to the title stays: "7 Rings",
+ * "3-Way Split", "1.5 Miles". `numbered` comes from `numberedFiles`; without it only a number that agrees with the place goes.
+ */
+export function songTitle(name: string, position: number, numbered?: ReadonlySet<string>): string {
+  const lead = leadingNumber(name);
+  return lead && (numbered?.has(name) || lead.sure && lead.value === position) ? lead.title : name;
 }
 
 /** Performers number their files "1", "2" … "10". Number runs compare by value, everything else as text. */

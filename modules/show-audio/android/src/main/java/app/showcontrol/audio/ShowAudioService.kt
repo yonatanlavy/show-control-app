@@ -1488,6 +1488,7 @@ class ShowAudioService : MediaSessionService() {
       "activeVoiceCount" to voices.size, "hasPendingActions" to (pendingDelayedActions.isNotEmpty() || pendingAutoWait != null || reservedVoiceCount > 0 || rootAdmission != null || rootHeldForGo),
       "mainSequenceVoiceCount" to voices.values.count { it.belongsToMainSequence },
       "transitionRefusal" to lastRootRefusal, "fadingCueId" to panicFadeCueId.orEmpty(),
+      "replayCueId" to (if (legacy) "" else show?.cueOrder?.getOrNull(leftIndex ?: selectedIndex) ?: ""),
       "resumePoint" to resumePoint?.let { mapOf("cueId" to it.cueId, "positionMs" to it.positionMs, "durationMs" to it.durationMs) },
       "backTarget" to currentBackTarget()?.let { back -> show?.cueOrder?.getOrNull(back.index)?.let { id -> mapOf("cueId" to id, "positionMs" to back.place?.positionMs, "durationMs" to back.place?.durationMs) } },
       "countdownRemainingMs" to remaining, "playbackRate" to (mainCueId?.let { show?.audio?.get(it)?.playbackRate } ?: 1.0), "nativeCommandId" to nativeSequence) +
@@ -2076,9 +2077,10 @@ class ShowAudioService : MediaSessionService() {
     if (enginePaused) {
       throw NativeCommandException("ALREADY_PAUSED", "The audio engine is already paused.")
     }
-    if (selectionFadeVoiceIds.isNotEmpty()) {
+    val leaving = selectionFadeVoiceIds + panicFadeVoiceIds
+    if (leaving.isNotEmpty()) {
       // The fading song was already left. End it now, so Resume or GO can never bring its last moment back.
-      stopVoiceIds(selectionFadeVoiceIds.toSet())
+      stopVoiceIds(leaving)
       if (voices.isEmpty() && pendingDelayedActions.isEmpty()) return
     }
     if (voices.isEmpty() && pendingDelayedActions.isEmpty() && pendingAutoWait == null && rootAdmission == null && !rootHeldForGo) {

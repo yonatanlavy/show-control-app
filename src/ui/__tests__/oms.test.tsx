@@ -78,11 +78,11 @@ describe('connected OMS UI', () => {
       const screen = render(wrap(<RunScreen />))
       // The last GO names what it does instead of a bare NEXT.
       expect(screen.getByRole('button', { name: `${messages.en['live.endShow']} · ${messages.en['live.fadesOut'].replace('{name}', mockApp.session.snapshot.cues[finalId]!.name)}` })).toBeEnabled()
-      expect(screen.queryByText(messages.en['use.run.finished'])).toBeNull()
+      expect(screen.queryByText(messages.en['stage.finishedHint'])).toBeNull()
       Object.assign(mockApp.session, { phase: 'stopped', currentCueId: '', selectedCueId: '', nextCueId: '', currentCueIndex: -1, nextCueIndex: order.length + 1, activeVoiceCount: 0 })
       mockApp.currentCueId = ''; screen.rerender(wrap(<RunScreen />))
       expect(screen.getByRole('button', { name: messages.en['common.complete'] })).toBeDisabled()
-      expect(screen.getByText(messages.en['use.run.finished'])).toBeTruthy()
+      expect(screen.getByText(messages.en['stage.finishedHint'])).toBeTruthy()
       fireEvent.press(screen.getByRole('button', { name: messages.en['common.complete'] })); expect(mockGo).not.toHaveBeenCalled()
       expect(screen.getByRole('button', { name: messages.en['practice.songs'] })).toBeEnabled()
       expect(screen.getByRole('button', { name: messages.en['run.fade'].replace('{seconds}', '2') })).toBeEnabled()
@@ -92,7 +92,7 @@ describe('connected OMS UI', () => {
       expect(screen.getByRole('button', { name: messages.en['run.pause'] })).toBeEnabled()
       Object.assign(mockApp.session, { selectedCueId: finalId, nextCueIndex: order.length, phase: 'ready', activeVoiceCount: 0, hasPendingActions: false })
       screen.rerender(wrap(<RunScreen />))
-      expect(screen.queryByText(messages.en['use.run.finished'])).toBeNull()
+      expect(screen.queryByText(messages.en['stage.finishedHint'])).toBeNull()
       expect(screen.getByRole('button', { name: `${messages.en['run.go']} · ${mockApp.session.snapshot.cues[finalId]!.name}` })).toBeEnabled()
     } finally { Object.assign(mockApp.session, before); Object.assign(mockApp, aliases); dimensions.mockRestore() }
   })
@@ -119,7 +119,7 @@ describe('connected OMS UI', () => {
       mockApp.currentCueId = ''; mockApp.nextCueId = ''
       const screen = render(wrap(<RunScreen />))
       expect(screen.queryByRole('button', { name: messages.en['common.complete'] })).toBeNull()
-      expect(screen.queryByText(messages.en['use.run.finished'])).toBeNull()
+      expect(screen.queryByText(messages.en['stage.finishedHint'])).toBeNull()
       expect(mockGo).not.toHaveBeenCalled()
     } finally { Object.assign(mockApp.session, before); Object.assign(mockApp, aliases); dimensions.mockRestore() }
   })
@@ -334,9 +334,9 @@ describe('connected OMS UI', () => {
   })
   it('keeps Recovery Panic and Stop outside the scrolling content', () => {
     const screen = render(wrap(<RecoveryScreen />)); const scroll = screen.UNSAFE_getByType(ScrollView)
-    expect(scroll.findAllByProps({ accessibilityLabel: messages.en['recovery.fade'] })).toHaveLength(0)
+    expect(scroll.findAllByProps({ accessibilityLabel: messages.en['run.fade'].replace('{seconds}', '2') })).toHaveLength(0)
     expect(scroll.findAllByProps({ accessibilityLabel: messages.en['recovery.stop'] })).toHaveLength(0)
-    fireEvent.press(screen.getByRole('button', { name: messages.en['recovery.fade'] }))
+    fireEvent.press(screen.getByRole('button', { name: messages.en['run.fade'].replace('{seconds}', '2') }))
     expect(mockPanic).toHaveBeenCalledTimes(1)
   })
   it('does not navigate a completed exit into a replacement activity after Recovery unmounts', async () => {

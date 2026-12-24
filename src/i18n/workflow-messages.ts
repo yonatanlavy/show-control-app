@@ -14,7 +14,7 @@ export const workflowEnglish = {
 type Catalogue = Record<keyof typeof workflowEnglish, string>
 export const translatedWorkflow: Record<Exclude<AppLocale, 'en'>, Catalogue> = {
   he: {
-    'workflow.backPlaylist': 'חזרה לפלייליסט', 'workflow.discard': 'ביטול השינויים', 'workflow.exactTiming': 'תזמון מדויק · {name}', 'workflow.musicHelp': 'בחרו מוזיקה לרגע הזה. האזינו לתצוגה מקדימה והוסיפו לקטע במופע.', 'workflow.role': 'מוזיקה לרגע הזה', 'workflow.addedCount': '{count} נוספו בביקור הזה', 'workflow.addAnother': 'הוספת עותק נוסף', 'workflow.sourceDetails': 'פרטי המקור', 'workflow.moreHelp': 'כל מה שצריך להכנת המופע הבא.',
+    'workflow.backPlaylist': 'לפלייליסט', 'workflow.discard': 'ביטול השינויים', 'workflow.exactTiming': 'תזמון מדויק · {name}', 'workflow.musicHelp': 'בחרו מוזיקה לרגע הזה. האזינו לתצוגה מקדימה והוסיפו לקטע במופע.', 'workflow.role': 'מוזיקה לרגע הזה', 'workflow.addedCount': '{count} נוספו בביקור הזה', 'workflow.addAnother': 'הוספת עותק נוסף', 'workflow.sourceDetails': 'פרטי המקור', 'workflow.moreHelp': 'כל מה שצריך להכנת המופע הבא.',
   },
   es: {
     'workflow.backPlaylist': 'Volver a la lista', 'workflow.discard': 'Descartar cambios', 'workflow.exactTiming': 'Tiempo exacto · {name}', 'workflow.musicHelp': 'Elige música para este momento. Escúchala y añádela a tu sección.', 'workflow.role': 'Música para este momento', 'workflow.addedCount': '{count} añadidas en esta visita', 'workflow.addAnother': 'Añadir otra copia', 'workflow.sourceDetails': 'Detalles de la fuente', 'workflow.moreHelp': 'Todo para preparar tu próximo espectáculo.',
