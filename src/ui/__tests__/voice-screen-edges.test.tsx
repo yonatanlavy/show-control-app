@@ -84,3 +84,20 @@ describe('arming voice', () => {
     expect(button(screen, en['voice.disarm'])).toBeEnabled()
   })
 })
+
+describe('rules this playlist cannot use', () => {
+  const elsewhere = Object.keys(sampleShow.cues)[0]!
+  it.each([
+    ['a rule for a song of another playlist', rule({ cueId: elsewhere })],
+    ['a Play rule for a song of another playlist', rule({ action: { type: 'PLAY', cueId: elsewhere } })],
+  ])('do not count as ready to arm: %s', async (_name, only) => {
+    mockApp.set = { ...sampleShow.sets[0]!, cueOrder: sampleShow.sets[0]!.cueOrder.filter((id) => id !== elsewhere), hitCueIds: [] }
+    const screen = await open([only])
+    expect(button(screen, en['voice.arm'])).toBeDisabled()
+    expect(screen.getByText(en['edge.voice.needRule'].replace('{language}', 'English'))).toBeTruthy()
+  })
+  it('still arms with a rule for a song of this playlist', async () => {
+    const screen = await open([rule({ cueId: sampleShow.sets[0]!.cueOrder[0]! })])
+    expect(button(screen, en['voice.arm'])).toBeEnabled()
+  })
+})
