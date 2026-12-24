@@ -70,6 +70,7 @@ export function trackRunCheckpoint(session: Pick<ShowSession, 'subscribe' | 'cur
     saved = key; kept = useful ? { run, place } : null
     if (!useful) { clearRunCheckpoint(storage); savedAt = -Infinity; return }
     const value: RunCheckpoint = { version: 1, showId: snapshot.showId, setId: snapshot.setId, revisionId: snapshot.revisionId, place, savedAt: time }
-    try { storage.write(JSON.stringify(value)); savedAt = time } catch { saved = null }
+    // A full phone refuses every write: it is asked again after a second, not at every step of the clock.
+    savedAt = time; try { storage.write(JSON.stringify(value)) } catch { saved = null }
   })
 }
