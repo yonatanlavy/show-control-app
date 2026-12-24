@@ -1,6 +1,6 @@
-import { getLocales } from 'expo-localization'
 import { createContext, type PropsWithChildren, useContext, useMemo, useState } from 'react'
 import { messages, type Locale, type MessageKey } from './messages'
+import { phoneLocale } from './phone-locale'
 
 export type TranslationValues = Readonly<Record<string, string | number>>
 interface I18nValue {
@@ -11,7 +11,7 @@ interface I18nValue {
 }
 
 const I18nContext = createContext<I18nValue | null>(null)
-const initialLocale = (): Locale => { const candidate = getLocales()[0]?.languageCode; return candidate && candidate in messages ? candidate as Locale : 'en' }
+const initialLocale = (): Locale => phoneLocale() ?? 'en'
 
 export function I18nProvider({ children }: PropsWithChildren) {
   const [locale, setLocale] = useState<Locale>(initialLocale)

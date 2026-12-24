@@ -13,6 +13,7 @@ import { configureLibraryBusyTimeout, listProfiles, migrateLibrary, portableSett
 import { checkedName, copyDocument, duplicateSetDocument, duplicateShowDocument, editSet, exactOrder, newAudioCue, newShow, removeCueCascade, revised } from './operations';
 import { DEFAULT_LIBRARY_SETTINGS, type AssistantPromptInput, type AssistantPromptRecord, type LibrarySettings, type LibrarySnapshot, type LibraryStore, type RevisionHistoryCursor, type RevisionHistoryPage, type SongImportFailure, type SongImportOptions, type SongImportResult, type SongsImportOptions } from './types';
 import { validateLocalShow } from './validate';
+import { phoneLocale } from '../i18n/phone-locale';
 import { isCriticalSessionActive } from '../runtime/critical-session-gate';
 import { categoryTags, categoryPreset, type MusicCategory } from '../music/categories';
 import { copiedLibraryName, importedSongName } from './names';
@@ -53,7 +54,7 @@ class PersistentLibraryStore implements LibraryStore {
     // other helper still owns a native statement or a bounded busy retry.
     const [shows, profiles, preferences, selection] = await Promise.allSettled([
       retryLibraryRead(() => new SqliteShowRepository(db).all()), retryLibraryRead(() => listProfiles(db)),
-      retryLibraryRead(() => readSetting(db, 'preferences', DEFAULT_LIBRARY_SETTINGS)),
+      retryLibraryRead(() => readSetting(db, 'preferences', { ...DEFAULT_LIBRARY_SETTINGS, locale: phoneLocale() ?? DEFAULT_LIBRARY_SETTINGS.locale })),
       retryLibraryRead(() => readSetting<unknown>(db, 'selection', fallbackSelection)),
     ]);
     const value = <T>(result: PromiseSettledResult<T>): T => { if (result.status === 'rejected') throw result.reason; return result.value; };
