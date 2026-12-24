@@ -11,7 +11,7 @@ import { ThemeProvider } from '../design'
 import { compileRunSnapshot, controllerPreparationIssues, type AudioCue, type ControllerBinding, type ControllerCommand, type ResolvedCue, type RunSnapshot, type Show, type ShowSet } from '../domain'
 import { useI18n } from '../i18n'
 import { createLibraryStore, type LibrarySnapshot, type LibraryStore } from '../library'
-import { isCriticalSessionActive, isCriticalShowSession, setCriticalSessionActive, ShowSession, type ShowSessionState } from '../runtime'
+import { createSessionClock, isCriticalSessionActive, isCriticalShowSession, type SessionClock, setCriticalSessionActive, ShowSession, type ShowSessionState } from '../runtime'
 import { clearRunCheckpoint, trackRunCheckpoint } from '../storage/run-checkpoint'
 import { createRehearsalRecord } from '../storage/rehearsed-shows'
 import { isDeviceSettingsActionPending, subscribeDeviceSettingsActions } from '../runtime/device-settings-action'
@@ -23,7 +23,8 @@ import { useCriticalScreenAwake } from './use-critical-screen-awake'
 interface AppValue {
   library: LibraryStore; libraryState: LibrarySnapshot; show: Show | null; set: ShowSet | null
   cueIndex: number; currentCueId: string; nextCueId: string; touchGuard: boolean; blackout: boolean; checks: Readonly<Record<string, boolean>>
-  session: ShowSessionState; liveSession: boolean; busy: boolean; error: string | null
+  /** The run without its moving place: it changes when something happens, not while a song simply plays on. Clocks read `useSessionClock`. */
+  session: ShowSessionState; sessionClock: SessionClock; liveSession: boolean; busy: boolean; error: string | null
   controllerHealth: ControllerHealth | null; lastInput: NativeControllerInput | null; receiptCount: number
   controllerInputs: readonly NativeControllerInput[]; controllerScan: ControllerScanEvent | null
   voiceStatus: VoiceStatus | null; disarmVoice: () => Promise<void>
@@ -139,6 +140,7 @@ function createPreviewController(change: (update: (shown: NativePreviewState | n
 export function AppProvider({ children }: PropsWithChildren) {
   const [library] = useState(createLibraryStore); const [libraryState, setLibraryState] = useState(() => library.getSnapshot())
   const [showSession] = useState(createShowSession); const [session, setSession] = useState<ShowSessionState>(() => showSession.getState())
+  const [sessionClock] = useState(() => createSessionClock(showSession.getState()))
   const [previewState, setPreviewState] = useState<NativePreviewState | null>(null)
   const [previewController] = useState(() => createPreviewController(setPreviewState))
   const stopPreview = useCallback(() => previewController.stop(), [previewController])
@@ -188,7 +190,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     let previousNativeCue = showSession.getState().currentCueId
     let previousNativeSelection = showSession.getState().selectedCueId
     const subscription = showSession.subscribe((next) => {
-      setCriticalSessionActive(criticalPreparationRef.current || isCriticalShowSession(next)); setSession(next)
+      setCriticalSessionActive(criticalPreparationRef.current || isCriticalShowSession(next)); if (sessionClock.accept(next)) setSession(next)
       const event = next.lastEvent
       const rootChanged = event?.type === 'RUN_STATE' && event.currentCueId !== previousNativeCue
       const selectionChanged = rootChanged || event?.type === 'RUN_STATE' && event.selectedCueId !== previousNativeSelection
@@ -212,7 +214,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       void showSession.shutdown(); void previewController.stop().catch(() => undefined)
       if (ShowController.isAvailable()) void ShowController.stop().catch(() => undefined)
     }
-  }, [showSession, previewController, setError])
+  }, [showSession, sessionClock, previewController, setError])
   useEffect(() => {
     let active = true; let observedStatus = false
     const readStatus = async () => {
@@ -377,7 +379,7 @@ export function AppProvider({ children }: PropsWithChildren) {
   }, [runTask, showSession])
   const value = useMemo<AppValue>(() => ({
     library, libraryState, show, set, cueIndex: session.currentCueIndex, currentCueId: session.currentCueId,
-    nextCueId: session.snapshot ? session.nextCueId : (set?.cueOrder[0] ?? ''), touchGuard, blackout, checks, rehearsed, session, liveSession, busy, error,
+    nextCueId: session.snapshot ? session.nextCueId : (set?.cueOrder[0] ?? ''), touchGuard, blackout, checks, rehearsed, session, sessionClock, liveSession, busy, error,
     controllerHealth, controllerInputs, controllerScan, lastInput, receiptCount, voiceStatus, disarmVoice: async () => { setVoiceStatus(await VoiceNative.disarm()) }, runTask, retryLastTask: () => {
       if (library.getSnapshot().status === 'error') {
         // A failed mutation may already have committed. Reopening owns recovery;
@@ -476,7 +478,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         }
       }
     },
-  }), [library, libraryState, show, set, session, showSession, prepareSession, recoverShow, previewController, previewState, stopPreview, setPreviewLevels, liveSession, touchGuard, blackout, checks, rehearsed, rehearsals, currentIdentity, busy, error, controllerHealth, controllerInputs, controllerScan, lastInput, receiptCount, voiceStatus, runTask, refreshControllers, beginControllerDiagnostics, endControllerDiagnostics, cancelControllerPairing, setError])
+  }), [library, libraryState, show, set, session, sessionClock, showSession, prepareSession, recoverShow, previewController, previewState, stopPreview, setPreviewLevels, liveSession, touchGuard, blackout, checks, rehearsed, rehearsals, currentIdentity, busy, error, controllerHealth, controllerInputs, controllerScan, lastInput, receiptCount, voiceStatus, runTask, refreshControllers, beginControllerDiagnostics, endControllerDiagnostics, cancelControllerPairing, setError])
   const failure = libraryState.status === 'error' ? libraryState.error ?? error : error ?? libraryState.error
 return <AppContext.Provider value={value}><FeedbackContext.Provider value={{ feedback, dismiss: dismissFeedback, undo: () => { const action = feedback?.undo; setFeedback(null); if (action) void runTask(action) }, failure: failure ? { detail: failure, busy, retry: () => { void value.retryLastTask() }, dismiss: libraryState.status === 'error' ? undefined : value.clearError } : null }}><ThemeProvider theme={libraryState.settings.theme}><SessionStopwatchProvider sessionId={session.snapshot ? `${session.snapshot.showId}:${session.snapshot.setId}:${session.snapshot.revisionId}:${session.sessionPurpose}` : 'idle'}>{children}</SessionStopwatchProvider></ThemeProvider></FeedbackContext.Provider></AppContext.Provider>
 }

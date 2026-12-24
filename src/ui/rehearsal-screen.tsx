@@ -1,8 +1,9 @@
 import { useRouter } from 'expo-router'
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { type ComponentProps, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { BackHandler, Keyboard, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { font, size, space, useThemeColors } from '../design'
+import type { ResolvedCue } from '../domain'
 import { useI18n } from '../i18n'
 import { useApp } from './AppProvider'
 import { EmptySelection, OperationStatus } from './library-screens'
@@ -11,14 +12,15 @@ import { useMounted } from './navigation'
 import { AppShell, AppText, BackLink, Badge, Button, CoverTile, Disclosure, SectionHeader, Segments, StatusBanner, Surface, uiStyles } from './primitives'
 import { PlaylistSummary, SongMetadata, playableDuration } from './song-metadata'
 import { listClock } from './timing'
-import { isEnding, SongClock } from './CueDeck'
+import { RunningClock } from './CueDeck'
 import { CollectionRow } from './workflow-components'
 import { CollectionSearch, collectionSearchMatches } from './CollectionSearch'
 import { CollectionViewport, type CollectionSection } from './CollectionViewport'
 import { haptics } from './haptics'
 import { ScreenIdentity, SectionLabel, showArtwork } from './studio-components'
 import { playbackReadout } from '../runtime/playback-readout'
-import { canPauseResumeSession, hasOnlyIndependentVoices } from '../runtime/show-session'
+import { canPauseResumeSession, hasOnlyIndependentVoices, type ShowSessionState } from '../runtime/show-session'
+import { useSessionClock } from './use-session-clock'
 import { VoiceCapacity } from './VoiceCapacity'
 import { CueTitle } from './CueTitle'
 import { interruptionHint, operationErrorKey } from './feedback'
@@ -32,11 +34,18 @@ interface RehearsalRow { readonly id: string; readonly index: number; readonly k
 const emptyDocument = { cues: {}, cueOrder: [] } as const
 const cueRows = (ids: readonly string[], kind: RehearsalRow['kind']): RehearsalRow[] => ids.map((id, index) => ({ id, index, kind }))
 
+type SongCue = Extract<ResolvedCue, { type: 'audio' }>
+const sourcePlace = (audio: SongCue, run: ShowSessionState) => audio.trimInMs + (playbackReadout(run).positionMs ?? 0)
+/** The waveform follows the song by itself, so the page around it stays still. */
+function RunningWaveform(props: Omit<ComponentProps<typeof RehearsalWaveform>, 'sourcePositionMs'>) {
+  return <RehearsalWaveform {...props} sourcePositionMs={sourcePlace(props.audio, useSessionClock())} />
+}
+
 export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
   const identities = useShowIdentities()
   const router = useRouter(); const mounted = useMounted(); const { t, isRTL, locale } = useI18n(); const colors = useThemeColors()
   const viewport = useWindowDimensions()
-  const { show, set, library, libraryState, session, busy, liveSession, error, beginRehearsal, go, panic, stopAll, pauseResume, previous, replay, selectCue, seek, triggerHit, exitShow, recoverShow } = useApp()
+  const { show, set, library, libraryState, session, sessionClock, busy, liveSession, error, beginRehearsal, go, panic, stopAll, pauseResume, previous, replay, selectCue, seek, triggerHit, exitShow, recoverShow } = useApp()
   const [exiting, setExiting] = useState(false); const exitingRef = useRef(false)
   const prepared = Boolean(session.snapshot && session.sessionPurpose === 'rehearsal')
   const snapshot = prepared ? session.snapshot : null
@@ -61,7 +70,8 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
   const loop = audio?.endBehavior === 'loop'
   const asset = audio?.mediaAsset
   const timing = playbackReadout(session)
-  const sourcePosition = audio ? audio.trimInMs + (timing.positionMs ?? 0) : 0
+  /** Where the song is at the moment of the press, not at the last redraw. */
+  const seekBy = (milliseconds: number) => { if (audio) seek(audio.id, Math.min(trimEnd - 1, Math.max(audio.trimInMs, sourcePlace(audio, sessionClock?.now() ?? session) + milliseconds))) }
   const trimEnd = audio?.trimOutMs ?? asset?.durationMs ?? 0
   const canSeek = Boolean(!exiting && audio && timing.kind === 'measured' && session.currentCueId === audio.id && session.countdownRemainingMs === 0 && ['running', 'paused', 'fading'].includes(session.phase))
   useEffect(() => {
@@ -157,17 +167,17 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
           <View style={styles.now}>
             <View style={uiStyles.row}><CoverTile title={current?.name ?? t(finished ? 'refine.finished' : 'common.ready')} uri={audio?.artworkAssetId ? snapshot!.visualAssets?.[audio.artworkAssetId]?.localUri : undefined} /><View style={uiStyles.grow}><AppText tone="eyebrow" style={{ color: ['running', 'fading'].includes(session.phase) ? colors.accent : colors.textMuted }}>{t(['running', 'fading', 'paused'].includes(session.phase) || finished ? 'run.now' : 'live.readyNow')}</AppText><CueTitle name={current?.name ?? t(finished ? 'refine.finished' : 'common.ready')} /></View></View>
             {audio ?
-              <View style={styles.songClock}><SongClock timing={timing} loop={loop} clock={compactClock ? 'time' : 'clockSmall'} ending={isEnding({ phase: session.phase, loop, elapsedMs: timing.elapsedMs, remainingMs: timing.remainingMs })} /></View>
+              <View style={styles.songClock}><RunningClock loop={loop} clock={compactClock ? 'time' : 'clockSmall'} /></View>
               : <Button stageSafe compact label={t('recovery.replay')} disabled={ordinaryUnavailable || finished} onPress={() => perform(replay)} />}
           </View>
           <View accessible accessibilityRole="text" accessibilityLabel={`${t('run.next')}: ${names[session.nextCueId]?.name ?? t('common.complete')}`} style={[styles.next, { borderTopColor: colors.borderSubtle }]}><AppText tone="eyebrow" muted>{t('run.next')}</AppText><CueTitle name={names[session.nextCueId]?.name ?? t('common.complete')} tone="label" style={uiStyles.grow} /></View>
           {finished ? <StatusBanner title={t('refine.finished')} body={t('refine.restart')} tone="success" /> : null}
           {audio ? <Disclosure key={scope} title={t('practice.seekTools')}><Surface>
-              <RehearsalWaveform audio={audio} library={library} sourcePositionMs={sourcePosition} disabled={!canSeek || busy} retryDisabled={exiting || busy} onSeek={(positionMs) => perform(() => seek(audio.id, positionMs))} />
+              <RunningWaveform audio={audio} library={library} disabled={!canSeek || busy} retryDisabled={exiting || busy} onSeek={(positionMs) => perform(() => seek(audio.id, positionMs))} />
               {canSeek ? null : <AppText tone="caption" muted>{t('edge.seekUnavailable')}</AppText>}
               <View style={styles.controlRow}>
-                <View style={styles.controlSlot}><Button stageSafe compact label={t('edge.seekBack')} accessibilityLabel={t('rehearsal.back')} disabled={!canSeek || busy} onPress={() => perform(() => seek(audio.id, Math.max(audio.trimInMs, sourcePosition - 10000)))} /></View>
-                <View style={styles.controlSlot}><Button stageSafe compact label={t('edge.seekForward')} accessibilityLabel={t('rehearsal.forward')} disabled={!canSeek || busy} onPress={() => perform(() => seek(audio.id, Math.min(trimEnd - 1, sourcePosition + 10000)))} /></View>
+                <View style={styles.controlSlot}><Button stageSafe compact label={t('edge.seekBack')} accessibilityLabel={t('rehearsal.back')} disabled={!canSeek || busy} onPress={() => perform(() => seekBy(-10_000))} /></View>
+                <View style={styles.controlSlot}><Button stageSafe compact label={t('edge.seekForward')} accessibilityLabel={t('rehearsal.forward')} disabled={!canSeek || busy} onPress={() => perform(() => seekBy(10_000))} /></View>
                 <View style={styles.controlSlot}><Button stageSafe compact label={t('recovery.replay')} disabled={ordinaryUnavailable} onPress={() => perform(replay)} /></View>
               </View>
           </Surface></Disclosure> : null}

@@ -38,12 +38,6 @@ export function useRunCopy(session: ShowSessionState) {
       (oms ? target !== null : snapshot?.schemaVersion === 2 && session.currentCueIndex > 0),
   }
 
-  const outlook = songOutlook(session)
-  const outlookLine = !outlook ? '' : outlook.kind === 'waits' ? t('live.endWaits') : outlook.kind === 'loops' ? t('live.endLoops') : outlook.kind === 'last' ? t('live.endLast')
-    : outlook.kind === 'crossfades'
-      ? outlook.inMs === null ? t('live.endCrossfade', { number: number(outlook.nextCueId) }) : t('live.endCrossfadeIn', { number: number(outlook.nextCueId), time: listClock(Math.ceil(outlook.inMs / 1000) * 1000) })
-      : outlook.inMs === null ? t('live.endFollow', { number: number(outlook.nextCueId) }) : t('live.endFollowIn', { number: number(outlook.nextCueId), time: listClock(Math.ceil(outlook.inMs / 1000) * 1000) })
-
   /** What one more GO does to the song that is playing now. */
   const nextHint = (() => {
     const current = snapshot?.cues[session.currentCueId]
@@ -57,7 +51,16 @@ export function useRunCopy(session: ShowSessionState) {
   })()
 
   const endedHint = session.endedCueId && session.selectedCueId ? t('live.ended', { number: number(session.selectedCueId) }) : null
-  /** The next song starts by itself, so the line that says so is worth the accent. */
-  const automatic = outlook?.kind === 'crossfades' || outlook?.kind === 'follows'
-  return { back, outlookLine, automatic, nextHint, endedHint, number, duration }
+  return { back, nextHint, endedHint, number, duration }
+}
+
+/** What the end of this song does. It counts down while the song plays, so only the line that shows it reads this. */
+export function useOutlookLine(run: ShowSessionState): { text: string; automatic: boolean } {
+  const { t } = useI18n(); const outlook = songOutlook(run)
+  if (!outlook) return { text: '', automatic: false }
+  if (outlook.kind !== 'crossfades' && outlook.kind !== 'follows') return { text: t(outlook.kind === 'waits' ? 'live.endWaits' : outlook.kind === 'loops' ? 'live.endLoops' : 'live.endLast'), automatic: false }
+  const number = songNumber(run.snapshot?.cueOrder ?? [], outlook.nextCueId); const fades = outlook.kind === 'crossfades'
+  // The next song starts by itself, so the line that says so is worth the accent.
+  return { automatic: true, text: outlook.inMs === null ? t(fades ? 'live.endCrossfade' : 'live.endFollow', { number })
+    : t(fades ? 'live.endCrossfadeIn' : 'live.endFollowIn', { number, time: listClock(Math.ceil(outlook.inMs / 1000) * 1000) }) }
 }

@@ -94,3 +94,20 @@ describe('only what this show uses', () => {
     expect(screen.getByLabelText(`${messages.en['refine.voices']}: 1 / 8`)).toBeTruthy(); expect(mockApp.stopAll).not.toHaveBeenCalled()
   })
 })
+
+describe('while a song simply plays', () => {
+  it('moves the clock without redrawing the rest of the stage', async () => {
+    playing(2, { progressCueId: 'song-3', progressPositionMs: 40_000, progressDurationMs: 60_000 })
+    const listeners = new Set<() => void>(); let moved = mockApp.session
+    Object.assign(mockApp, { sessionClock: { subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }, get: () => moved, now: () => moved } })
+    try {
+      const screen = await run(); expect(screen.getByLabelText(messages.en['run.remaining']).props.accessibilityValue.text).toBe('00:20')
+      // The stage itself reads `session`. Taking it away proves that nothing but the clock asks again.
+      const go = screen.getByRole('button', { name: /Song 4/ }); const press = go.props.onClick
+      moved = { ...moved, progressPositionMs: 50_000 }; act(() => { listeners.forEach((listener) => listener()) })
+      expect(screen.getByLabelText(messages.en['run.remaining']).props.accessibilityValue.text).toBe('00:10')
+      expect(within(screen.getByTestId('run-outlook')).getByText('Crossfades into 04 in 0:08')).toBeTruthy()
+      expect(screen.getByRole('button', { name: /Song 4/ }).props.onClick).toBe(press)
+    } finally { Object.assign(mockApp, { sessionClock: undefined }) }
+  })
+})

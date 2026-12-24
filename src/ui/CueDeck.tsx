@@ -6,6 +6,8 @@ import type { ShowSessionState } from '../runtime/show-session'
 import { useApp } from './AppProvider'
 import { CueTitle } from './CueTitle'
 import { AppText, CoverTile, Progress, uiStyles } from './primitives'
+import { useOutlookLine } from './run-copy'
+import { useSessionClock } from './use-session-clock'
 
 /** Remaining time rounds up so a cue with 400 ms left never reads 00:00 and a fresh 3:00 cue reads 03:00. */
 export function formatTime(milliseconds: number | null, rounding: 'floor' | 'ceil' = 'floor') { if (milliseconds === null || !Number.isFinite(milliseconds)) return null; const seconds = Math.max(0, Math[rounding](milliseconds / 1000)); return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}` }
@@ -60,17 +62,30 @@ export function SongClock({ timing, loop, clock, ending = false }: { timing: Pla
     : <>{remainingClock}<View style={styles.lineClocks}>{progress}<View style={[uiStyles.row, styles.unmirrored, styles.ends]}>{elapsedClock}{wholeClock}</View></View></>
 }
 
+/** The clock of the song on stage. It and the countdown below are the only things that redraw while a song simply plays. */
+export function RunningClock({ loop, clock }: { loop: boolean; clock: ClockSize }) {
+  const run = useSessionClock(); const timing = playbackReadout(run)
+  return <SongClock timing={timing} loop={loop} clock={clock} ending={isEnding({ phase: run.phase, loop, elapsedMs: timing.elapsedMs, remainingMs: timing.remainingMs })} />
+}
+
+/** What the end of this song does, with its countdown when the next song starts by itself. */
+function Outlook() {
+  const colors = useThemeColors(); const { text, automatic } = useOutlookLine(useSessionClock())
+  return <AppText testID="run-outlook" tone="caption" {...small} adjustsFontSizeToFit style={[styles.captionLine, { color: automatic ? colors.accent : colors.textMuted }]}>{text}</AppText>
+}
+
 /**
  * What is happening, how long is left and what comes next, straight on the dark room.
  * The song and the next line keep their heights, so nothing moves when their words change.
  */
-export function CueDeck({ height, width, fontScale = 1, feedback, finished = false, outlook = '', automatic = false }: { height: number; width: number; fontScale?: number; feedback?: string | undefined; finished?: boolean; outlook?: string; automatic?: boolean }) {
+export function CueDeck({ height, width, fontScale = 1, feedback, finished = false }: { height: number; width: number; fontScale?: number; feedback?: string | undefined; finished?: boolean }) {
   const { t } = useI18n(); const colors = useThemeColors(); const { show, set, cueIndex, currentCueId, nextCueId, session } = useApp()
   const runShow = session.snapshot; const names = runShow?.cues ?? show?.cues ?? {}
   const order = runShow?.cueOrder ?? set?.cueOrder ?? []; const ordinal = order.indexOf(currentCueId || session.selectedCueId || '') + 1
-  const timing = playbackReadout(session)
+  const { elapsedMs, remainingMs } = playbackReadout(session)
   const cue = names[currentCueId] ?? names[session.selectedCueId]
-  const remaining = formatTime(timing.remainingMs, 'ceil')
+  // The whole length, so the clock never changes its size as the song runs out.
+  const whole = elapsedMs === null || remainingMs === null ? null : formatTime(elapsedMs + remainingMs, 'ceil')
   const artworkId = cue?.type === 'audio' ? cue.artworkAssetId : undefined
   const artwork = artworkId ? (runShow?.visualAssets ?? show?.visualAssets)?.[artworkId] : undefined
   const loop = cue?.type === 'audio' && cue.endBehavior === 'loop'
@@ -82,19 +97,19 @@ export function CueDeck({ height, width, fontScale = 1, feedback, finished = fal
   const deckLabel = t(!waiting ? 'run.now' : ordinal === 1 && !session.resumePoint ? 'live.upFirst' : 'live.readyNow')
   const displayedOrdinal = finished ? order.length : ordinal || Math.max(cueIndex + 1, 0)
   const artworkUri = artwork?.kind === 'image' ? artwork.localUri : undefined
-  const clock = stageClock({ height, width, fontScale, figures: remaining ? remaining.length - 1 : 4 }); const line = clock === 'time'
+  const clock = stageClock({ height, width, fontScale, figures: whole ? whole.length - 1 : 4 }); const line = clock === 'time'
   return <View style={[styles.deck, { gap: clock === 'clock' ? space.sm : line ? space.xxs : space.xs }]}>
     <View style={uiStyles.row}><CoverTile title={title} uri={artworkUri} small={line} /><View style={uiStyles.grow}>
       <View style={uiStyles.row}><AppText tone="eyebrow" {...small} style={{ color: live ? colors.accent : colors.textMuted }}>{deckLabel}</AppText><AppText tone="caption" {...small} muted accessibilityLabel={`${displayedOrdinal} / ${order.length}`} style={uiStyles.figures}>{`\u2066${displayedOrdinal} / ${order.length}\u2069`}</AppText></View>
       <CueTitle name={title} compact style={styles.nowName} />
     </View></View>
-    <SongClock timing={timing} loop={loop} clock={clock} ending={isEnding({ phase: session.phase, loop, elapsedMs: timing.elapsedMs, remainingMs: timing.remainingMs })} />
+    <RunningClock loop={loop} clock={clock} />
     <View style={[styles.next, { borderTopColor: colors.borderSubtle, paddingTop: line ? space.xs : space.sm }]}>
       <AppText tone="eyebrow" {...small} muted>{t('run.next')}</AppText>
       {feedback ? <AppText tone="caption" maxFontSizeMultiplier={font.scale.stageMax} numberOfLines={2} adjustsFontSizeToFit accessibilityLabel={`${t('run.next')}: ${nextName}. ${feedback}`} accessibilityLiveRegion="polite" style={[uiStyles.grow, line ? styles.nextLine : styles.next2, { color: colors.warning }]}>{feedback}</AppText>
         // The name and what the end of this song does. Both lines keep their height, so nothing moves when the text changes.
         : <View style={[uiStyles.grow, line ? styles.nextLine : styles.next2]}><AppText tone={line ? 'caption' : 'label'} {...small} adjustsFontSizeToFit accessibilityLabel={nextName} style={line ? styles.captionLine : styles.nextName}>{nextName}</AppText>
-          <AppText testID="run-outlook" tone="caption" {...small} adjustsFontSizeToFit style={[styles.captionLine, { color: automatic ? colors.accent : colors.textMuted }]}>{outlook}</AppText></View>}
+          <Outlook /></View>}
     </View>
   </View>
 }
