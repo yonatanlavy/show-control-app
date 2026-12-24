@@ -260,7 +260,7 @@ describe('SQLite persistence and migration boundaries', () => {
     const media: Record<string, MediaAsset> = {};
     for (let index = 0; index < 600; index++) {
       const checksumSha256 = index.toString(16).padStart(64, '0');
-      media[`asset-${index}`] = { id: `asset-${index}`, checksumSha256, localUri: `file:///app/${checksumSha256}.wav`, bytes: 1_000_000_001, durationMs: 10_000, codec: 'wav', channels: 2, sampleRate: 48000 };
+      media[`asset-${index}`] = { id: `asset-${index}`, checksumSha256, localUri: `file:///app/${checksumSha256}.wav`, bytes: 4_000_000_001, durationMs: 10_000, codec: 'wav', channels: 2, sampleRate: 48000 };
     }
     const cue = sampleShow.cues.opening!; if (cue.type !== 'audio') throw new Error('Sample changed.');
     const show: Show = { ...sampleShow, media, cues: { first: { ...cue, id: 'first', mediaAssetId: 'asset-0', trimOutMs: 10_000 } },

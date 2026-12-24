@@ -6,7 +6,8 @@ export interface ZipReader { readonly size: number; read(offset: number, length:
 export interface ZipWriter { write(bytes: Uint8Array): Promise<void> }
 export interface ZipFileSource { readonly path: string; readonly bytes: number; read(offset: number, length: number): Promise<Uint8Array> }
 export interface StoredZipEntry { readonly path: string; readonly bytes: number; readonly crc32: number; readonly dataOffset: number }
-export const ZIP_LIMITS = { maxFiles: 501, maxFileBytes: 1_000_000_000, maxTotalBytes: 4_000_000_000, maxManifestBytes: 8_000_000 } as const;
+// One file may fill the archive: a three-hour WAV is 1.9 GB, and a song that can be added must not stop every backup.
+export const ZIP_LIMITS = { maxFiles: 501, maxFileBytes: 4_000_000_000, maxTotalBytes: 4_000_000_000, maxManifestBytes: 8_000_000 } as const;
 export function safeArchivePath(path: string): boolean {
   return path.length > 0 && path.length <= 1024 && path.normalize('NFC') === path && !path.includes('\\') &&
     !/[\u0000-\u001f\u007f:]/.test(path) && !path.startsWith('/') &&

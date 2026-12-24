@@ -91,4 +91,10 @@ describe('very large libraries', () => {
     await expect(exportLibraryBackup(longSongs(5, 900_000_000), { share: false })).rejects.toThrow('size limit')
     expect(phone.hashed).toEqual([]); expect(stored('backups')).toEqual([])
   })
+  it('backs up a library that holds one three-hour recording', async () => {
+    // Three hours at CD quality are 1.9 GB. Stop where the writing starts: the refusal came before.
+    const cancel = new AbortController(); const library = longSongs(1, 1_900_000_000)
+    await expect(exportLibraryBackup(library, { share: false, signal: cancel.signal, onProgress: ({ stage }) => { if (stage === 'writing') cancel.abort() } })).rejects.toMatchObject({ name: 'AbortError' })
+    expect(phone.hashed).toHaveLength(1)
+  })
 })

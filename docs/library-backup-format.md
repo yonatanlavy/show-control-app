@@ -14,7 +14,7 @@ This is a schema-two validation clarification, not a new stored field or automat
 
 ## Bounds
 
-There are at most 500 payloads plus the manifest, 1,000,000,000 bytes per payload, 4,000,000,000 expanded bytes including the manifest, and 8,000,000 manifest bytes. Larger archives are rejected explicitly. These are archive safety/ZIP32 bounds, not limits on the number of local shows/songs. A library exceeding the bounds needs a future multipart/ZIP64 export before full-library transfer can be accepted; the implementation does not silently omit files.
+There are at most 500 payloads plus the manifest, 4,000,000,000 expanded bytes including the manifest (one payload may use all of them; app versions before this change refuse a payload above 1,000,000,000 bytes), and 8,000,000 manifest bytes. Larger archives are rejected explicitly. These are archive safety/ZIP32 bounds, not limits on the number of local shows/songs. A library exceeding the bounds needs a future multipart/ZIP64 export before full-library transfer can be accepted; the implementation does not silently omit files.
 
 Portable metadata also allows at most 1,000 shows, sets per show, controller profiles and bindings per profile; 10,000 order/Hit IDs per set and voice rules per show. Local validation has no corresponding product count cap. Exceeding any archive bound fails export explicitly.
 
