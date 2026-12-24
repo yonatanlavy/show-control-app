@@ -305,6 +305,7 @@ class ShowAudioService : MediaSessionService() {
   private var selectedIndex = 0
   private var mainCueId: String? = null
   private var mainVoiceId: String? = null
+  private val mainSound = SoundingClock()
   private var mainRootEpoch = 0L
   private var rootLaunching = false
   private var rootHeldForGo = false
@@ -1154,6 +1155,7 @@ class ShowAudioService : MediaSessionService() {
     lastRootRefusal = null
     pendingDelayedActions.filter { it.mainTransport }.toList().forEach(::cancelDelayedAction)
     mainRootEpoch += 1
+    mainSound.reset()
     rootCompletionQueued = null
     rootHeldForGo = false
     rootAwaitingFirstStart = false
@@ -1323,6 +1325,7 @@ class ShowAudioService : MediaSessionService() {
       reservedVoiceCount += admission.entries.count { it.cue != null }
       if (admission.crossfade == null) stopVoiceIds(admission.outgoingVoiceIds)
       mainRootEpoch += 1
+      mainSound.reset()
       rootCompletionQueued = null
       rootHeldForGo = false
       lastRootRefusal = null
@@ -1351,6 +1354,7 @@ class ShowAudioService : MediaSessionService() {
               adoptVoice(voice, pending.generation, alreadyPrepared = true, controllerEpoch = admission.controllerEpoch) {
                 if (rootEpoch != mainRootEpoch) return@adoptVoice
                 rootAwaitingFirstStart = false
+                mainSound.begin(SystemClock.elapsedRealtime())
                 if (overlap == null) transitioning = false
                 else if (omsCrossfade === overlap) {
                   overlap.incomingStarted = true
@@ -2029,6 +2033,7 @@ class ShowAudioService : MediaSessionService() {
       throw NativeCommandException("NOTHING_TO_PAUSE", "There is no active or pending cue to pause.")
     }
     enginePaused = true
+    mainSound.pause(SystemClock.elapsedRealtime())
     pausePendingAutoWait()
     pausePendingDelayedActions()
     voices.values.forEach { it.player.pause() }
@@ -2048,6 +2053,7 @@ class ShowAudioService : MediaSessionService() {
       throw NativeCommandException("AUDIO_FOCUS_DENIED", "Android did not grant audio focus.")
     }
     enginePaused = false
+    mainSound.resume(SystemClock.elapsedRealtime())
     resumePendingAutoWait()
     resumePendingDelayedActions()
     voices.values.forEach { it.player.play() }
@@ -2317,6 +2323,7 @@ class ShowAudioService : MediaSessionService() {
   private fun invalidateRootTransport() {
     lastRootRefusal = null
     mainRootEpoch += 1
+    mainSound.reset()
     rootCompletionQueued = null
     rootHeldForGo = false
     rootAwaitingFirstStart = false

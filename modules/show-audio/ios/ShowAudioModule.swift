@@ -216,6 +216,7 @@ public final class ShowAudioModule: Module {
   private var selectedIndex = 0
   private var mainCueId: String?
   private var mainVoiceId: String?
+  private var mainSound = SoundingClock()
   /// While interrupted: where the show stopped. While Ready: where the next
   /// deliberate GO begins. Only a main start consumes it.
   private var resumePoint: ResumePoint?
@@ -841,7 +842,7 @@ public final class ShowAudioModule: Module {
     lastRootRefusal = nil
     refusedAutomaticCrossfadeVoiceId = nil
     cancelMainActions()
-    mainRootEpoch += 1; rootCompletionQueued = nil; rootHeldForGo = false; rootAwaitingFirstStart = false
+    mainRootEpoch += 1; mainSound.reset(); rootCompletionQueued = nil; rootHeldForGo = false; rootAwaitingFirstStart = false
     // The cue was heard to its end: the GO that started it is no longer a mistake to undo.
     // One ended by a stop or fade Hit was not, so Back still leads where it did.
     if advance { undoTarget = nil }
@@ -1001,7 +1002,7 @@ public final class ShowAudioModule: Module {
     rootAdmission = nil; rootLaunching = true
     cancelMainActions()
     if admission.crossfade == nil { admission.outgoingVoiceIds.forEach { removeVoice($0, emitEnd: true) } }
-    mainRootEpoch += 1; rootCompletionQueued = nil
+    mainRootEpoch += 1; mainSound.reset(); rootCompletionQueued = nil
     rootHeldForGo = false; rootAdvanceOnCompletion = true; rootForceAutoplay = false
     lastRootRefusal = nil
     refusedAutomaticCrossfadeVoiceId = nil
@@ -1025,6 +1026,7 @@ public final class ShowAudioModule: Module {
               validatedAsset: asset, rootEpoch: epoch, controllerEpoch: admission.controllerEpoch, startAtMs: resumeAtMs, onStarted: { [weak self] in
                 guard let self, self.mainRootEpoch == epoch else { return }
                 self.rootAwaitingFirstStart = false
+                self.mainSound.begin(at: self.monotonicNow * 1_000)
                 if let overlap, self.omsCrossfade === overlap, let outgoing = admission.crossfade {
                   overlap.incomingStarted = true
                   let duration = self.number(self.cues[outgoing.cueId] ?? [:], "crossfadeMs", default: 2000).doubleValue
@@ -1911,6 +1913,7 @@ public final class ShowAudioModule: Module {
       pauseScheduledActions()
       paused = true
       pausedAt = monotonicNow
+      mainSound.pause(at: monotonicNow * 1_000)
     }
     if !userInitiated { safetyState = .interrupted }
     emit(["type": "STATE", "state": "paused"])
@@ -1955,6 +1958,7 @@ public final class ShowAudioModule: Module {
     checkRootCompletion()
     paused = false
     self.pausedAt = nil
+    mainSound.resume(at: monotonicNow * 1_000)
     safetyState = .normal
     emit(["type": "STATE", "state": voices.isEmpty ? "ready" : "playing"])
     updateNowPlaying(state: voices.isEmpty ? .paused : .playing)
@@ -2210,7 +2214,7 @@ public final class ShowAudioModule: Module {
 
   private func invalidateRootTransport() {
     lastRootRefusal = nil
-    mainRootEpoch += 1; rootCompletionQueued = nil; rootHeldForGo = false; rootAwaitingFirstStart = false; rootLaunching = false
+    mainRootEpoch += 1; mainSound.reset(); rootCompletionQueued = nil; rootHeldForGo = false; rootAwaitingFirstStart = false; rootLaunching = false
     cancelRootAdmission()
   }
 

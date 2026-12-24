@@ -11,6 +11,26 @@ internal fun rootGoAction(paused: Boolean, transitioning: Boolean, rootStarted: 
   else -> RootGoAction.START
 }
 
+/**
+ * How long the main song has really been sounding, in monotonic milliseconds. Its position cannot say that:
+ * a loop wraps it, a rehearsal seek moves it and a kept place starts it in the middle.
+ */
+internal class SoundingClock {
+  private var sinceMs: Long? = null
+  private var earlierMs = 0L
+  private var began = false
+
+  /** The first sound of this song. Later parts of a group do not start it again. */
+  fun begin(nowMs: Long) { if (!began) { began = true; sinceMs = nowMs } }
+  fun pause(nowMs: Long) { earlierMs = soundedMs(nowMs); sinceMs = null }
+  fun resume(nowMs: Long) { if (began && sinceMs == null) sinceMs = nowMs }
+  fun reset() { sinceMs = null; earlierMs = 0; began = false }
+
+  fun soundedMs(nowMs: Long): Long = earlierMs + (sinceMs?.let { (nowMs - it).coerceAtLeast(0) } ?: 0)
+  /** Since the first sound or the last Resume; null while nothing sounds. */
+  fun unbrokenMs(nowMs: Long): Long? = sinceMs?.let { (nowMs - it).coerceAtLeast(0) }
+}
+
 /** Counts refer to this root epoch only, never to independent Hit activity. */
 internal fun rootCanComplete(
   started: Boolean,
