@@ -197,7 +197,7 @@ Recommendations accept one strict, read-only BYOK result and validate every libr
 
 ShowDownloads supervises Android Python/yt-dlp/FFmpeg in a data-sync foreground service. Its pinned executable is checksum verified at build and initialization. iOS uses an authenticated computer API and native background URLSession delegate. Native records retain captured section IDs and survive React teardown. Preparation uses fixed UUID paths, one job, time/storage limits and public-only HTTPS tunnels.
 
-Completed audio passes MediaImportTransaction before metadata is committed. Download tags make crash recovery attachment idempotent. Deleted targets retain local files for explicit reassignment. Interrupted jobs do not restart or play audio automatically. Preparation polling is separate from the native audio scheduler. Pending preparation and foreground reconciliation block arming.
+Completed audio passes MediaImportTransaction before metadata is committed. Download tags make crash recovery attachment idempotent. Deleted targets retain local files for explicit reassignment. Interrupted jobs do not restart or play audio automatically. Preparation polling is separate from the native audio scheduler. A running download never blocks arming: it steps aside for the show (Android stops its transfer and conversion, on iPhone the helper computer goes on) and is fetched afterwards. Saving a finished song still blocks arming for that moment.
 
 ## Controller setup admission
 

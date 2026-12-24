@@ -151,11 +151,20 @@ export async function attachCompletedDownload(library: LibraryStore, job: Downlo
   if (Platform.OS === 'ios') void helper('/jobs/' + job.id, { method: 'DELETE' }).catch(() => undefined);
   return 'attached';
 }
+/** Songs whose download stepped aside for a show. They are fetched when it is over. */
+const postponed = new Map<string, DownloadJob>();
+/** On Android the phone itself loads and converts the song. That work must not run beside a show. */
+async function stepAside(id: string): Promise<void> {
+  const job = Platform.OS === 'android' ? (await NativeDownloads.getJobs()).find((item) => item.id === id) : undefined;
+  if (!job || !activeStages.has(job.stage)) return;
+  NativeDownloads.cancel(id); postponed.set(id, job);
+}
 /** How often in a row the helper may not answer: a phone that changes its Wi-Fi is back within seconds, and the helper works on meanwhile. */
 const HELPER_MISSES = 20;
 async function waitForDownload(library: LibraryStore, id: string, signal?: AbortSignal, onProgress?: (job: DownloadJob) => void): Promise<'attached' | 'retained'> {
   let misses = 0; let missingSince = 0;
   for (;;) {
+    if (!signal?.aborted && isCriticalSessionActive()) await stepAside(id);
     active(signal);
     let job = (await NativeDownloads.getJobs()).find((item) => item.id === id);
     if (!job) throw new Error('DOWNLOAD_NOT_FOUND');
@@ -244,7 +253,8 @@ export const MusicDownloads = {
       if (signal?.aborted) { cancel(); active(signal); }
       return await follow(library, job.id, signal, onProgress);
     } catch (error) {
-      if (Platform.OS === 'ios' && !signal?.aborted) await NativeDownloads.updateExternal(job.id, 'error', null, retainedFailureCode(error)).catch(() => undefined);
+      // A show is no failure: the computer goes on meanwhile, and the song is picked up afterwards.
+      if (Platform.OS === 'ios' && !signal?.aborted && !isCriticalSessionActive()) await NativeDownloads.updateExternal(job.id, 'error', null, retainedFailureCode(error)).catch(() => undefined);
       throw error;
     } finally { signal?.removeEventListener('abort', cancel); }
   },
@@ -253,6 +263,14 @@ export const MusicDownloads = {
     // One failed or cancelled job must not strand the other recovered downloads.
     let failure: unknown; let failed = false;
     for (const job of await NativeDownloads.getJobs()) {
+      const waiting = postponed.get(job.id);
+      if (waiting && postponed.delete(job.id) && job.stage === 'cancelled' && isMusicCategory(job.category)) {
+        try {
+          await NativeDownloads.remove(job.id);
+          await MusicDownloads.download(library, { url: job.url, title: job.title, uploader: '', durationSeconds: null }, { showId: job.showId, setId: job.setId, category: job.category });
+        } catch (error) { active(); if (!failed) { failed = true; failure = error; } }
+        continue;
+      }
       if (job.stage === 'cancelled') {
         // Recovery may finish bookkeeping only when SQL already contains the
         // attachment. It must never import a deliberately cancelled download.

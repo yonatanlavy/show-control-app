@@ -103,3 +103,33 @@ describe('a long history of downloads', () => {
     await expect(MusicDownloads.download(library, source, target)).rejects.toThrow('DOWNLOAD_HISTORY_FULL'); expect(native.remove).not.toHaveBeenCalled();
   });
 });
+
+describe('a show that starts while a song is downloading', () => {
+  beforeEach(() => { jest.useFakeTimers(); native.complete.mockResolvedValue(undefined); native.remove.mockResolvedValue(undefined); native.updateExternal.mockResolvedValue(undefined); imported.mockResolvedValue({}); });
+  afterEach(() => { jest.useRealTimers(); });
+  const ready = { ...job('ready'), uri: 'file:///downloads/song.mp3', bytes: 4_000 };
+  it('stops the work of the download on Android at once, and fetches the song after the show', async () => {
+    Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true });
+    let list: DownloadJob[] = []; native.getJobs.mockReset().mockImplementation(async () => list); native.start.mockReset().mockImplementation(async () => { list = [job('downloading')]; return list[0]!; });
+    native.cancel.mockReset().mockImplementation(() => { list = [job('cancelled')]; }); native.remove.mockReset().mockImplementation(async () => { list = []; });
+    const result = MusicDownloads.download(library, source, target); const refused = expect(result).rejects.toThrow('library.armed');
+    await jest.advanceTimersByTimeAsync(3_000); expect(native.cancel).not.toHaveBeenCalled();
+    setCriticalSessionActive(true); await jest.advanceTimersByTimeAsync(1_000); await refused;
+    expect(native.cancel).toHaveBeenCalledTimes(1); expect(imported).not.toHaveBeenCalled();
+    await MusicDownloads.recover(library); expect(native.start).toHaveBeenCalledTimes(1);
+    setCriticalSessionActive(false); const recovered = MusicDownloads.recover(library); await jest.advanceTimersByTimeAsync(1_000); expect(native.start).toHaveBeenCalledTimes(2);
+    list = [ready]; await jest.advanceTimersByTimeAsync(1_000); await recovered; expect(imported).toHaveBeenCalledTimes(1);
+    // Only once, and never a download that the performer cancelled.
+    list = [job('cancelled')]; await MusicDownloads.recover(library); expect(native.start).toHaveBeenCalledTimes(2);
+  });
+  it('never calls it a failed download on iPhone, where the computer goes on meanwhile', async () => {
+    Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true });
+    jest.mocked(SecureStore.getItemAsync).mockResolvedValue(JSON.stringify({ url: 'http://show-control.local', token: 'synthetic_pairing_code_12345678901234567890' }));
+    let sent = false; fetch.mockReset().mockImplementation(async () => { sent = false; return { ok: true, status: 200, headers: { get: () => null }, body: { getReader: () => ({ read: async () => sent ? { done: true, value: undefined } : (sent = true, { done: false, value: new TextEncoder().encode(JSON.stringify({ stage: 'downloading', percent: 20 })) }), releaseLock: jest.fn() }) } } as never; });
+    native.registerExternal.mockResolvedValue(job('queued')); native.getJobs.mockReset().mockResolvedValue([job('downloading')]);
+    const result = MusicDownloads.download(library, source, target); const refused = expect(result).rejects.toThrow('library.armed');
+    await jest.advanceTimersByTimeAsync(3_000); setCriticalSessionActive(true); await jest.advanceTimersByTimeAsync(1_000); await refused;
+    expect(native.updateExternal).not.toHaveBeenCalledWith(jobId, 'error', null, expect.anything());
+    setCriticalSessionActive(false); native.getJobs.mockResolvedValue([ready]); await MusicDownloads.recover(library); expect(imported).toHaveBeenCalledTimes(1);
+  });
+});
