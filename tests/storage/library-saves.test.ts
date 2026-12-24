@@ -1,0 +1,33 @@
+import { once } from 'node:events'
+import { Worker } from 'node:worker_threads'
+import { createLibraryStore } from '../../src/library/store'
+import { libraryPath, pickedFile, startPhone, stopPhone } from '../support/phone-storage'
+
+jest.mock('expo-crypto', () => ({ randomUUID: () => jest.requireActual<typeof import('node:crypto')>('node:crypto').randomUUID() }))
+jest.mock('expo-file-system', () => jest.requireActual<typeof import('../support/phone-storage')>('../support/phone-storage').fileSystem())
+jest.mock('expo-sqlite', () => jest.requireActual<typeof import('../support/phone-storage')>('../support/phone-storage').sqlite())
+jest.mock('expo-document-picker', () => ({ getDocumentAsync: jest.fn() }))
+jest.mock('expo-sharing', () => ({ isAvailableAsync: jest.fn(async () => true), shareAsync: jest.fn(async () => undefined) }))
+jest.mock('../../modules/show-audio', () => jest.requireActual<typeof import('../support/phone-storage')>('../support/phone-storage').audio())
+jest.mock('../../modules/show-visual', () => ({ __esModule: true, default: { probeVisual: jest.fn(async () => ({ kind: 'image', width: 1, height: 1, mimeType: 'image/png' })) } }))
+
+beforeEach(startPhone)
+afterEach(stopPhone)
+
+/** The screen that Android just closed is still saving: another connection holds the library for a moment. */
+async function whileAnotherSaves(ms: number, work: () => Promise<unknown>) {
+  const worker = new Worker(`const { parentPort, workerData } = require('node:worker_threads'); const { DatabaseSync } = require('node:sqlite')
+    const db = new DatabaseSync(workerData.file); db.exec('BEGIN IMMEDIATE'); parentPort.postMessage('holding')
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, workerData.ms); db.exec('COMMIT'); db.close()`, { eval: true, workerData: { file: libraryPath('library.db'), ms } })
+  const ended = once(worker, 'exit'); await once(worker, 'message')
+  try { return await work() } finally { await ended }
+}
+
+it('saves a change while the screen before it is still saving, instead of refusing it', async () => {
+  const store = createLibraryStore(); await store.initialize(); const show = await store.createShow('Mind Show'); const setId = show.sets[0]!.id
+  await expect(whileAnotherSaves(150, () => store.renameShow(show.id, 'Renamed'))).resolves.toMatchObject({ name: 'Renamed' })
+  await whileAnotherSaves(150, () => store.importAudio(show.id, setId, pickedFile('Opening.mp3'))); await whileAnotherSaves(150, () => store.select(show.id, setId))
+  const buttons = { id: 'buttons', name: 'Buttons', bindings: [] }; await whileAnotherSaves(150, () => store.saveControllerProfile(buttons)); await whileAnotherSaves(150, () => store.saveControllerProfile(buttons, undefined, buttons))
+  await whileAnotherSaves(150, () => store.recordPrompt(show.id, { prompt: 'Slower', response: 'Done', kind: 'answer' })); await whileAnotherSaves(150, () => store.removeShow(show.id))
+  expect(store.getSnapshot().shows).toEqual([])
+})

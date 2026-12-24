@@ -21,6 +21,15 @@ type SQLConnection = Pick<SQLiteDatabase, 'runAsync' | 'getFirstAsync' | 'getAll
 export async function configureLibraryBusyTimeout(db: Pick<SQLiteDatabase, 'execAsync'>): Promise<void> {
   await db.execAsync('PRAGMA busy_timeout = 1000');
 }
+type Transaction = Parameters<Parameters<SQLiteDatabase['withExclusiveTransactionAsync']>[0]>[0];
+/** Each save has its own connection, and it must wait its turn too: Android can open a new screen while the last one still saves. */
+export async function saveTogether(db: SQLiteDatabase, work: (tx: Transaction) => Promise<void>): Promise<void> {
+  await db.withExclusiveTransactionAsync(async (tx) => {
+    // SQLite waits only when a transaction starts by writing, so take the turn with a write that changes nothing.
+    await configureLibraryBusyTimeout(tx); await tx.execAsync('UPDATE library_settings SET value_json = value_json WHERE key IS NULL');
+    await work(tx);
+  });
+}
 /** Retry only read-only startup queries, never transaction bodies or mutations. */
 export async function retryLibraryRead<T>(read: () => Promise<T>): Promise<T> {
   const delays = [75, 225];
@@ -57,7 +66,7 @@ export class SqliteShowRepository implements ShowRepository {
     return row ? parseShow(row.document_json) : null;
   }
   async save(show: Show, prompt?: string, signal?: AbortSignal, restoreDeleted = false, commitGuard?: () => void, saved?: Show): Promise<void> {
-    await this.db.withExclusiveTransactionAsync(async (tx) => {
+    await saveTogether(this.db, async (tx) => {
       commitGuard?.();
       if (signal?.aborted) throw new Error('Import cancelled.');
       await this.saveIn(tx, show, prompt, saved);
@@ -75,7 +84,7 @@ export class SqliteShowRepository implements ShowRepository {
     for (const [id, asset] of Object.entries(show.media)) { const record = JSON.stringify(asset); if (record !== known(id)) await tx.runAsync('INSERT OR REPLACE INTO media_assets (id, checksum_sha256, local_uri, bytes, metadata_json) VALUES (?, ?, ?, ?, ?)', asset.id, asset.checksumSha256, asset.localUri, asset.bytes, record); }
   }
   async delete(id: string, commitGuard?: () => void): Promise<void> {
-    await this.db.withExclusiveTransactionAsync(async (tx) => {
+    await saveTogether(this.db, async (tx) => {
       commitGuard?.();
       await this.deleteIn(tx, id);
       commitGuard?.();
@@ -112,7 +121,7 @@ export class SqliteMediaRepository implements MediaAssetRepository {
   }
   get(id: string): Promise<MediaAsset | null> { return this.find('SELECT metadata_json FROM media_assets WHERE id = ?', id); }
   getByChecksum(checksum: string): Promise<MediaAsset | null> { return this.find('SELECT metadata_json FROM media_assets WHERE checksum_sha256 = ?', checksum); }
-  async save(asset: MediaAsset): Promise<void> { await this.db.withExclusiveTransactionAsync(async (tx) => {
+  async save(asset: MediaAsset): Promise<void> { await saveTogether(this.db, async (tx) => {
     this.commitGuard?.();
     await tx.runAsync('INSERT OR REPLACE INTO media_assets (id, checksum_sha256, local_uri, bytes, metadata_json) VALUES (?, ?, ?, ?, ?)', asset.id, asset.checksumSha256, asset.localUri, asset.bytes, JSON.stringify(asset));
     this.commitGuard?.();
@@ -130,7 +139,7 @@ export class SqlitePromptRepository {
     if (typeof entry.prompt !== 'string' || !entry.prompt.trim() || entry.prompt.length > 32_000 ||
         typeof entry.response !== 'string' || entry.response.length > 256_000 ||
         !['answer', 'clarification', 'edit', 'generateArtwork', 'generateMusic'].includes(entry.kind)) throw new Error('Assistant prompt history entry is invalid.');
-    await this.db.withExclusiveTransactionAsync(async (tx) => {
+    await saveTogether(this.db, async (tx) => {
       commitGuard?.();
       const show = await tx.getFirstAsync<{ id: string }>('SELECT id FROM shows WHERE id = ? UNION SELECT id FROM deleted_shows WHERE id = ?', showId, showId);
       if (!show) throw new Error('Show does not exist.');
@@ -205,7 +214,7 @@ export async function migrateLibrary(db: SQLiteDatabase, backup: () => Promise<v
   });
 }
 export async function replaceLibrary(db: SQLiteDatabase, shows: readonly Show[], profiles: readonly ControllerProfile[], settings: Omit<LibrarySettings, 'quietMode'>, commitGuard?: () => void, selection?: { readonly showId: string; readonly setId: string | null }, preservePreferences = false): Promise<void> {
-  await db.withExclusiveTransactionAsync(async (tx) => {
+  await saveTogether(db, async (tx) => {
     commitGuard?.();
     const repository = new SqliteShowRepository(db);
     // Restore merges as new identities; existing user work and revision history remain recoverable.

@@ -10,7 +10,7 @@ import { committedRestoreReloadError, isCommittedRestoreReloadRequired, type Bac
 import { MediaImportTransaction, type PickedMedia } from '../storage/contracts';
 import { inspectStagedFile } from '../storage/staged-inspection';
 import { cleanupAbandonedStaging, ensureLibraryDirectories, ExpoMediaFiles, libraryDirectory, pickMedia, pickMediaFiles, releasePickedCopy, requireFreeSpace, sweepPickedCopies } from '../storage/media-files';
-import { configureLibraryBusyTimeout, fileInUse, listProfiles, migrateLibrary, portableSettings, readSetting, retryLibraryRead, SqliteMediaRepository, SqlitePromptRepository, SqliteShowRepository, writeSetting } from '../storage/sqlite';
+import { configureLibraryBusyTimeout, fileInUse, listProfiles, migrateLibrary, portableSettings, readSetting, retryLibraryRead, saveTogether, SqliteMediaRepository, SqlitePromptRepository, SqliteShowRepository, writeSetting } from '../storage/sqlite';
 import { checkedName, copyDocument, duplicateSetDocument, duplicateShowDocument, editSet, exactOrder, newAudioCue, newShow, removeCueCascade, revised } from './operations';
 import { DEFAULT_LIBRARY_SETTINGS, type AssistantPromptInput, type AssistantPromptRecord, type LibrarySettings, type LibrarySnapshot, type LibraryStore, type RevisionHistoryCursor, type RevisionHistoryPage, type SongImportFailure, type SongImportOptions, type SongImportResult, type SongsImportOptions } from './types';
 import { validateLocalShow } from './validate';
@@ -141,7 +141,7 @@ class PersistentLibraryStore implements LibraryStore {
     // Save the active show's canonical selection with its revision. Older
     // libraries may still store a deleted playlist ID behind the UI fallback.
     if (selection || show.id === this.snapshot.selectedShowId || nextSelection.showId !== this.snapshot.selectedShowId || nextSelection.setId !== this.snapshot.selectedSetId) {
-      await db.withExclusiveTransactionAsync(async (tx) => {
+      await saveTogether(db, async (tx) => {
         cancelled(signal); await repository.saveIn(tx, show, prompt, saved);
         if (restoreDeleted) await tx.runAsync('DELETE FROM deleted_shows WHERE id = ?', show.id);
         await writeSetting(tx, 'selection', nextSelection); cancelled(signal);
@@ -163,7 +163,7 @@ class PersistentLibraryStore implements LibraryStore {
     const show = showId === null ? undefined : this.show(showId);
     if (setId && !show?.sets.some((set) => set.id === setId)) throw new Error('Set does not exist in the selected show.');
     const selectedSetId = setId ?? show?.sets[0]?.id ?? null;
-    await this.database().withExclusiveTransactionAsync(async (tx) => { requireIdleLibrary(); await writeSetting(tx, 'selection', { showId, setId: selectedSetId }); requireIdleLibrary(); });
+    await saveTogether(this.database(), async (tx) => { requireIdleLibrary(); await writeSetting(tx, 'selection', { showId, setId: selectedSetId }); requireIdleLibrary(); });
     this.publish({ ...this.snapshot, selectedShowId: showId, selectedSetId });
   }
   select = (showId: string | null, setId?: string): Promise<void> => this.serial(() => this.persistSelection(showId, setId));
@@ -174,7 +174,7 @@ class PersistentLibraryStore implements LibraryStore {
     this.show(showId); const db = this.database(); const shows = this.snapshot.shows.filter((show) => show.id !== showId);
     const selected = shows.find((show) => show.id === this.snapshot.selectedShowId) ?? shows[0];
     const selection = { showId: selected?.id ?? null, setId: selected?.sets.find((set) => set.id === this.snapshot.selectedSetId)?.id ?? selected?.sets[0]?.id ?? null };
-    await db.withExclusiveTransactionAsync(async (tx) => { requireIdleLibrary(); await new SqliteShowRepository(db).deleteIn(tx, showId); await writeSetting(tx, 'selection', selection); requireIdleLibrary(); });
+    await saveTogether(db, async (tx) => { requireIdleLibrary(); await new SqliteShowRepository(db).deleteIn(tx, showId); await writeSetting(tx, 'selection', selection); requireIdleLibrary(); });
     this.publish({ ...this.snapshot, shows, selectedShowId: selection.showId, selectedSetId: selection.setId });
   });
   trash = (): Promise<readonly Show[]> => new SqliteShowRepository(this.database()).trash();
@@ -292,7 +292,7 @@ class PersistentLibraryStore implements LibraryStore {
   });
   recordPrompt = (showId: string, entry: AssistantPromptInput): Promise<void> => this.serial(() => new SqlitePromptRepository(this.database()).record(showId, entry, randomUUID(), now(), requireIdleLibrary));
   listPrompts = (showId: string): Promise<readonly AssistantPromptRecord[]> => new SqlitePromptRepository(this.database()).list(showId);
-  updateSettings = (changes: Partial<LibrarySettings>): Promise<void> => this.serial(async () => { const settings = portableSettings({ ...this.snapshot.settings, ...changes }); await this.database().withExclusiveTransactionAsync(async (tx) => { await configureLibraryBusyTimeout(tx); requireIdleLibrary(); await writeSetting(tx, 'preferences', settings); requireIdleLibrary(); }); this.publish({ ...this.snapshot, settings }); });
+  updateSettings = (changes: Partial<LibrarySettings>): Promise<void> => this.serial(async () => { const settings = portableSettings({ ...this.snapshot.settings, ...changes }); await saveTogether(this.database(), async (tx) => { requireIdleLibrary(); await writeSetting(tx, 'preferences', settings); requireIdleLibrary(); }); this.publish({ ...this.snapshot, settings }); });
   saveControllerProfile = (profile: ControllerProfile, capturedShowId?: string, expectedProfile?: ControllerProfile): Promise<void> => {
     const candidate = copyDocument(profile);
     const expected = expectedProfile ? copyDocument(expectedProfile) : undefined;
@@ -300,7 +300,7 @@ class PersistentLibraryStore implements LibraryStore {
       const profiles = [...this.snapshot.controllerProfiles.filter((value) => value.id !== candidate.id), candidate];
       const committed: { show?: Show } = {};
       const db = this.database();
-      await db.withExclusiveTransactionAsync(async (tx) => {
+      await saveTogether(db, async (tx) => {
         requireIdleLibrary();
         if (expected) {
           const row = await tx.getFirstAsync<{ profile_json: string }>('SELECT profile_json FROM controller_profiles WHERE id = ?', candidate.id);
