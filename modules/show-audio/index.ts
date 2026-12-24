@@ -35,6 +35,9 @@ let loadFailure: unknown;
 let presentationLocale: AppLocale | undefined;
 // The performer's saved choice. Native applies it to performances only.
 let quietMode = false;
+/** A recording is stored under a name of its own content, so its wave never changes. Reading a long song takes seconds, and a rehearsal goes back and forth between the same songs. */
+const waves = new Map<string, Promise<readonly number[]>>();
+const KEPT_WAVES = 40;
 
 try {
   raw = requireOptionalNativeModule<RawModule>('ShowAudio');
@@ -97,7 +100,15 @@ export default {
   probeMedia: (uri: string) => required().probeMedia(uri),
   sha256File: (uri: string) => required().sha256File(uri),
   hashFile: (uri: string) => required().sha256File(uri),
-  waveform: (uri: string, bucketCount = 1024) => required().waveform(uri, bucketCount),
+  waveform: (uri: string, bucketCount = 1024) => {
+    const key = `${bucketCount} ${uri}`; const known = waves.get(key);
+    if (known) return known;
+    const read = required().waveform(uri, bucketCount); waves.set(key, read);
+    // Retry reads again.
+    read.catch(() => { if (waves.get(key) === read) waves.delete(key); });
+    const [oldest] = waves.keys(); if (waves.size > KEPT_WAVES && oldest !== undefined) waves.delete(oldest);
+    return read;
+  },
   previewCue: (cue: ResolvedCue, positionMs = cue.type === 'audio' ? cue.trimInMs : 0, initialPaused = false) => required().previewCue(JSON.stringify(cue), positionMs, initialPaused),
   // Android's Double.toLong() turns NaN into 0 and jumps the audition to its
   // start; iOS refuses it. Refuse a non-finite position on both platforms.
