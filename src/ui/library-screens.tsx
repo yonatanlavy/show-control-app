@@ -200,7 +200,7 @@ function BuilderContent({ promotion }: { promotion?: ReactNode }) {
   const busy = working && !moving
   // Slider steps can store binary float noise (1.1500000000000001); rows show at most two decimals.
   const rate = useMemo(() => new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }), [locale])
-  const [playlistName, setPlaylistName] = useState(''); const [editingCueId, setEditingCueId] = useState<string | null>(null); const [playlistsOpen, setPlaylistsOpen] = useState(false); const [manageTarget, setManageTarget] = useState<{ id: string; asHit: boolean } | null>(null); const [deletingId, setDeletingId] = useState<string | null>(null); const [search, setSearch] = useState(''); const [searching, setSearching] = useState(false)
+  const [playlistName, setPlaylistName] = useState(''); const [editingCueId, setEditingCueId] = useState<string | null>(null); const [lastEdited, setLastEdited] = useState<string>(); const [playlistsOpen, setPlaylistsOpen] = useState(false); const [manageTarget, setManageTarget] = useState<{ id: string; asHit: boolean } | null>(null); const [deletingId, setDeletingId] = useState<string | null>(null); const [search, setSearch] = useState(''); const [searching, setSearching] = useState(false)
   const [playlistDrafts, setPlaylistDrafts] = useState<Record<string, string>>({})
   const searchOffset = useRef(0)
   const [transitionFrom, setTransitionFrom] = useState<string | null>(null)
@@ -211,7 +211,7 @@ function BuilderContent({ promotion }: { promotion?: ReactNode }) {
   const numbered = useMemo(() => numberedFiles((set?.cueOrder ?? []).map((id) => show?.cues[id]?.name)), [show, set])
   if (!show) return <EmptySelection />
   const editing = editingCueId ? show.cues[editingCueId] : undefined
-  if (set && editing?.type === 'audio' && [...set.cueOrder, ...set.hitCueIds].includes(editing.id)) return <AppShell key={'editor-' + editing.id} current="/builder" scroll={false} hideNavigation><OperationStatus suppressLoading /><SongEditor key={editing.id} cue={editing} show={show} set={set} section={editorSection} onSection={setEditorSection} onOpenSong={setEditingCueId} onClose={() => { setEditingCueId(null); setEditorSection('audio') }} /></AppShell>
+  if (set && editing?.type === 'audio' && [...set.cueOrder, ...set.hitCueIds].includes(editing.id)) return <AppShell key={'editor-' + editing.id} current="/builder" scroll={false} hideNavigation><OperationStatus suppressLoading /><SongEditor key={editing.id} cue={editing} show={show} set={set} section={editorSection} onSection={setEditorSection} onOpenSong={setEditingCueId} onClose={() => { setLastEdited(editing.id); setEditingCueId(null); setEditorSection('audio') }} /></AppShell>
   const managed = manageTarget ? show.cues[manageTarget.id] : undefined; const managedOrder = (manageTarget?.asHit ? set?.hitCueIds : set?.cueOrder) ?? []; const managedIndex = managed ? managedOrder.indexOf(managed.id) : -1
   const duplicateLabel = t(manageTarget?.asHit && managed && set?.cueOrder.includes(managed.id) ? 'use.library.duplicateInOrder' : 'common.duplicate')
   const filtering = Boolean(search.trim())
@@ -264,7 +264,7 @@ function BuilderContent({ promotion }: { promotion?: ReactNode }) {
     <Disclosure title={t('library.history')} leading={<LeadIcon icon="history" />}><HistoryPanel hosted /></Disclosure>
   </View>
   return <AppShell key={'playlist-' + set?.id} current="/builder" scroll={false} footer={promotion} hideActionBarWithKeyboard actionBar={set ? <ActionPair><Button label={t('polish.import')} accessibilityLabel={t('builder.import')} fit icon="plus" variant={empty ? 'primary' : 'secondary'} disabled={busy} onPress={() => importing.start()} /><Button label={t('polish.find')} accessibilityLabel={t('finder.title')} fit icon="search" disabled={busy} onPress={() => router.push({ pathname: '/find-music' as never, params: { showId: show.id, setId: set.id } })} /></ActionPair> : undefined}>
-    <CollectionViewport sections={sections} header={header} footer={footer} resetKey={search} scopeKey={show.id + ':' + (set?.id ?? '')} getResetOffset={() => searchOffset.current} keyExtractor={(item) => item.id}
+    <CollectionViewport sections={sections} header={header} footer={footer} startAt={lastEdited} resetKey={search} scopeKey={show.id + ':' + (set?.id ?? '')} getResetOffset={() => searchOffset.current} keyExtractor={(item) => item.id}
       movable={!filtering && !working && !moving && !liveSession} onMove={(sectionKey, from, to) => move(sectionKey === 'hits', from, to)}
       renderItem={(item, index, sectionKey, hold) => cueRow(item, index, sectionKey === 'hits' ? visibleHits.length : visibleCues.length, sectionKey === 'hits', hold)}
       renderBelow={(item, _index, sectionKey) => set && gapBelow(item, sectionKey === 'hits') ? <TransitionGap show={show} set={set} cueId={item.id} disabled={busy} onPress={() => setTransitionFrom(item.id)} /> : null} />

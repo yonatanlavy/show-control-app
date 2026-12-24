@@ -98,7 +98,7 @@ export function CollectionViewport<Item>({ sections, renderItem, renderBelow, on
     // Far down a very long playlist the rows are not measured yet: go near first, then exactly there.
     onScrollToIndexFailed={({ index, averageItemLength }) => { scroll(index * averageItemLength); setTimeout(() => { list.current?.scrollToLocation({ sectionIndex: 0, itemIndex: index, viewPosition: 0.35, animated: false }) }, 50) }}
     {...(carries ? {} : { onContentSizeChange: open })}
-    {...(carries ? { CellRendererComponent: ListCellView, scrollEnabled: held === null, onScroll: (event) => drag.scrolled(event.nativeEvent.contentOffset.y), onContentSizeChange: (_width, height) => drag.length(height) } : {})}
+    {...(carries ? { CellRendererComponent: ListCellView, scrollEnabled: held === null, onScroll: (event) => drag.scrolled(event.nativeEvent.contentOffset.y), onContentSizeChange: (_width, height) => { drag.length(height); open() } } : {})}
     contentContainerStyle={styles.content} ListHeaderComponent={header} ListFooterComponent={footer}
     renderSectionHeader={({ section }) => section.heading ? <View style={[styles.heading, (compactHeadings || section.compact) && styles.compactHeading, stickyHeaders && { backgroundColor: colors.canvas }]}>{section.heading}</View> : null}
     renderItem={({ item, index, section }) => carries
