@@ -79,7 +79,7 @@ class ShowControllerService : Service() {
       ?.getLongExtra(EXTRA_STALE_MS, 15_000L)
       ?: preferences.getLong(PREF_STALE_MS, 15_000L)
     ShowControllerRuntime.configure(applicationContext, staleMs, background = true)
-    if (ShowControllerRuntime.hasBluetoothPermissions(applicationContext)) {
+    if (ShowControllerRuntime.mayConnect(applicationContext)) {
       ShowControllerRuntime.start(applicationContext)
     }
     // The buttons' jobs live in the app. A service that Android brought back alone would only hold the Bluetooth link for a show that is gone.

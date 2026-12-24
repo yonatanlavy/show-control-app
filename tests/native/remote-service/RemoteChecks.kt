@@ -27,7 +27,6 @@ private class Remote {
   fun call(name: String, vararg values: Any?) = offers.calls.getValue(name)(values.toList())
   /** The order the app uses before a show. */
   fun arm(profile: String = EVERYTHING) { call("stop"); call("configure", 15_000.0, true); call("configureProfile", profile); NativeRemoteCoordinator.setArmed(true); call("start") }
-  fun endShow() { Phone.broadcast(Intent("app.showcontrol.RUN_STATE").putExtra("event", """{"type":"SHUTDOWN","generation":1}""")); NativeRemoteCoordinator.setArmed(false); Phone.broadcast(Intent("app.showcontrol.RUN_STATE").putExtra("event", """{"type":"SHUTDOWN","generation":1}""")) }
   /** Presses and lets go; the answer says whether the app took the key. */
   fun press(code: Int, scan: Int = 0): Boolean { SystemClock.now += 1_000; val window = activity.window.callback!!; val taken = window.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code, scan)); window.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code, scan)); return taken }
   fun commands() = Phone.sent.filter { it.action == "app.showcontrol.SEMANTIC_COMMAND" }.map { org.json.JSONObject(it.getStringExtra("command")!!).getString("type") }.also { Phone.sent.clear() }
@@ -40,6 +39,17 @@ fun main() {
   val missed = listOf<Pair<String, Remote.() -> Unit>>(
     "a phone that closed the app does not bring the remote service back alone" to {
       arm(); expect(Phone.startResult, Service.START_NOT_STICKY)
+    },
+    "a paired Flic reconnects without location access on older phones" to {
+      Build.VERSION.SDK_INT = 30; Phone.allowed = emptySet()
+      arm(); expect(flic.connectionState, Flic2Button.CONNECTION_STATE_CONNECTED_READY)
+      Phone.sent.clear(); flic.listener!!.onButtonUpOrDown(flic, false, false, 0, false, true); expect(commands(), listOf("GO"))
+      @Suppress("UNCHECKED_CAST") val health = call("health") as Map<String, Any>
+      expect(health["bluetoothState"], "powered_on")
+      // A show without a Flic has nothing to connect, and gets no extra notification.
+      close(); arm("""{"bindings":[]}"""); check(Phone.service == null)
+      // Newer phones ask for Bluetooth itself, and without it nothing may connect.
+      close(); Build.VERSION.SDK_INT = 34; arm(); expect(flic.connectionState, Flic2Button.CONNECTION_STATE_DISCONNECTED)
     },
   ).mapNotNull { (name, check) ->
     Build.VERSION.SDK_INT = 34; Phone.allowed = setOf("SCAN", "CONNECT"); Phone.sent.clear(); flic.disconnectOrAbortPendingConnection()

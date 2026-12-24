@@ -235,6 +235,14 @@ internal object ShowControllerRuntime {
     }
   }
 
+  /**
+   * Buttons that are already paired. Up to Android 11 the location question belongs to looking for new ones, so refusing it,
+   * or "Only this time", must not cost a show the Flic it relies on.
+   */
+  @Synchronized fun mayConnect(context: Context): Boolean =
+    hasBluetoothPermissions(context) || Build.VERSION.SDK_INT < 31 && bindings.any { it.optString("adapterId") == "flic2" }
+
+  /** Looking for a new button. */
   fun hasBluetoothPermissions(context: Context): Boolean = if (Build.VERSION.SDK_INT >= 31) {
     context.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED &&
       context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
@@ -253,7 +261,7 @@ internal object ShowControllerRuntime {
     val bluetooth = try {
       when {
         adapter == null -> "unsupported"
-        !hasBluetoothPermissions(context) -> "unauthorized"
+        !mayConnect(context) -> "unauthorized"
         adapter.isEnabled -> "powered_on"
         else -> "powered_off"
       }
