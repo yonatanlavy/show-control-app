@@ -97,4 +97,9 @@ describe('very large libraries', () => {
     await expect(exportLibraryBackup(library, { share: false, signal: cancel.signal, onProgress: ({ stage }) => { if (stage === 'writing') cancel.abort() } })).rejects.toMatchObject({ name: 'AbortError' })
     expect(phone.hashed).toHaveLength(1)
   })
+  it('backs up a library of more than 500 songs', async () => {
+    const cancel = new AbortController(); const library = longSongs(600, 1_000)
+    await expect(exportLibraryBackup(library, { share: false, signal: cancel.signal, onProgress: ({ stage }) => { if (stage === 'writing') cancel.abort() } })).rejects.toMatchObject({ name: 'AbortError' })
+    expect(phone.hashed).toHaveLength(600)
+  })
 })

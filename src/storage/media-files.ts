@@ -4,7 +4,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import ShowAudio from '../../modules/show-audio';
 import type { MediaAsset } from '../domain';
 import type { MediaCommitResult, MediaImportPort, PickedMedia, ProbedMedia } from './contracts';
-import type { ZipReader, ZipWriter } from './zip';
+import { ZIP_LIMITS, type ZipReader, type ZipWriter } from './zip';
 import { compareFileNames } from '../library/names';
 
 let activeFileJobs = 0;
@@ -44,13 +44,13 @@ export function cleanupAbandonedStaging(now = Date.now(), canClean: () => boolea
   return removed;
 }
 function abandonedBackupTree(directory: Directory, old: (entry: File | Directory) => boolean): boolean {
-  let count = 0;
+  let count = 0; const most = ZIP_LIMITS.maxFiles + 2;
   for (const entry of directory.list()) {
-    if (++count > 503 || !old(entry)) return false;
+    if (++count > most || !old(entry)) return false;
     if (entry instanceof File) { if (entry.name !== 'archive.zip') return false; }
     else {
       if (!['media', 'visuals'].includes(entry.name)) return false;
-      for (const payload of entry.list()) if (++count > 503 || !(payload instanceof File) || !/^[a-f0-9]{64}\.[a-z0-9]{1,8}$/.test(payload.name) || !old(payload)) return false;
+      for (const payload of entry.list()) if (++count > most || !(payload instanceof File) || !/^[a-f0-9]{64}\.[a-z0-9]{1,8}$/.test(payload.name) || !old(payload)) return false;
     }
   }
   return true;

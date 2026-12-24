@@ -112,7 +112,7 @@ Observed defects corrected include a permanent blank optional footer, cancelled-
 
 ## Material implementation limits
 
-Local library validation has no product song/show count cap. The current single-file [ZIP32 backup](library-backup-format.md) has explicit bounded streaming limits: 500 payloads, 4 GB total and 8 MB manifest, plus documented metadata bounds. Export above those bounds fails rather than silently omitting content. Multipart/ZIP64 would be needed for larger full-library transfer.
+Local library validation has no product song/show count cap. The current single-file [ZIP32 backup](library-backup-format.md) has explicit bounded streaming limits: 5,000 payloads, 4 GB total and 8 MB manifest, plus documented metadata bounds. Export above those bounds fails rather than silently omitting content. Multipart/ZIP64 would be needed for larger full-library transfer.
 
 Archives exclude secure keys, pairing credentials, live state, trash and private prompt/revision history. Restore creates independent identities, requires controller rebinding and voice recalibration, disables audience output and cannot start audio. The picker can cancel before import; selected archives import to completion or fail. Staging is cleaned, but an interrupted commit can leave unreferenced canonical payloads and no startup orphan sweep is implemented.
 
