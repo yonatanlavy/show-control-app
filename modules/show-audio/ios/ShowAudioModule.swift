@@ -1608,7 +1608,8 @@ public final class ShowAudioModule: Module {
 
   private func panicFade(hardMuted: Bool = false) {
     let contextual = transportMode == "oms"
-    let fading = contextual && voices.values.contains(where: { $0.belongsToMainSequence }) ? mainCueId : nil
+    // A second press comes when the song has no name of its own any more; it is still the one that fades.
+    let fading = contextual && voices.values.contains(where: { $0.belongsToMainSequence }) ? mainCueId ?? panicFadeCueId : nil
     leaveSongOnStop()
     keepPendingUndo()
     invalidateRootTransport()

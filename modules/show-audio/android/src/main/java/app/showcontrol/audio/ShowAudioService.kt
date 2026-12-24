@@ -2126,7 +2126,8 @@ class ShowAudioService : MediaSessionService() {
 
   private fun panicFade() {
     val contextual = prepared?.transportMode == "oms"
-    val fading = mainCueId.takeIf { contextual && voices.values.any { it.belongsToMainSequence } }
+    // A second press comes when the song has no name of its own any more; it is still the one that fades.
+    val fading = (mainCueId ?: panicFadeCueId).takeIf { contextual && voices.values.any { it.belongsToMainSequence } }
     leaveSongOnStop()
     keepPendingUndo()
     invalidateRootTransport()

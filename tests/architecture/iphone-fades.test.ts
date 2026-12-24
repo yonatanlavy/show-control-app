@@ -12,4 +12,10 @@ describe('iPhone fades', () => {
     expect(fade).toContain('let left = voice.envelope.flatMap { $0.to < $0.from ? $0.startedAt + $0.duration - now : nil }')
     expect(fade).toMatch(/let seconds = fadeOutSeconds\(wanted: duration, left: left\)[\s\S]*if seconds == 0 \{[\s\S]*milliseconds: seconds \* 1_000,/)
   })
+  it('keep the name of the song when Fade out all is pressed again', () => {
+    const panic = between(ios, 'private func panicFade(', 'private func fadeVoices(')
+    // Read before the older fade is forgotten, set for the new one.
+    const read = panic.indexOf('? mainCueId ?? panicFadeCueId : nil'); expect(read).toBeGreaterThan(0)
+    expect(panic.indexOf('invalidateRootTransport()')).toBeGreaterThan(read); expect(panic.indexOf('panicFadeCueId = fading')).toBeGreaterThan(read)
+  })
 })
