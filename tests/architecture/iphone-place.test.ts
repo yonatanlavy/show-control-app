@@ -1,4 +1,4 @@
-import { between, source } from '../support/swift-policy'
+import { between, source, swiftPolicy } from '../support/swift-policy'
 
 const ios = source('modules/show-audio/ios/ShowAudioModule.swift')
 
@@ -18,6 +18,16 @@ describe('the place of a song on iPhone', () => {
     expect(between(ios, 'private func emitPreviewState(', 'private func emitSafetyStop(')).toContain('trimIn + (voice.map { placeMs($0) } ?? 0)')
     // Where playback once began is never taken for where it is.
     expect(ios).not.toMatch(/Double\(\S*playbackStartFrame - \S*trimStartFrame\)/)
+  })
+  it('is right for a song recorded at another rate than the phone plays', () => {
+    const played = swiftPolicy('modules/show-audio/ios/ResumePoint.swift', 'framesPlayed', { max: Math.max }) as (...values: number[]) => number
+    // Five minutes on the player's clock are five minutes of the file, whatever the two rates are.
+    for (const clock of [44_100, 48_000]) for (const file of [8_000, 22_050, 44_100, 48_000, 96_000]) expect(played(300 * clock, clock, file) / file).toBeCloseTo(300, 6)
+    expect(played(-512, 48_000, 44_100)).toBe(0); expect(played(1_000, 0, 44_100)).toBe(1_000)
+    const position = between(ios, 'private func playbackPositionMs(', 'private func placeMs(')
+    expect(position).toContain('framesPlayed(sampleTime: Double(playerTime.sampleTime), clockRate: playerTime.sampleRate, fileRate: voice.file.processingFormat.sampleRate)')
+    // The graph really has one rate for every song.
+    expect(ios).toContain('engine.connect(slot.player, to: slot.timePitch, format: nil)')
   })
   it('is shown at once after a jump in a paused rehearsal', () => {
     // The running clock stays silent in a pause, so the jump itself has to say where it went.

@@ -8,6 +8,13 @@ struct ResumePoint: Equatable {
   let durationMs: Double?
 }
 
+/// Frames of the file that have been played. The player counts in the rate of the output graph, which is built before any song
+/// is known: taken as the file's own, a 48 kHz song on a 44.1 kHz graph would seem to run eight percent slow.
+func framesPlayed(sampleTime: Double, clockRate: Double, fileRate: Double) -> Double {
+  if clockRate <= 0 { return max(0, sampleTime) }
+  return max(0, sampleTime * fileRate / clockRate)
+}
+
 /// A cue this close to its end has been heard; continuing means the next one.
 private let resumeTailMs = 500.0
 

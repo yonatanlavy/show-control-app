@@ -1960,7 +1960,7 @@ public final class ShowAudioModule: Module {
     guard let nodeTime = voice.player.lastRenderTime,
           let playerTime = voice.player.playerTime(forNodeTime: nodeTime) else { return nil }
     let segmentFrames = voice.trimEndFrame - voice.trimStartFrame
-    let relative = AVAudioFramePosition(playerTime.sampleTime)
+    let relative = AVAudioFramePosition(framesPlayed(sampleTime: Double(playerTime.sampleTime), clockRate: playerTime.sampleRate, fileRate: voice.file.processingFormat.sampleRate))
     if voice.endBehavior == "loop", segmentFrames > 0 {
       let initialOffset = voice.playbackStartFrame - voice.trimStartFrame
       let loopOffset = (initialOffset + relative) % segmentFrames
