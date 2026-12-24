@@ -94,7 +94,7 @@ class PersistentLibraryStore implements LibraryStore {
         });
         const { shows, profiles, preferences, selection } = await this.readLibrary(connection, { showId: null, setId: null });
         const selected = shows.find((show) => show.id === selection.showId) ?? shows[0];
-        try { cleanupAbandonedStaging(Date.now(), () => !isCriticalSessionActive()); } catch { /* Cleanup must never block a readable library. */ }
+        try { cleanupAbandonedStaging(undefined, () => !isCriticalSessionActive()); } catch { /* Cleanup must never block a readable library. */ }
         if (recovery) { await (recovery as SQLite.SQLiteDatabase).closeAsync(); recovery = null; }
         this.publish({ status: 'ready', saving: false, shows, controllerProfiles: profiles, settings: portableSettings(preferences), selectedShowId: selected?.id ?? null,
           selectedSetId: selected?.sets.find((set) => set.id === selection.setId)?.id ?? selected?.sets[0]?.id ?? null });

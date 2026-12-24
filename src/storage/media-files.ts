@@ -22,10 +22,12 @@ export function beginFileJob(): () => void {
   return () => { if (!finished) { finished = true; activeFileJobs -= 1; } };
 }
 const uuid = '[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}';
-/** Only old, source-owned temporary paths. Canonical media, recovery and ZIPs are never swept. */
-export function cleanupAbandonedStaging(now = Date.now(), canClean: () => boolean = () => true): number {
+/** Temporary files from before this moment belong to a run of the app that ended in the middle of its work. */
+const openedAt = Date.now();
+/** Only source-owned temporary paths of an earlier run. Canonical media, recovery and ZIPs are never swept. */
+export function cleanupAbandonedStaging(cutoff = openedAt, canClean: () => boolean = () => true): number {
   if (activeFileJobs || activeStaging.size || !canClean()) return 0;
-  let removed = 0; const cutoff = now - 24 * 60 * 60 * 1000;
+  let removed = 0;
   const old = (entry: File | Directory) => { const modified = entry.info().modificationTime; return typeof modified === 'number' && Number.isFinite(modified) && modified > 0 && modified < cutoff; };
   for (const name of ['staging', 'backups']) {
     const directory = new Directory(libraryDirectory(), name);

@@ -1,4 +1,4 @@
-import { copyFileSync, truncateSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, truncateSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import ShowAudio from '../../modules/show-audio'
@@ -83,6 +83,16 @@ describe('room on the phone', () => {
     phone.fail = () => undefined; await other.store.importAudio(show.id, show.sets[0]!.id, pickedFile('Reveal.mp3')); const kept = stored('media'); expect(kept).toHaveLength(1)
     phone.fail = (step, sql) => { if (step === 'sql' && sql.startsWith('INSERT OR REPLACE INTO shows')) throw new Error('database or disk is full') }
     await expect(other.store.importAudio(show.id, show.sets[0]!.id, pickedFile('Reveal.mp3'))).rejects.toThrow('disk is full'); expect(stored('media')).toEqual(kept)
+  })
+})
+
+describe('after the app was closed in the middle of a restore', () => {
+  it('frees the half-restored files the next time the app opens, not a day later', async () => {
+    ensureLibraryDirectories(); const half = libraryPath('staging', '3f0c1a52-6a0e-4c5e-9a43-0d8f8f0e7a11'); mkdirSync(join(half, 'media'), { recursive: true })
+    const files = [join(half, 'archive.zip'), join(half, 'media', `${'a'.repeat(64)}.wav`), libraryPath('staging', '9d2b7c14-1f7b-4a0a-8f6e-5b1f2c3d4e5f.stage')]
+    const minutesAgo = new Date(Date.now() - 5 * 60_000); for (const file of files) writeFileSync(file, 'half'); for (const entry of [...files, join(half, 'media'), half]) utimesSync(entry, minutesAgo, minutesAgo)
+    await createLibraryStore().initialize()
+    expect(stored('staging')).toEqual([])
   })
 })
 
