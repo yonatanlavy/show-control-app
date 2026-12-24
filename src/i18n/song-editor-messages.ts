@@ -1,0 +1,50 @@
+import type { AppLocale } from '../domain'
+
+// The song page, 24 December 2026. Order: en, he, es, fr, de, it, pt, ru, ja, ar.
+// What a performer does here: hear the song, cut it, set how loud it is, name it. Say that, not how it works.
+const copy = [
+  // The top of the page: which song this is, and the key that plays it.
+  ['song.place', 'Song {number} of {count}', 'שיר {number} מתוך {count}', 'Canción {number} de {count}', 'Morceau {number} sur {count}', 'Song {number} von {count}', 'Brano {number} di {count}', 'Música {number} de {count}', 'Трек {number} из {count}', '{count}曲中{number}曲目', 'الأغنية {number} من {count}'],
+  ['song.hitPlace', 'Hit {number} of {count}', 'אפקט {number} מתוך {count}', 'Efecto {number} de {count}', 'Effet {number} sur {count}', 'Effekt {number} von {count}', 'Effetto {number} di {count}', 'Efeito {number} de {count}', 'Эффект {number} из {count}', '効果音 {count}個中{number}個目', 'المؤثر {number} من {count}'],
+  ['song.play', 'Play', 'נגנו', 'Reproducir', 'Écouter', 'Abspielen', 'Riproduci', 'Ouvir', 'Играть', '再生', 'تشغيل'],
+  ['song.pause', 'Pause', 'השהו', 'Pausar', 'Pause', 'Pause', 'Pausa', 'Pausar', 'Пауза', '一時停止', 'إيقاف مؤقت'],
+  ['song.stop', 'Stop and go back to the start', 'עצירה וחזרה להתחלה', 'Detener y volver al inicio', 'Arrêter et revenir au début', 'Stoppen und zum Anfang', 'Ferma e torna all’inizio', 'Parar e voltar ao início', 'Стоп и в начало', '停止して最初に戻る', 'إيقاف والعودة إلى البداية'],
+  ['song.playEnding', 'Play the ending', 'נגנו את הסיום', 'Escuchar el final', 'Écouter la fin', 'Ende abspielen', 'Ascolta il finale', 'Ouvir o final', 'Послушать конец', '終わりを再生', 'تشغيل النهاية'],
+  ['song.reading', 'Drawing the waveform…', 'מציירים את גל הקול…', 'Dibujando la onda…', 'Tracé de l’onde…', 'Wellenform wird gezeichnet…', 'Disegno dell’onda…', 'A desenhar a onda…', 'Рисуем волну…', '波形を描いています…', 'جارٍ رسم الموجة…'],
+  ['song.missingHelp', 'The sound file is not on this phone any more. Add the song again from the playlist.', 'קובץ השמע כבר לא נמצא בטלפון. הוסיפו את השיר שוב מהפלייליסט.', 'El archivo ya no está en este teléfono. Añade la canción de nuevo desde la lista.', 'Le fichier n’est plus sur ce téléphone. Ajoutez à nouveau le morceau depuis la playlist.', 'Die Datei ist nicht mehr auf diesem Telefon. Füge den Song in der Playlist neu hinzu.', 'Il file non è più su questo telefono. Aggiungi di nuovo il brano dalla playlist.', 'O ficheiro já não está neste telefone. Adicione a música de novo a partir da lista.', 'Файла больше нет на этом телефоне. Добавьте трек заново из плейлиста.', '音声ファイルがこの端末にありません。プレイリストから曲を追加し直してください。', 'لم يعد الملف على هذا الهاتف. أضف الأغنية من جديد من القائمة.'],
+  // Volume, in words a performer can compare.
+  ['song.silent', 'Silent', 'מושתק', 'En silencio', 'Muet', 'Stumm', 'Muto', 'Sem som', 'Без звука', '無音', 'صامت'],
+  ['song.silentNote', 'It plays, but nobody hears it', 'מתנגן, אבל לא שומעים אותו', 'Suena, pero nadie la oye', 'Il joue, mais personne ne l’entend', 'Läuft, aber niemand hört ihn', 'Suona, ma nessuno lo sente', 'Toca, mas ninguém ouve', 'Играет, но его не слышно', '再生されますが聞こえません', 'تعمل لكن لا يسمعها أحد'],
+  ['song.levelNew', 'New songs start at this volume', 'שירים חדשים מתחילים בעוצמה הזאת', 'Las canciones nuevas empiezan con este volumen', 'Les nouveaux morceaux démarrent à ce volume', 'Neue Songs starten mit dieser Lautstärke', 'I brani nuovi partono da questo volume', 'As músicas novas começam neste volume', 'Новые треки начинают с этой громкости', '新しい曲はこの音量から始まります', 'تبدأ الأغاني الجديدة بهذا المستوى'],
+  ['song.levelLouder', '{amount} dB louder than a new song', '{amount} dB חזק יותר משיר חדש', '{amount} dB más fuerte que una canción nueva', '{amount} dB de plus qu’un nouveau morceau', '{amount} dB lauter als ein neuer Song', '{amount} dB più forte di un brano nuovo', '{amount} dB mais alto do que uma música nova', 'На {amount} dB громче нового трека', '新しい曲より{amount} dB大きい', 'أعلى بمقدار {amount} dB من أغنية جديدة'],
+  ['song.levelQuieter', '{amount} dB quieter than a new song', '{amount} dB חלש יותר משיר חדש', '{amount} dB más suave que una canción nueva', '{amount} dB de moins qu’un nouveau morceau', '{amount} dB leiser als ein neuer Song', '{amount} dB più piano di un brano nuovo', '{amount} dB mais baixo do que uma música nova', 'На {amount} dB тише нового трека', '新しい曲より{amount} dB小さい', 'أخفض بمقدار {amount} dB من أغنية جديدة'],
+  ['song.pitch', 'Same pitch, only faster or slower', 'אותו גובה צליל, רק מהר או לאט יותר', 'El mismo tono, solo más rápida o más lenta', 'Même hauteur, juste plus vite ou plus lent', 'Gleiche Tonhöhe, nur schneller oder langsamer', 'Stessa tonalità, solo più veloce o più lento', 'O mesmo tom, só mais rápida ou mais lenta', 'Та же высота звука, только быстрее или медленнее', '音程はそのまま、速さだけ変わります', 'النغمة نفسها، أسرع أو أبطأ فقط'],
+  // Trim and other times.
+  ['song.trim', 'Trim', 'חיתוך', 'Recorte', 'Découpe', 'Zuschneiden', 'Taglio', 'Corte', 'Обрезка', 'トリム', 'القص'],
+  ['song.trimSummary', '{start} to {end} · plays for {length}', '{start} עד {end} · אורך {length}', 'De {start} a {end} · dura {length}', 'De {start} à {end} · dure {length}', '{start} bis {end} · läuft {length}', 'Da {start} a {end} · dura {length}', 'De {start} a {end} · dura {length}', 'С {start} до {end} · звучит {length}', '{start}～{end} · 長さ{length}', 'من {start} إلى {end} · المدة {length}'],
+  ['song.wholeSong', 'Use the whole song', 'השתמשו בכל השיר', 'Usar la canción entera', 'Utiliser tout le morceau', 'Ganzen Song verwenden', 'Usa tutto il brano', 'Usar a música inteira', 'Взять весь трек', '曲全体を使う', 'استخدام الأغنية كاملة'],
+  ['song.seconds', '{value} s', '{value} שנ׳', '{value} s', '{value} s', '{value} s', '{value} s', '{value} s', '{value} с', '{value}秒', '{value} ث'],
+  ['song.secondsUnit', 's', 'שנ׳', 's', 's', 's', 's', 's', 'с', '秒', 'ث'],
+  // Playback: how it starts, what its end does.
+  ['song.startsAtOnce', 'Starts at once', 'מתחיל מיד', 'Empieza al instante', 'Démarre aussitôt', 'Startet sofort', 'Parte subito', 'Começa de imediato', 'Начинается сразу', 'すぐに始まります', 'تبدأ فورًا'],
+  ['song.waitsFirst', 'waits {seconds} first', 'ממתין {seconds} לפני כן', 'espera {seconds} antes', 'attend {seconds} avant', 'wartet vorher {seconds}', 'prima aspetta {seconds}', 'espera {seconds} antes', 'сначала пауза {seconds}', '先に{seconds}待ちます', 'تنتظر {seconds} أولًا'],
+  ['song.fadesSummary', '{in} in · {out} out', 'כניסה {in} · יציאה {out}', 'Entrada {in} · salida {out}', 'Entrée {in} · sortie {out}', '{in} ein · {out} aus', 'Entrata {in} · uscita {out}', 'Entrada {in} · saída {out}', 'Начало {in} · конец {out}', 'イン{in} · アウト{out}', 'الدخول {in} · الخروج {out}'],
+  // Details.
+  ['song.nameNeeded', 'The song needs a name.', 'השיר צריך שם.', 'La canción necesita un nombre.', 'Il faut un nom au morceau.', 'Der Song braucht einen Namen.', 'Il brano ha bisogno di un nome.', 'A música precisa de um nome.', 'Треку нужно название.', '曲に名前が必要です。', 'تحتاج الأغنية إلى اسم.'],
+  ['song.cover', 'Cover', 'עטיפה', 'Portada', 'Pochette', 'Cover', 'Copertina', 'Capa', 'Обложка', 'カバー', 'الغلاف'],
+  ['song.coverOwn', 'Your picture', 'התמונה שלכם', 'Tu imagen', 'Votre image', 'Dein Bild', 'La tua immagine', 'A sua imagem', 'Ваша картинка', '選んだ画像', 'صورتك'],
+  ['song.coverDrawn', 'Chosen by the app', 'האפליקציה בחרה', 'Elegida por la app', 'Choisie par l’app', 'Von der App gewählt', 'Scelta dall’app', 'Escolhida pela app', 'Выбрана приложением', 'アプリが選んだ画像', 'اختاره التطبيق'],
+  ['song.audience', 'Audience screen', 'מסך הקהל', 'Pantalla del público', 'Écran du public', 'Publikumsbildschirm', 'Schermo del pubblico', 'Ecrã do público', 'Экран для зрителей', '観客用画面', 'شاشة الجمهور'],
+  ['song.tags', 'Color & categories', 'צבע וקטגוריות', 'Color y categorías', 'Couleur et catégories', 'Farbe und Kategorien', 'Colore e categorie', 'Cor e categorias', 'Цвет и категории', '色とカテゴリ', 'اللون والفئات'],
+  // Something typed that cannot be kept as it is.
+  ['song.stuckTime', 'A time you typed does not fit this song, so it was not saved.', 'זמן שהקלדתם לא מתאים לשיר הזה, ולכן לא נשמר.', 'Un tiempo que escribiste no encaja en esta canción y no se guardó.', 'Un temps saisi ne convient pas à ce morceau et n’a pas été enregistré.', 'Eine eingetippte Zeit passt nicht zu diesem Song und wurde nicht gespeichert.', 'Un tempo che hai scritto non va bene per questo brano e non è stato salvato.', 'Um tempo que escreveu não serve para esta música e não foi guardado.', 'Введённое время не подходит этому треку, поэтому не сохранено.', '入力した時間はこの曲に合わないため、保存されていません。', 'وقت كتبته لا يناسب هذه الأغنية، لذلك لم يُحفظ.'],
+  ['song.stuckTitle', 'Leave without this change?', 'לצאת בלי השינוי הזה?', '¿Salir sin este cambio?', 'Quitter sans cette modification ?', 'Ohne diese Änderung verlassen?', 'Uscire senza questa modifica?', 'Sair sem esta alteração?', 'Выйти без этого изменения?', 'この変更なしで移動しますか？', 'المغادرة دون هذا التغيير؟'],
+  ['song.stuckSave', 'The last change could not be saved.', 'לא הצלחנו לשמור את השינוי האחרון.', 'No se pudo guardar el último cambio.', 'La dernière modification n’a pas pu être enregistrée.', 'Die letzte Änderung konnte nicht gespeichert werden.', 'Non è stato possibile salvare l’ultima modifica.', 'Não foi possível guardar a última alteração.', 'Последнее изменение не удалось сохранить.', '最後の変更を保存できませんでした。', 'تعذّر حفظ آخر تغيير.'],
+  ['song.keepEditing', 'Keep editing', 'המשיכו לערוך', 'Seguir editando', 'Continuer', 'Weiter bearbeiten', 'Continua a modificare', 'Continuar a editar', 'Продолжить', '編集を続ける', 'متابعة التعديل'],
+] as const
+
+type Key = typeof copy[number][0]
+type Catalogue = Record<Key, string>
+const locales = ['en', 'he', 'es', 'fr', 'de', 'it', 'pt', 'ru', 'ja', 'ar'] as const satisfies readonly AppLocale[]
+export const songEditorEnglish = Object.fromEntries(copy.map((row) => [row[0], row[1]])) as Catalogue
+export const songEditorTranslations = Object.fromEntries(locales.slice(1).map((locale, index) => [locale, Object.fromEntries(copy.map((row) => [row[0], row[index + 2]]))])) as Record<Exclude<AppLocale, 'en'>, Catalogue>

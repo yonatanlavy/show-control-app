@@ -42,8 +42,11 @@ interface AppValue {
   seek: (id: string, sourcePositionMs: number) => number | null; triggerHit: (id: string) => number | null
   pauseResume: () => number | null; exitShow: () => Promise<boolean>
   preview: (cue: AudioCue, sourcePositionMs?: number) => Promise<void>; scrub: (cue: AudioCue, sourcePositionMs: number, audible?: boolean) => Promise<void>; stopPreview: () => Promise<void>
+  /** What is being listened to follows the slider. Does nothing when this song is not being auditioned. */
+  setPreviewLevels: (cueId: string, levels: PreviewLevels) => void
   previewLibrarySong: (showId: string, cueId: string) => Promise<void>
-  previewState: NativePreviewState | null; pausePreview: () => Promise<void>; resumePreview: () => Promise<void>
+  /** Changes when the audition starts, pauses, stops or changes song. Its running place is `previewPosition`. */
+  previewState: NativePreviewState | null; previewPosition: PreviewPosition; pausePreview: () => Promise<void>; resumePreview: () => Promise<void>
   pairController: () => Promise<void>; cancelControllerPairing: () => void; refreshControllers: () => Promise<void>
   beginControllerDiagnostics: (mode: Exclude<ControllerDiagnosticMode, 'off'>) => Promise<ControllerHealth>; endControllerDiagnostics: () => Promise<void>
   assignControllerInput: (command: ControllerCommand, input: NativeControllerInput, showId: string) => Promise<void>
@@ -64,24 +67,60 @@ function readableLibrary(library: LibraryStore): LibrarySnapshot {
   if (fresh.status !== 'ready') throw new Error(fresh.error ?? 'The library is not ready.')
   return fresh
 }
-function createPreviewController(publish: (state: NativePreviewState | null) => void) {
+/** Ten times a second, for the one part of a page that draws it. Everything else that reads the app stays still. */
+export type PreviewPosition = { subscribe: (listener: () => void) => () => void; get: () => number | null }
+export type PreviewLevels = { gainDb: number; playbackRate: number }
+/** Older native builds cannot change a playing audition, so it is restarted in place, never more often than this. */
+const RESTART_GAP_MS = 250
+/** Only what can be heard: a new name or colour must not restart the song under the performer's ear. */
+const soundOf = (cue: ResolvedCue) => cue.type !== 'audio' ? cue.id : JSON.stringify([cue.id, cue.mediaAsset?.localUri, cue.gainDb, cue.playbackRate ?? 1, cue.trimInMs, cue.trimOutMs ?? null, cue.fadeInMs, cue.fadeOutMs, cue.fadeCurve])
+function createPreviewController(change: (update: (shown: NativePreviewState | null) => NativePreviewState | null) => void) {
+  const watching = new Set<() => void>()
+  const publish = (next: NativePreviewState | null) => {
+    change((shown) => shown && next && shown.generation === next.generation && shown.cueId === next.cueId && shown.phase === next.phase && shown.trimInMs === next.trimInMs && shown.trimOutMs === next.trimOutMs ? shown : next)
+    watching.forEach((listener) => listener())
+  }
   let signature = ''; let generation = 0; let preparing: Promise<void> = Promise.resolve()
   let nativeGeneration = -1; let minimumNativeGeneration = -1; let state: NativePreviewState | null = null
   let pausedIntent = false
   let last: { cue: ResolvedCue; position: number; initialPaused: boolean } | null = null; let failure: Error | null = null
-  const play = (cue: ResolvedCue, position: number, initialPaused = false) => {
-    last = { cue, position, initialPaused }; pausedIntent = initialPaused; signature = JSON.stringify(cue); const captured = ++generation; failure = null; state = null; minimumNativeGeneration = nativeGeneration + 1; publish(null)
-    preparing = ShowAudio.previewCue(cue, position, initialPaused).then(() => { if (captured === generation && failure) throw failure }).catch((error: unknown) => { if (captured !== generation) return; signature = ''; throw error })
+  let wanted: PreviewLevels | null = null; let following: Promise<void> | null = null; let restartedAt = -Infinity
+  /** `inPlace` keeps the position and the Pause key on screen while the same audition starts again with new levels. */
+  const play = (cue: ResolvedCue, position: number, initialPaused = false, inPlace = false) => {
+    last = { cue, position, initialPaused }; pausedIntent = initialPaused; signature = soundOf(cue); const captured = ++generation; failure = null; minimumNativeGeneration = nativeGeneration + 1; if (!inPlace) { state = null; publish(null) }
+    preparing = ShowAudio.previewCue(cue, position, initialPaused).then(() => { if (captured === generation && failure) throw failure }).catch((error: unknown) => { if (captured !== generation) return; signature = ''; if (inPlace) { state = null; publish(null) }; throw error })
     return preparing
+  }
+  const follow = async () => {
+    while (wanted && last && signature) {
+      const levels = wanted; const cue = { ...last.cue, ...levels }; const captured = generation; wanted = null
+      const current = () => captured === generation && last !== null && signature !== ''
+      if (soundOf(cue) === signature) continue
+      await preparing.catch(() => undefined); if (!current()) continue
+      const native = ShowAudio as { setPreviewLevels?: (levels: PreviewLevels) => Promise<boolean> }
+      const followed = typeof native.setPreviewLevels === 'function' && await native.setPreviewLevels(levels).catch(() => false)
+      if (!current()) continue
+      if (followed) { last = { ...last, cue }; signature = soundOf(cue); continue }
+      const wait = RESTART_GAP_MS - (performance.now() - restartedAt)
+      if (wait > 0) await new Promise((resolve) => { setTimeout(resolve, wait) })
+      // A newer level arrived meanwhile: only the last one is worth a restart.
+      if (wanted || !current()) continue
+      restartedAt = performance.now(); await play(cue, state?.positionMs ?? last.position, pausedIntent, true).catch(() => undefined)
+    }
   }
   return {
     play,
+    position: { subscribe: (listener: () => void) => { watching.add(listener); return () => { watching.delete(listener) } }, get: () => state?.positionMs ?? null } satisfies PreviewPosition,
     scrub: async (cue: ResolvedCue, position: number, audible = true) => {
-      const key = JSON.stringify(cue)
+      const key = soundOf(cue)
       if (signature !== key) return play(cue, position, !audible && pausedIntent)
       last = { cue, position, initialPaused: !audible && pausedIntent }
       const captured = generation; await preparing
       if (generation === captured) { await ShowAudio.seekPreview(position); if (audible && state?.phase === 'paused') await ShowAudio.resumePreview() }
+    },
+    levels: (cueId: string, levels: PreviewLevels) => {
+      if (last?.cue.id !== cueId || !signature) return
+      wanted = levels; following ??= follow().finally(() => { following = null })
     },
     accept: (next: NativePreviewState) => {
       if (!last || next.cueId !== last.cue.id || next.generation < Math.max(nativeGeneration, minimumNativeGeneration)) return
@@ -89,8 +128,9 @@ function createPreviewController(publish: (state: NativePreviewState | null) => 
       if (next.phase === 'stopped') signature = ''
       publish(next)
     },
-    pause: async () => { await ShowAudio.pausePreview(); pausedIntent = true; if (last) last.initialPaused = true },
-    resume: async () => { await ShowAudio.resumePreview(); pausedIntent = false; if (last) last.initialPaused = false },
+    // A press can land while the audition is still starting, or starting again; it counts once there is something to pause.
+    pause: async () => { await preparing.catch(() => undefined); if (!last) return; pausedIntent = true; await ShowAudio.pausePreview(); if (last) last.initialPaused = true },
+    resume: async () => { await preparing.catch(() => undefined); if (!last) return; await ShowAudio.resumePreview(); pausedIntent = false; if (last) last.initialPaused = false },
     fail: (message: string, eventGeneration?: number, cueId?: string) => { if (!last || (cueId && cueId !== last.cue.id) || (eventGeneration !== undefined && eventGeneration < Math.max(nativeGeneration, minimumNativeGeneration))) return false; failure = new Error(`PREVIEW_FAILED: ${message}`); signature = ''; state = null; publish(null); return true },
     retry: () => last ? play(last.cue, last.position, last.initialPaused) : Promise.resolve(),
     stop: async () => { generation += 1; signature = ''; last = null; failure = null; state = null; publish(null); if (ShowAudio.availability().available) await ShowAudio.stopPreview() },
@@ -102,6 +142,7 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [previewState, setPreviewState] = useState<NativePreviewState | null>(null)
   const [previewController] = useState(() => createPreviewController(setPreviewState))
   const stopPreview = useCallback(() => previewController.stop(), [previewController])
+  const setPreviewLevels = useCallback((cueId: string, levels: PreviewLevels) => { if (!isCriticalSessionActive()) previewController.levels(cueId, levels) }, [previewController])
   const [touchGuard, setTouchGuard] = useState(false); const [blackout, setBlackoutState] = useState(false)
   const [checkState, setChecks] = useState<{ identity: string; values: Record<string, boolean> }>({ identity: '', values: emptyChecks })
   const checkStateRef = useRef(checkState)
@@ -382,8 +423,8 @@ export function AppProvider({ children }: PropsWithChildren) {
     },
     preview: async (cue, position = cue.trimInMs) => { if (isCriticalSessionActive() || liveSession || session.snapshot) throw new Error('editor.previewSafety'); const mediaAsset = readableLibrary(library).shows.find((candidate) => candidate.id === show?.id)?.media[cue.mediaAssetId]; if (!mediaAsset) throw new Error('MISSING_MEDIA'); await previewController.play({ ...cue, mediaAsset }, position) },
     scrub: async (cue, position, audible = true) => { if (isCriticalSessionActive() || liveSession || session.snapshot) throw new Error('editor.previewSafety'); const mediaAsset = readableLibrary(library).shows.find((candidate) => candidate.id === show?.id)?.media[cue.mediaAssetId]; if (!mediaAsset) throw new Error('MISSING_MEDIA'); await previewController.scrub({ ...cue, mediaAsset }, position, audible) },
-    stopPreview,
-    previewState,
+    stopPreview, setPreviewLevels,
+    previewState, previewPosition: previewController.position,
     pausePreview: () => { if (isCriticalSessionActive()) return Promise.reject(new Error('editor.previewSafety')); return previewController.pause() },
     resumePreview: () => { if (isCriticalSessionActive()) return Promise.reject(new Error('editor.previewSafety')); try { readableLibrary(library) } catch (failure) { return Promise.reject(failure) }; return previewController.resume() },
     refreshControllers, beginControllerDiagnostics, endControllerDiagnostics,
@@ -435,7 +476,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         }
       }
     },
-  }), [library, libraryState, show, set, session, showSession, prepareSession, recoverShow, previewController, previewState, stopPreview, liveSession, touchGuard, blackout, checks, rehearsed, rehearsals, currentIdentity, busy, error, controllerHealth, controllerInputs, controllerScan, lastInput, receiptCount, voiceStatus, runTask, refreshControllers, beginControllerDiagnostics, endControllerDiagnostics, cancelControllerPairing, setError])
+  }), [library, libraryState, show, set, session, showSession, prepareSession, recoverShow, previewController, previewState, stopPreview, setPreviewLevels, liveSession, touchGuard, blackout, checks, rehearsed, rehearsals, currentIdentity, busy, error, controllerHealth, controllerInputs, controllerScan, lastInput, receiptCount, voiceStatus, runTask, refreshControllers, beginControllerDiagnostics, endControllerDiagnostics, cancelControllerPairing, setError])
   const failure = libraryState.status === 'error' ? libraryState.error ?? error : error ?? libraryState.error
 return <AppContext.Provider value={value}><FeedbackContext.Provider value={{ feedback, dismiss: dismissFeedback, undo: () => { const action = feedback?.undo; setFeedback(null); if (action) void runTask(action) }, failure: failure ? { detail: failure, busy, retry: () => { void value.retryLastTask() }, dismiss: libraryState.status === 'error' ? undefined : value.clearError } : null }}><ThemeProvider theme={libraryState.settings.theme}><SessionStopwatchProvider sessionId={session.snapshot ? `${session.snapshot.showId}:${session.snapshot.setId}:${session.snapshot.revisionId}:${session.sessionPurpose}` : 'idle'}>{children}</SessionStopwatchProvider></ThemeProvider></FeedbackContext.Provider></AppContext.Provider>
 }
