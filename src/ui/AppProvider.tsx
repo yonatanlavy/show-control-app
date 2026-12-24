@@ -137,6 +137,9 @@ function createPreviewController(change: (update: (shown: NativePreviewState | n
     stop: async () => { generation += 1; signature = ''; last = null; failure = null; state = null; publish(null); if (ShowAudio.availability().available) await ShowAudio.stopPreview() },
   }
 }
+/** The remote belongs to the show. Held on to, it keeps its radio link and its notification for the rest of the night. */
+function releaseRemote(): void { if (ShowController.isAvailable()) void ShowController.stop().catch(() => undefined) }
+
 export function AppProvider({ children }: PropsWithChildren) {
   const [library] = useState(createLibraryStore); const [libraryState, setLibraryState] = useState(() => library.getSnapshot())
   const [showSession] = useState(createShowSession); const [session, setSession] = useState<ShowSessionState>(() => showSession.getState())
@@ -389,6 +392,8 @@ export function AppProvider({ children }: PropsWithChildren) {
         if (!result.ok || !result.nativePrepared) throw new Error(result.ok ? showSession.getState().detail : result.detail)
       } finally {
         armingRef.current = false; criticalPreparationRef.current = false
+        // Fade out all can end the show while it is still getting ready again.
+        if (!showSession.getState().snapshot) releaseRemote()
         if (latestSessionInterface === showSession && mountedRef.current) setCriticalSessionActive(isCriticalShowSession(showSession.getState()))
       }
     }, { silent: true })
@@ -437,8 +442,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       if (!exited) return false
       if (snapshot && sessionPurpose === 'performance') clearRunCheckpoint()
       setTouchGuard(false); setBlackoutState(false); setError(null)
-      // The remote belongs to the show. Held on to, it keeps its radio link and its notification for the rest of the night.
-      if (ShowController.isAvailable()) void ShowController.stop().catch(() => undefined)
+      releaseRemote()
       return true
     },
     previewLibrarySong: async (showId, cueId) => {

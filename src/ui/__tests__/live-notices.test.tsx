@@ -105,6 +105,10 @@ describe('notices during a show', () => {
       await act(async () => { expect(await app.beginRehearsal()).toBe(true) }); mockShutdown.mockRejectedValueOnce(new Error('busy'))
       const during = mockRemote.stop.mock.calls.length
       await act(async () => { expect(await app.exitShow()).toBe(false) }); expect(mockRemote.stop).toHaveBeenCalledTimes(during)
+      // A show that Fade out all ends while it is getting ready again lets go of it too.
+      emit({ type: 'INTERRUPTION', reason: 'phone_call' }); let finish!: () => void; mockPrepare.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve }))
+      let result!: Promise<boolean>; await act(async () => { result = app.recoverShow() }); await act(async () => { app.panic() }); await act(async () => { finish(); await result })
+      expect(app.session.phase).toBe('idle'); expect(mockRemote.stop).toHaveBeenCalledTimes(during + 1)
     } finally { mockRemote.isAvailable.mockReturnValue(false); mockLibrary.shows = [tenSongs]; mockLibrary.controllerProfiles = [] }
   })
 })
