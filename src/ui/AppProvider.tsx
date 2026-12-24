@@ -194,6 +194,8 @@ export function AppProvider({ children }: PropsWithChildren) {
       setCriticalSessionActive(criticalPreparationRef.current || isCriticalShowSession(next)); if (sessionClock.accept(next)) setSession(next)
       // The state keeps its last event through changes that no event caused, such as getting ready again. An old one is not news.
       const event = next.lastEvent === previousEvent ? null : next.lastEvent
+      // However a show ends, its dark and locked stage ends with it.
+      if (!next.snapshot) { setTouchGuard(false); setBlackoutState(false) }
       previousEvent = next.lastEvent
       const rootChanged = event?.type === 'RUN_STATE' && event.currentCueId !== previousNativeCue
       const selectionChanged = rootChanged || event?.type === 'RUN_STATE' && event.selectedCueId !== previousNativeSelection
