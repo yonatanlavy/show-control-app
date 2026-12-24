@@ -6,8 +6,8 @@ def adb(*a, timeout=60, binary=False):
 def shot(name):
     count[0] += 1; data = adb('exec-out', 'screencap', '-p', binary=True); open(f'{OUT}/{count[0]:02d}-{name}.png', 'wb').write(data)
 def nodes():
-    for _ in range(4):
-        adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml'); xml = adb('shell', 'cat', '/sdcard/ui.xml')
+    for _ in range(2):
+        adb('shell', 'rm', '-f', '/sdcard/ui.xml'); adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml'); xml = adb('shell', 'cat', '/sdcard/ui.xml')
         found = []
         for m in re.finditer(r'<node ([^>]*)', xml):
             a = dict(re.findall(r'([\w-]+)="([^"]*)"', m.group(1))); b = re.findall(r'\d+', a.get('bounds', ''))
@@ -47,6 +47,14 @@ def pick(files):
     for f in files[1:]: tap(f, 10)
     if not (tap('Select', 5, exact=True, must=False) or tap('Open', 5, exact=True, must=False)): see('no-select')
     time.sleep(4)
+def session():
+    text = adb('shell', 'dumpsys', 'media_session'); lines = [l.strip() for l in text.split('\n')]
+    keep = [l for l in lines if l.startswith('state=PlaybackState') or l.startswith('metadata:')]
+    return ' || '.join(re.sub(r'actions=.*', '', l)[:220] for l in keep) or 'no session'
+def place(label):
+    n = wait(label, 10); return ((n['box'][0] + n['box'][2]) // 2, (n['box'][1] + n['box'][3]) // 2) if n else None
+def press(spot, name):
+    adb('shell', 'input', 'tap', str(spot[0]), str(spot[1])); print('pressed', name, flush=True)
 def crashed():
     log = adb('logcat', '-d', '-v', 'time', timeout=120); open(f'{OUT}/log.txt', 'a').write(log)
     bad = [l for l in log.split('\n') if re.search(r'FATAL EXCEPTION|Fatal signal|ReactNativeJS.*(Error|Unhandled)|ANR in ' + PKG, l)]
