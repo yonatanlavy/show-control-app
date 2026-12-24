@@ -170,8 +170,10 @@ describe('the list under a carried row', () => {
   it('keeps a song that was set down at the bottom in sight when the notice takes its place', async () => {
     const { screen } = list(); await act(async () => undefined)
     act(() => { fireEvent(screen.getByTestId('item-1'), 'longPress', touch(260, 260)) }); carry(screen, 296, 260); await letGo(screen); expect(responder.scrollTo).not.toHaveBeenCalled()
-    // Set down at 520 to 592 of 600; the notice leaves 540.
+    // Set down at 520 to 592 of 600; the notice leaves 540. A page that gets shorter much later is something else.
     fireEvent(screen.getByTestId('collection-viewport'), 'layout', box(0, 540)); expect(responder.scrollTo.mock.calls).toEqual([[{ x: 0, y: 52, animated: false }]])
     fireEvent(screen.getByTestId('collection-viewport'), 'layout', box(0, 600)); fireEvent(screen.getByTestId('collection-viewport'), 'layout', box(0, 540)); expect(responder.scrollTo).toHaveBeenCalledTimes(1)
+    const later = list().screen; await act(async () => undefined); act(() => { fireEvent(later.getByTestId('item-1'), 'longPress', touch(260, 260)) }); carry(later, 296, 260); await letGo(later)
+    act(() => { jest.advanceTimersByTime(5000) }); fireEvent(later.getByTestId('collection-viewport'), 'layout', box(0, 540)); expect(responder.scrollTo).toHaveBeenCalledTimes(1)
   })
 })
