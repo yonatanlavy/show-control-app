@@ -418,13 +418,14 @@ public final class ShowAudioModule: Module {
         let type = command["type"] as? String ?? ""
         let epoch = (command["controllerEpoch"] as? NSNumber)?.int64Value
         guard epoch.map({ NativeRemoteCoordinator.isCurrentCommand($0) }) ?? true else { return }
-        let urgent = type == "PANIC_FADE" || type == "STOP_ALL"
+        // Muting now for a stop that should come later would cut the song at once.
+        let urgent = isImmediateStop(type: type, delayMs: self.number(command, "delayMs").doubleValue)
         let urgentId = -Int(epoch ?? 0) - 1
         if urgent { self.armUrgentMute(commandId: urgentId, type: type) }
         self.commandQueue.async {
           let hardMuted = urgent && self.consumeUrgentMute(commandId: urgentId)
           let current = epoch.map({ NativeRemoteCoordinator.isCurrentCommand($0) }) ?? true
-          if hardMuted || type == "STOP_ALL" && !current { self.finishUrgentStop(hardMuted: hardMuted); return }
+          if hardMuted || urgent && type == "STOP_ALL" && !current { self.finishUrgentStop(hardMuted: hardMuted); return }
           guard current else { return }
           // A press with nothing to do, like GO after the last song, changes nothing and must not lock the show.
           do { try self.admitSemantic(command) } catch { if !self.isRecoverableRefusal(error) { self.fault("SEMANTIC_REJECTED", error.localizedDescription) } }
@@ -764,7 +765,7 @@ public final class ShowAudioModule: Module {
 
   private func validateSemanticContext(_ command: [String: Any]) throws {
     // A stop or fade-out is for whatever is sounding now. It must not get lost because the song just changed.
-    if ["STOP_ALL", "PANIC_FADE"].contains(command["type"] as? String ?? ""), number(command, "delayMs").doubleValue == 0 { return }
+    if isImmediateStop(type: command["type"] as? String ?? "", delayMs: number(command, "delayMs").doubleValue) { return }
     if command["generation"] != nil, number(command, "generation").intValue != runGeneration { throw error(28, "The command belongs to a replaced run") }
     if let capturedCueId = command["capturedCueId"] as? String {
       let selectedCueId = selectedIndex < cueOrder.count ? cueOrder[selectedIndex] : ""
