@@ -1,8 +1,13 @@
-import { copyFileSync, unlinkSync, utimesSync } from 'node:fs'
+import { copyFileSync, truncateSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import ShowAudio from '../../modules/show-audio'
+import { newAudioCue, newShow } from '../../src/library/operations'
 import { createLibraryStore } from '../../src/library/store'
-import { phone, pickedFile, startPhone, stopPhone, stored } from '../support/phone-storage'
+import { DEFAULT_LIBRARY_SETTINGS, type LibrarySnapshot } from '../../src/library/types'
+import { exportLibraryBackup } from '../../src/storage/backup'
+import { ensureLibraryDirectories } from '../../src/storage/media-files'
+import { libraryPath, phone, pickedFile, startPhone, stopPhone, stored } from '../support/phone-storage'
 
 jest.mock('expo-crypto', () => ({ randomUUID: () => jest.requireActual<typeof import('node:crypto')>('node:crypto').randomUUID() }))
 jest.mock('expo-file-system', () => jest.requireActual<typeof import('../support/phone-storage')>('../support/phone-storage').fileSystem())
@@ -28,6 +33,17 @@ async function carry(uri: string) {
   phone.documents = pathToFileURL(join(phone.root, 'other-phone')).href; copyFileSync(outside, fileURLToPath(zip.sourceUri))
   const store = createLibraryStore(); await store.initialize(); return { store, zip }
 }
+
+/** A library of songs this long. The files are empty but as big as they say, and take no room. */
+function longSongs(count: number, bytes: number): LibrarySnapshot {
+  ensureLibraryDirectories(); const show = newShow('Mind Show', () => `id-${Math.random()}`, () => '2026-12-24T00:00:00Z')
+  const songs = Array.from({ length: count }, (_, index) => { const checksum = String(index).padStart(64, '0'); const file = libraryPath('media', `${checksum}.wav`); writeFileSync(file, ''); truncateSync(file, bytes)
+    return { cue: { ...newAudioCue(`song-${index}`, `Song ${index}`, () => `cue-${index}`) }, media: { id: `song-${index}`, checksumSha256: checksum, localUri: pathToFileURL(file).href, bytes, durationMs: 60_000, codec: 'pcm', channels: 2, sampleRate: 44_100 } } })
+  jest.spyOn(ShowAudio, 'sha256File').mockImplementation(async (uri) => { phone.hashed.push(uri); return /(\w{64})\.wav$/.exec(uri)![1]! })
+  return { status: 'ready', saving: false, controllerProfiles: [], settings: DEFAULT_LIBRARY_SETTINGS, selectedShowId: show.id, selectedSetId: show.sets[0]!.id,
+    shows: [{ ...show, cues: Object.fromEntries(songs.map(({ cue }) => [cue.id, cue])), media: Object.fromEntries(songs.map(({ media }) => [media.id, media])), sets: [{ ...show.sets[0]!, cueOrder: songs.map(({ cue }) => cue.id) }] }] }
+}
+afterEach(() => { jest.restoreAllMocks() })
 
 describe('what a backup holds', () => {
   it('leaves out songs that were deleted from their show, also when their file is gone', async () => {
@@ -67,5 +83,12 @@ describe('room on the phone', () => {
     phone.fail = () => undefined; await other.store.importAudio(show.id, show.sets[0]!.id, pickedFile('Reveal.mp3')); const kept = stored('media'); expect(kept).toHaveLength(1)
     phone.fail = (step, sql) => { if (step === 'sql' && sql.startsWith('INSERT OR REPLACE INTO shows')) throw new Error('database or disk is full') }
     await expect(other.store.importAudio(show.id, show.sets[0]!.id, pickedFile('Reveal.mp3'))).rejects.toThrow('disk is full'); expect(stored('media')).toEqual(kept)
+  })
+})
+
+describe('very large libraries', () => {
+  it('says at once that a library is too big for one backup, before reading a single song', async () => {
+    await expect(exportLibraryBackup(longSongs(5, 900_000_000), { share: false })).rejects.toThrow('size limit')
+    expect(phone.hashed).toEqual([]); expect(stored('backups')).toEqual([])
   })
 })

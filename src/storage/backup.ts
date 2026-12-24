@@ -12,7 +12,7 @@ import type { PickedMedia } from './contracts';
 import { libraryPayloadUris, makeLibraryManifest, materializeLibraryShow, unboundControllerProfiles, validateLibraryManifest } from './library-bundle';
 import { beginFileJob, ensureLibraryDirectories, ExpoMediaFiles, fileReader, fileWriter, libraryDirectory, pickMedia, requireFreeSpace } from './media-files';
 import { fileInUse, replaceLibrary } from './sqlite';
-import { extractStoredEntry, inspectStoredZip, writeStoredZip, ZIP_LIMITS, type ZipFileSource } from './zip';
+import { checkZipLimits, extractStoredEntry, inspectStoredZip, writeStoredZip, ZIP_LIMITS, type ZipFileSource } from './zip';
 import { checkBackupCancelled, type BackupExportOptions, type BackupOptions, type BackupResult, type BackupStage } from './backup-progress';
 
 function progress(options: BackupOptions, stage: BackupStage, completedBytes = 0, totalBytes: number | null = null, completedFiles = 0, totalFiles: number | null = null) {
@@ -52,6 +52,9 @@ async function buildLibraryBackup(snapshot: LibrarySnapshot, options: BackupExpo
   const manifest = makeLibraryManifest(snapshot.shows, snapshot.controllerProfiles, snapshot.settings, snapshot.selectedShowId, snapshot.selectedSetId, randomUUID());
   const text = strToU8(JSON.stringify(manifest));
   if (text.length > ZIP_LIMITS.maxManifestBytes) throw new Error('Backup metadata exceeds the safety limit.');
+  // Validate the same domain contract used by restore, and the size, before reading gigabytes of songs.
+  const contents = [{ path: 'manifest.json', bytes: text.length }, ...manifest.files];
+  checkZipLimits(contents); validateLibraryManifest(manifest, contents.map(({ path, bytes }) => ({ path, bytes, crc32: 0, dataOffset: 0 })));
   const assets = libraryPayloadUris(snapshot.shows, manifest);
   requireFreeSpace(text.length + manifest.files.reduce((sum, value) => sum + value.bytes, 0) + 2_000_000);
   const sources: ZipFileSource[] = [{ path: 'manifest.json', bytes: text.length, read: async (offset, length) => text.slice(offset, offset + length) }];
@@ -64,8 +67,6 @@ async function buildLibraryBackup(snapshot: LibrarySnapshot, options: BackupExpo
     checkBackupCancelled(options.signal); checkedBytes += entry.bytes; checkedFiles += 1; progress(options, 'checking', checkedBytes, payloadBytes, checkedFiles, manifest.files.length);
     sources.push({ path: entry.path, bytes: entry.bytes, read: fileReader(file).read });
   }
-  // Validate the same domain contract used by restore before writing an archive.
-  validateLibraryManifest(manifest, sources.map((source) => ({ path: source.path, bytes: source.bytes, crc32: 0, dataOffset: 0 })));
   const pending = new File(libraryDirectory(), 'backups', `${manifest.exportId}.partial`);
   const output = fileWriter(pending);
   let archiveSaved = false;

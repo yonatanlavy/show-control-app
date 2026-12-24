@@ -33,8 +33,8 @@ async function crcFile(source: ZipFileSource, signal?: AbortSignal): Promise<num
   checkBackupCancelled(signal);
   return (crc ^ 0xffffffff) >>> 0;
 }
-export async function writeStoredZip(files: readonly ZipFileSource[], sink: ZipWriter, options: ZipOperationOptions = {}): Promise<void> {
-  checkBackupCancelled(options.signal);
+/** Everything about an archive that its file list alone can rule out. */
+export function checkZipLimits(files: readonly Pick<ZipFileSource, 'path' | 'bytes'>[]): void {
   if (files.length > ZIP_LIMITS.maxFiles) throw new Error('Backup has too many files.');
   const names = new Set<string>(); let total = 0;
   for (const file of files) {
@@ -43,6 +43,9 @@ export async function writeStoredZip(files: readonly ZipFileSource[], sink: ZipW
     total += file.bytes; names.add(file.path.toLowerCase());
   }
   if (total > ZIP_LIMITS.maxTotalBytes) throw new Error('Backup exceeds the size limit.');
+}
+export async function writeStoredZip(files: readonly ZipFileSource[], sink: ZipWriter, options: ZipOperationOptions = {}): Promise<void> {
+  checkBackupCancelled(options.signal); checkZipLimits(files);
   const central: Uint8Array[] = []; let offset = 0; let completedBytes = 0; let completedFiles = 0;
   for (const file of files) {
     checkBackupCancelled(options.signal);
