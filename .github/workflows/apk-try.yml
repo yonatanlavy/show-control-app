@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [keys]
+        part: [more]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
