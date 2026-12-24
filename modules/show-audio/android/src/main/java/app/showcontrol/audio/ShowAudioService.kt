@@ -126,6 +126,7 @@ class ShowAudioService : MediaSessionService() {
   private class FadeOperation(
     val remainingVoiceIds: MutableSet<String>,
     val stopAtEnd: Boolean,
+    var patienceMs: Long,
   )
   private class OmsCrossfadeTransition(val outgoingVoiceId: String, val generation: Long) {
     var incomingStarted = false
@@ -300,6 +301,7 @@ class ShowAudioService : MediaSessionService() {
   private val activeFades = linkedMapOf<Long, FadeOperation>()
   private var nextFadeOperationId = 0L
   private var enginePaused = false
+  private var lastClockAtMs = 0L
   private var recoveryRequired = false
   /** While interrupted: where the show stopped. While Ready: where the next
    * deliberate GO begins. It is never consumed by anything but a main start. */
@@ -2223,7 +2225,7 @@ class ShowAudioService : MediaSessionService() {
       return
     }
     val operationId = ++nextFadeOperationId
-    activeFades[operationId] = FadeOperation(selectedIds.toMutableSet(), stopAtEnd)
+    activeFades[operationId] = FadeOperation(selectedIds.toMutableSet(), stopAtEnd, durationMs + HANGING_FADE_MS)
     voices.values.filter { selectedIds.contains(it.id) }.forEach { voice ->
       voice.envelope.scheduleFadeToSilence(
         durationMs = durationMs,
@@ -2250,6 +2252,18 @@ class ShowAudioService : MediaSessionService() {
         commands.postDelayed(selectionFadeGuard, OUTPUT_BUFFER_MS)
       } else emitAuthoritativeState()
     }
+  }
+
+  /**
+   * A fade counts the sound that was really played, so when the phone's sound output hangs without an error it never ends: the show stays "fading", GO
+   * stays closed, and the song comes back when the output does. Back's short
+   * fade has a guard of its own.
+   */
+  private fun endHangingFades() {
+    val now = SystemClock.elapsedRealtime(); val passed = (now - lastClockAtMs).coerceIn(0, PROGRESS_INTERVAL_MS); lastClockAtMs = now
+    if (enginePaused || prepared?.transportMode != "oms") return
+    val hanging = activeFades.values.filter { it.stopAtEnd }.onEach { it.patienceMs -= passed }.filter { it.patienceMs <= 0 }.flatMapTo(mutableSetOf()) { it.remainingVoiceIds }
+    if (hanging.isNotEmpty()) { stopVoiceIds(hanging); emitAuthoritativeState() }
   }
 
   private fun invalidateFadeTracking(voiceIds: Set<String>) {
@@ -2647,6 +2661,7 @@ class ShowAudioService : MediaSessionService() {
 
   private val progressTick = object : Runnable {
     override fun run() {
+      endHangingFades()
       voices.values.toList().forEach { voice ->
         if (isPlaceShown(voice)) emitProgress(voice)
         if (prepared?.transportMode == "oms" && isPrimaryMainVoice(voice.id, mainVoiceId, voice.mayAutoFollowMainStack) && !transitioning && voice.id != refusedAutomaticCrossfadeVoiceId && voice.cue.endBehavior != "loop") {
@@ -3266,6 +3281,8 @@ class ShowAudioService : MediaSessionService() {
     const val DEFAULT_PANIC_MS = 2_000L
     const val PROGRESS_INTERVAL_MS = 100L
     const val PAUSED_INTERVAL_MS = 1_000L
+    /** So much longer than its own time a fade may take. */
+    const val HANGING_FADE_MS = 2_000L
     const val SYSTEM_AUDIO_CHECK_INTERVAL_MS = 1_000L
     const val BACKGROUND_CHECK_INTERVAL_MS = 30_000L
     const val ENGINE_STARTUP_TIMEOUT_MS = 15_000L

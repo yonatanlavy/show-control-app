@@ -173,7 +173,7 @@ class ExoPlayer private constructor(looper: Looper, private val processors: List
   fun seekTo(positionMs: Long) { position = positionMs.toDouble() }
   private fun announce() { if (announced == isPlaying) return; announced = isPlaying; handler.post { if (!released) listeners.toList().forEach { it.onIsPlayingChanged(isPlaying) } } }
   private fun step(ms: Long) {
-    if (item == null || !isPlaying) { level = 0f; return }
+    if (item == null || !isPlaying || hanging) { level = 0f; return }
     var left = ms * playbackParameters.speed.toDouble(); level = 0f
     while (left > 0 && isPlaying) {
       val now = minOf(left, duration - position).coerceAtLeast(0.0); render(now); position += now; left -= now
@@ -192,6 +192,8 @@ class ExoPlayer private constructor(looper: Looper, private val processors: List
     private const val RATE = 8000; private const val FULL: Short = 8000
     /** How long a song takes to become ready. */
     var PREPARE_MS = 20L
+    /** The phone's sound output takes nothing any more and reports no error. The player goes on saying that it plays. */
+    var hanging = false
     internal val live = linkedSetOf<ExoPlayer>()
     fun advance(ms: Long) { live.toList().forEach { it.step(ms) } }
     /** What is really coming out, by song. */
