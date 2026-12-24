@@ -26,7 +26,7 @@ import { CueTitle } from './CueTitle'
 import { interruptionHint, operationErrorKey } from './feedback'
 import { canGetReadyAgain } from './resume-place'
 import { useRunCopy } from './run-copy'
-import { StageKeys, useStageLayout } from './stage-keys'
+import { StageKeys, useSettled, useStageLayout } from './stage-keys'
 import { RehearsalWaveform } from './RehearsalWaveform'
 import { useTransitionCopy } from './SongTransition'
 import { ControllerPreparationFallback, needsControllerPreparationFallback } from './ControllerPreparationFallback'
@@ -92,6 +92,7 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
   const preparationCopy = useTransitionCopy(show ?? emptyDocument, set ?? emptyDocument)
   const recoveryRequired = ['fault', 'interrupted'].includes(session.phase)
   const resumable = canGetReadyAgain(session)
+  const settled = useSettled(`${prepared}:${resumable ? 'ready' : session.phase === 'paused' ? 'resume' : 'go'}`)
   const ordinaryUnavailable = exiting || busy || recoveryRequired || session.phase === 'unavailable'
   const perform = (work: () => unknown) => { if (!exitingRef.current && !ordinaryUnavailable) work() }
   if (!prepared && (!show || !set)) return <EmptySelection current="/builder" navigationRoute="/rehearsal" title={t('rehearsal.title')} />
@@ -180,7 +181,7 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
     </View>
     {/* The keys of the show, in the places they have in the show, so a rehearsal teaches the hand as well as the ear. */}
     <StageKeys copy={copy} fadeMs={snapshot!.panicFadeMs} compact={compact} wrapped={wraps(2)} locked={ordinaryUnavailable} hint={goHint} style={landscapePane} onBack={() => perform(previous)} onFade={panic}
-      go={<Button label={copy.goLabel({ ...goWords, song: copy.titleOf })} accessibilityLabel={copy.goLabel({ ...goWords, song: (id) => names[id]?.name ?? id })} compact={compact} variant="go" disabled={resumable ? exiting || busy : !canGo} onPress={pressGo} />}
+      go={<Button label={copy.goLabel({ ...goWords, song: copy.titleOf })} accessibilityLabel={copy.goLabel({ ...goWords, song: (id) => names[id]?.name ?? id })} compact={compact} variant="go" disabled={resumable ? exiting || busy : !canGo} onPress={pressGo} onTouchDown={resumable ? undefined : () => { if (settled()) pressGo() }} />}
       pair={[
         <Button key="back" stageSafe compact={compact} variant="tool" label={t('edge.seekBack')} accessibilityLabel={t('rehearsal.back')} disabled={!canSeek || busy} onPress={() => perform(() => seekBy(-10_000))} />,
         <Button key="forward" stageSafe compact={compact} variant="tool" label={t('edge.seekForward')} accessibilityLabel={t('rehearsal.forward')} disabled={!canSeek || busy} onPress={() => perform(() => seekBy(10_000))} />,

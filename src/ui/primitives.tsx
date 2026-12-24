@@ -12,6 +12,7 @@ import { haptics } from './haptics'
 import { AppIcon, type IconName } from './icons'
 import { KeyboardAvoidanceContext } from './keyboard-avoidance'
 import { useAppear, usePressScale } from './motion'
+import { useTouchDown } from './touch-down'
 
 type Tone = 'body' | 'micro' | 'caption' | 'label' | 'heading' | 'title' | 'display' | 'time' | 'eyebrow'
 export function AppText({ tone = 'body', muted, style, ...props }: TextProps & { tone?: Tone; muted?: boolean }) {
@@ -199,10 +200,11 @@ export function WorkflowStep({ number, title, detail, complete = false, children
 
 type ButtonVariant = 'tool' | 'primary' | 'secondary' | 'danger' | 'go' | 'ghost'
 type AsyncState = 'idle' | 'loading' | 'error' | 'confirmed'
-export function Button({ label, onPress, onLongPress, onAccessibilityActivate, variant = 'secondary', disabled, state = 'idle', accessibilityHint, accessibilityLabel, stageSafe = false, compact = false, dimmed = false, icon, stacked = false, fit = false, expanded, detail }:
-  { label: string; /** A short second line, for example a clock. */ detail?: string | undefined; expanded?: boolean; onPress?: (() => void) | undefined; onLongPress?: (() => void) | undefined; onAccessibilityActivate?: (() => void) | undefined; variant?: ButtonVariant; disabled?: boolean; state?: AsyncState; accessibilityHint?: string | undefined; accessibilityLabel?: string; stageSafe?: boolean; compact?: boolean; dimmed?: boolean; icon?: IconName; stacked?: boolean; fit?: boolean }) {
+export function Button({ label, onPress, onTouchDown, onLongPress, onAccessibilityActivate, variant = 'secondary', disabled, state = 'idle', accessibilityHint, accessibilityLabel, stageSafe = false, compact = false, dimmed = false, icon, stacked = false, fit = false, expanded, detail }:
+  { label: string; /** A short second line, for example a clock. */ detail?: string | undefined; expanded?: boolean; onPress?: (() => void) | undefined; /** GO only: acts as the finger lands, and its release then does nothing. `onPress` still serves screen readers and switches. */ onTouchDown?: (() => void) | undefined; onLongPress?: (() => void) | undefined; onAccessibilityActivate?: (() => void) | undefined; variant?: ButtonVariant; disabled?: boolean; state?: AsyncState; accessibilityHint?: string | undefined; accessibilityLabel?: string; stageSafe?: boolean; compact?: boolean; dimmed?: boolean; icon?: IconName; stacked?: boolean; fit?: boolean }) {
   const [focused, setFocused] = useState(false)
   const colors = useThemeColors(); const { fontScale } = useWindowDimensions(); const paired = useContext(Paired); const { pressStyle, onPressIn, onPressOut } = usePressScale()
+  const press = useTouchDown(onPress, onTouchDown)
   // Fitting is for ordinary sizes only; at large text the label wraps in full instead of shrinking.
   const fitted = variant === 'go' || stageSafe || fit && fontScale <= font.scale.stageMax
   const visibleLabel = state === 'loading' ? `${label}…` : state === 'confirmed' ? `✓ ${label}` : state === 'error' ? `⚠ ${label}` : label
@@ -223,7 +225,7 @@ export function Button({ label, onPress, onLongPress, onAccessibilityActivate, v
     accessibilityState={{ disabled: Boolean(disabled || state === 'loading'), busy: state === 'loading', selected: state === 'confirmed', ...(expanded === undefined ? {} : { expanded }) }} disabled={disabled || state === 'loading'}
     accessibilityActions={onLongPress ? [{ name: 'activate', label: accessibilityHint ?? label }] : undefined}
     onAccessibilityAction={onLongPress ? (event) => { if (!disabled && state !== 'loading' && event.nativeEvent.actionName === 'activate') (onAccessibilityActivate ?? onLongPress)() } : undefined}
-    onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onPress={onPress} onLongPress={onLongPress} {...(stage ? {} : { onPressIn, onPressOut })}
+    onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} {...press} onLongPress={onLongPress} {...(stage ? {} : { onPressIn, onPressOut })}
     style={({ pressed }) => [styles.button, (variant === 'primary' || paired) && styles.buttonMain, Boolean(icon) && (stacked && !compact ? styles.buttonStacked : styles.buttonWithIcon), fit && styles.buttonFit, buttonVariants[variant], variant === 'secondary' && { backgroundColor: colors.control }, variant === 'tool' && { backgroundColor: colors.surface }, stageSafe && styles.stageSafe, stageSafe && stacked && styles.stageStacked, stageSafe && Boolean(detail) && styles.stageLines, compact && stageSafe && styles.stageCompact, compact && variant === 'go' && { minHeight: size.goCompact, height: size.goCompact }, dimmed && styles.dimmed,
       pressed && (dimmed ? styles.dimmedPressed : light ? styles.lightPressed : variant === 'danger' ? styles.pressed : { backgroundColor: colors.surfacePressed }), focused && styles.focused, unlit ? { backgroundColor: colors.control, borderColor: colors.control } : state === 'loading' ? styles.pressed : disabled && styles.disabled, stateFill && (state === 'error' ? styles.error : styles.confirmed)]}
   >{icon && state === 'idle' && !(stacked && compact) ? <AppIcon name={icon} small tint={ink} /> : null}{detail && split < 0 ? <View style={styles.buttonLines}>{caption}<AppText tone="caption" maxFontSizeMultiplier={font.scale.stageMax} numberOfLines={1} style={[styles.buttonLabel, light && styles.goInk, unlit && { color: colors.textSubtle }, dimmed && styles.dimmedInk]}>{detail}</AppText></View> : caption}{split >= 0 ? <AppText tone="label" maxFontSizeMultiplier={font.scale.goCueMax} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} style={[styles.buttonLabel, styles.goInk, unlit && { color: colors.textSubtle }, stateFill && styles.stateInk, dimmed && styles.dimmedInk]}>{visibleLabel.slice(split + 3)}</AppText> : null}</Pressable>

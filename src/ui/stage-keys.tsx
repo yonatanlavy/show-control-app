@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { type ReactNode, useLayoutEffect, useRef } from 'react'
 import { StyleSheet, useWindowDimensions, View, type ViewStyle } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { font, size, space } from '../design'
@@ -32,6 +32,13 @@ export function useStageLayout() {
     /** Sideways, more than one row of tools when the height allows it. */
     wraps: (tools: number) => landscape && contentHeight >= size.goCompact + (size.control + space.xs) * (2 + Math.ceil(tools / 2)),
   }
+}
+
+/** A key that has just appeared, or just changed what it does, takes no touch yet: the finger was meant for what was there before. */
+export function useSettled(role: string, waitMs = 500): () => boolean {
+  const since = useRef(Number.POSITIVE_INFINITY)
+  useLayoutEffect(() => { since.current = performance.now() }, [role])
+  return () => performance.now() - since.current >= waitMs
 }
 
 /**
