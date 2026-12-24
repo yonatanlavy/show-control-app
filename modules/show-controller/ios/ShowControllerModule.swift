@@ -123,7 +123,7 @@ public final class ShowControllerModule: Module {
         self.sendEvent("onControllerScan", ["state": "failed", "detail": "Flic pairing timed out. Try again near the phone.", "initialPairingMayRequireInternet": true])
         pending?.reject("E_FLIC_PAIR", "Flic pairing timed out. Try again near the phone.")
       }
-      self.flic.scan(withStatus: { state, detail in
+      self.flic.scan(status: { state, detail in
         guard self.pairToken == token else { return }
         self.sendEvent("onControllerScan", [
           "state": state,

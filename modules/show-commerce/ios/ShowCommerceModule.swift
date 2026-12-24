@@ -5,7 +5,6 @@ import UIKit
 import ShowAudio
 
 private let removePromotionsProductId = "remove_promotions"
-// SwiftUI, which Expo brings along, has a Transaction of its own, so the store's one is always named in full.
 private typealias StoreSnapshot = [String: Any]
 
 private enum CommerceError: LocalizedError {
@@ -53,6 +52,7 @@ private final class StoreLifetime: @unchecked Sendable {
   private var interactive: UUID?
   private var updates: Task<Void, Never>?
   private var reconciling = false
+  // SwiftUI, which Expo brings along, has a Transaction of its own, so the store's one is always named in full.
   private var deliveries: [String: StoreKit.Transaction] = [:]
   private var completing = Set<String>()
   private var completedTransactions = Set<UInt64>()
