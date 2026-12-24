@@ -1920,17 +1920,7 @@ public final class ShowAudioModule: Module {
          let outgoing = cues[voice.cueId], outgoing["crossfadeEnabled"] as? Bool == true,
          let incoming = cues[cueOrder[selectedIndex + 1]], incoming["autoPlay"] as? Bool == true,
          (duration - position) / voice.playbackRate <= number(incoming, "preWaitMs").doubleValue + number(outgoing, "crossfadeMs", default: 2000).doubleValue { advanceOms() }
-      if now - voice.lastProgressEventAt >= 0.1 {
-        voice.lastProgressEventAt = now
-        emit([
-          "type": "PROGRESS",
-          "cueId": voice.cueId,
-          "voiceId": voice.id,
-          "mainTransport": voice.mainTransport,
-          "positionMs": position,
-          "durationMs": duration,
-        ])
-      }
+      if now - voice.lastProgressEventAt >= 0.1 { emitProgress(voice, position: position, at: now) }
     }
     emitRunState()
 
@@ -1938,6 +1928,18 @@ public final class ShowAudioModule: Module {
       stopProgressTimer()
       emitStateAfterVoiceChange()
     }
+  }
+
+  private func emitProgress(_ voice: Voice, position: Double, at now: TimeInterval) {
+    voice.lastProgressEventAt = now
+    emit([
+      "type": "PROGRESS",
+      "cueId": voice.cueId,
+      "voiceId": voice.id,
+      "mainTransport": voice.mainTransport,
+      "positionMs": position,
+      "durationMs": Double(voice.trimEndFrame - voice.trimStartFrame) / voice.file.processingFormat.sampleRate * 1_000,
+    ])
   }
 
   private func shapedProgress(_ progress: Double, curve: String, fadingDown: Bool) -> Float {
@@ -2068,6 +2070,8 @@ public final class ShowAudioModule: Module {
       scheduleVoice(voice, from: max(voice.trimStartFrame, target))
       scheduleAutomaticFadeOutIfNeeded(voice, startingFrame: max(voice.trimStartFrame, target))
       if !paused { voice.player.play() }
+      // The clock below reports only while the song runs. A jump in a paused rehearsal has to show where it went by itself.
+      else if !previewMode { emitProgress(voice, position: placeMs(voice), at: monotonicNow) }
     }
     return true
   }

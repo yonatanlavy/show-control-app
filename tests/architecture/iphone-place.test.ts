@@ -19,4 +19,12 @@ describe('the place of a song on iPhone', () => {
     // Where playback once began is never taken for where it is.
     expect(ios).not.toMatch(/Double\(\S*playbackStartFrame - \S*trimStartFrame\)/)
   })
+  it('is shown at once after a jump in a paused rehearsal', () => {
+    // The running clock stays silent in a pause, so the jump itself has to say where it went.
+    expect(between(ios, 'private func tickProgressClock(', 'private func emitProgress(')).toContain('guard !paused else { return }')
+    const seek = between(ios, 'private func seek(_ command:', '// MARK: - Scheduling and selection')
+    const shown = seek.indexOf('else if !previewMode { emitProgress(voice, position: placeMs(voice), at: monotonicNow) }')
+    expect(shown).toBeGreaterThan(seek.indexOf('scheduleVoice(voice, from:')); expect(seek.slice(0, shown)).toMatch(/if !paused \{ voice\.player\.play\(\) \}\s*\/\/[^\n]*\n\s*$/)
+    expect(between(ios, 'private func emitProgress(', 'private func shapedProgress(')).toContain('"type": "PROGRESS"')
+  })
 })
