@@ -1,0 +1,48 @@
+import { fetch as expoFetch } from 'expo/fetch';
+import ShowAudio from '../../modules/show-audio';
+import { resolveVoiceDirector } from '../../src/voice';
+
+const MODEL_BYTES = 147951465;
+const mockFiles = new Map<string, number>();
+jest.mock('expo-file-system', () => ({
+  Paths: { document: 'file:///documents' },
+  Directory: class { create() { /* The folder is not under test. */ } },
+  File: class {
+    readonly name: string;
+    constructor(...parts: unknown[]) { this.name = String(parts.at(-1)); }
+    get uri() { return `file:///documents/speech-models/${this.name}`; }
+    get exists() { return mockFiles.has(this.name); }
+    get size() { return mockFiles.get(this.name) ?? 0; }
+    create() { mockFiles.set(this.name, 0); }
+    delete() { mockFiles.delete(this.name); }
+    open() { return { writeBytes: (bytes: { length: number }) => { mockFiles.set(this.name, this.size + bytes.length); }, close: () => undefined }; }
+    move(destination: { name: string }) { mockFiles.set(destination.name, this.size); this.delete(); }
+  },
+}));
+jest.mock('expo/fetch', () => ({ fetch: jest.fn() }));
+jest.mock('../../modules/show-audio', () => ({ __esModule: true, default: { sha256File: jest.fn() } }));
+jest.mock('../../modules/show-voice', () => ({ VoiceNative: { getStatus: async () => ({ available: true, armed: false, modelReady: false, calibrated: false, detail: '' }) } }));
+const fetchModel = jest.mocked(expoFetch);
+/** Answers with these reads, one after the other; a number is that many bytes. */
+const answer = (...reads: (number | Promise<never>)[]) => fetchModel.mockResolvedValueOnce({ ok: true, body: { getReader: () => ({
+  read: () => { const next = reads.shift(); return next === undefined ? Promise.resolve({ done: true }) : typeof next === 'number' ? Promise.resolve({ done: false, value: { length: next } }) : next; },
+  cancel: () => Promise.resolve(), releaseLock: () => undefined,
+}) } } as never);
+const failure = (work: Promise<unknown>) => work.then(() => { throw new Error('It did not fail'); }, (error: Error) => error);
+
+beforeEach(() => { jest.clearAllMocks(); mockFiles.clear(); jest.mocked(ShowAudio.sha256File).mockResolvedValue('not the model'); });
+
+describe('cancelling the speech download', () => {
+  it('ends quietly, as every other cancelled task does', async () => {
+    const cancel = new AbortController();
+    answer(1_000, new Promise<never>(() => undefined));
+    const ended = failure(resolveVoiceDirector().downloadModel(cancel.signal));
+    await Promise.resolve(); cancel.abort();
+    // The app shows an error with Retry for any failure that does not carry this name.
+    expect((await ended).name).toBe('AbortError');
+    const late = new AbortController();
+    answer(MODEL_BYTES);
+    jest.mocked(ShowAudio.sha256File).mockImplementationOnce(async () => { late.abort(); return '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe'; });
+    expect((await failure(resolveVoiceDirector().downloadModel(late.signal))).name).toBe('AbortError');
+  });
+});
