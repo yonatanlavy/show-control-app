@@ -27,9 +27,19 @@ describe('iPhone fades', () => {
   it('go on when the place is moved in a rehearsal, as on Android', () => {
     expect(between(ios, 'private func isFadingOut(', '\n')).toContain('voice.envelope.map { $0.to < $0.from } ?? false')
     const seek = between(ios, 'private func seek(_ command:', '// MARK: - Scheduling and selection')
-    expect(seek).toContain('if !isFadingOut(voice) { cancelGainEnvelope(voice, settingGainTo: 1) }'); expect(seek.split('cancelGainEnvelope(')).toHaveLength(2)
+    expect(seek).toMatch(/let leaving = isFadingOut\(voice\)\s*if !leaving \{ cancelGainEnvelope\(voice, settingGainTo: 1\) \}/); expect(seek.split('cancelGainEnvelope(')).toHaveLength(2)
     // The jump plans the song's own fade again, but never on top of the one that is running.
     expect(between(ios, 'private func scheduleAutomaticFadeOutIfNeeded(', 'private func enqueueLoopSegment(')).toContain('if let active = voice.envelope, active.to < active.from { return }')
+  })
+  it('let a song come in again when the place is moved into its fade-in', () => {
+    const fadeIn = between(ios, 'private func startFadeIn(', 'private func scheduleAutomaticFadeOutIfNeeded(')
+    expect(fadeIn).toContain('let elapsedMs = min(voice.fadeInMs, position / voice.playbackRate)'); expect(fadeIn).toContain('from: Float(elapsedMs / voice.fadeInMs),')
+    const seek = between(ios, 'private func seek(_ command:', '// MARK: - Scheduling and selection')
+    const again = seek.indexOf('if !leaving, voice.endBehavior != "loop" { startFadeIn(voice, atMs: placeMs(voice)) }')
+    // After the new place is known, and before the fade-out is planned, which begins after the fade-in.
+    expect(again).toBeGreaterThan(seek.indexOf('scheduleVoice(voice, from:')); expect(seek.indexOf('scheduleAutomaticFadeOutIfNeeded(voice,')).toBeGreaterThan(again)
+    // The start of a song and a kept place use the same rule as before.
+    expect(between(ios, 'private func startAudio(', 'private func scheduleVoice(')).toMatch(/voice\.fadeInMs = rawFadeInMs\s*startFadeIn\(voice, atMs: startAt\)/)
   })
   it('keep the name of the song when Fade out all is pressed again', () => {
     const panic = between(ios, 'private func panicFade(', 'private func fadeVoices(')

@@ -58,6 +58,7 @@ private final class Voice {
   var envelopeGeneration = 0
   var envelopeCompletion: DispatchWorkItem?
   var cueFadeOutStarted = false
+  var fadeInMs: Double = 0
   var lastProgressEventAt: TimeInterval = 0
   /// iOS stops the render clock before reporting an interruption, and a paused player has no time of its own.
   var lastPositionMs: Double?
@@ -1403,19 +1404,8 @@ public final class ShowAudioModule: Module {
         fault("TIMING_INVALID", "The audio cue contains an invalid fade-in duration.")
         return false
       }
-      // A continued cue picks its fade-in up where it was; past it, full level.
-      let fadeElapsedMs = min(rawFadeInMs, startAt / rate)
-      let fadeInMs = rawFadeInMs - fadeElapsedMs
-      if fadeInMs > 0 {
-        scheduleGainEnvelope(
-          voice,
-          milliseconds: fadeInMs,
-          from: Float(fadeElapsedMs / rawFadeInMs),
-          to: 1,
-          curve: voice.fadeCurve,
-          stopAtEnd: false
-        )
-      }
+      voice.fadeInMs = rawFadeInMs
+      startFadeIn(voice, atMs: startAt)
       scheduleAutomaticFadeOutIfNeeded(voice, startingFrame: startFrame)
 
       // A play request precedes rendering. Announce the first actual player render,
@@ -1484,6 +1474,20 @@ public final class ShowAudioModule: Module {
       }
     }
 
+  }
+
+  /// A cue that begins, continues or is moved into the middle of its fade-in picks it up there; past it, full level.
+  private func startFadeIn(_ voice: Voice, atMs position: Double) {
+    let elapsedMs = min(voice.fadeInMs, position / voice.playbackRate)
+    guard voice.fadeInMs > elapsedMs else { return }
+    scheduleGainEnvelope(
+      voice,
+      milliseconds: voice.fadeInMs - elapsedMs,
+      from: Float(elapsedMs / voice.fadeInMs),
+      to: 1,
+      curve: voice.fadeCurve,
+      stopAtEnd: false
+    )
   }
 
   private func scheduleAutomaticFadeOutIfNeeded(
@@ -2079,8 +2083,11 @@ public final class ShowAudioModule: Module {
       voice.playbackGeneration += 1
       voice.player.stop()
       // A fade-out by GO, Back or Fade out all goes on over the jump. Without it the song would come back at full level and never leave.
-      if !isFadingOut(voice) { cancelGainEnvelope(voice, settingGainTo: 1) }
+      let leaving = isFadingOut(voice)
+      if !leaving { cancelGainEnvelope(voice, settingGainTo: 1) }
       scheduleVoice(voice, from: max(voice.trimStartFrame, target))
+      // Nobody knows how often a loop has repeated, and after the first time it has no fade-in any more.
+      if !leaving, voice.endBehavior != "loop" { startFadeIn(voice, atMs: placeMs(voice)) }
       scheduleAutomaticFadeOutIfNeeded(voice, startingFrame: max(voice.trimStartFrame, target))
       if !paused { voice.player.play() }
       // The clock below reports only while the song runs. A jump in a paused rehearsal has to show where it went by itself.
