@@ -69,9 +69,13 @@ export function AssistantScreen() {
   const perform = async (work: (signal: AbortSignal) => Promise<void>) => {
     // Every control that starts a request is disabled while one runs; a tap that lands before that rerender must not send a second paid request.
     if (cancellationRef.current) return
-    const operation = new AbortController(); cancellationRef.current = operation; setWorking(true); setResult(null); setProgress(null)
-    // A failed or cancelled operation must not leave a stale "Sending request"/"Generating" live status.
-    await runTask(async () => { try { await work(operation.signal) } catch (error) { if (cancellationRef.current === operation) setProgress(null); throw error } finally { if (cancellationRef.current === operation) { setWorking(false); cancellationRef.current = null } } })
+    // Retry in the notice runs this same work again, so each run owns its Cancel key and closes the others.
+    await runTask(async () => {
+      if (cancellationRef.current) return null
+      const operation = new AbortController(); cancellationRef.current = operation; setWorking(true); setResult(null); setProgress(null)
+      // A failed or cancelled operation must not leave a stale "Sending request"/"Generating" live status.
+      try { return await work(operation.signal) } catch (error) { if (cancellationRef.current === operation) setProgress(null); throw error } finally { if (cancellationRef.current === operation) { setWorking(false); cancellationRef.current = null } }
+    })
   }
   // Every request stands alone at the provider, so an answer goes back with all that was said before it, the question too.
   const submit = (text = prompt) => { void perform(async (signal) => {
@@ -107,7 +111,7 @@ export function MusicScreen() {
   const lengthValid = /^\d+$/.test(lengthText) && request.lengthSeconds >= 3 && request.lengthSeconds <= 600
   if (!show || !set) return <EmptySelection />
   // Each request spends the creator's own provider credit; a second tap before `working` rerenders must not start another.
-  const generate = () => { if (cancellationRef.current) return; const operation = new AbortController(); cancellationRef.current = operation; setWorking(true); setProgress(null); void runTask(async () => { try {
+  const generate = () => { if (cancellationRef.current) return; void runTask(async () => { if (cancellationRef.current) return null; const operation = new AbortController(); cancellationRef.current = operation; setWorking(true); setProgress(null); try {
     const prompt = [request.purpose, request.style, request.description ?? ''].filter(Boolean).join('\n').slice(0, 8000) || t('music.title'); const beforeRevisionId = show.revisionId
     await library.recordPrompt(show.id, { prompt, response: t('progress.generating'), kind: 'generateMusic', beforeRevisionId })
     if (operation.signal.aborted) return null
