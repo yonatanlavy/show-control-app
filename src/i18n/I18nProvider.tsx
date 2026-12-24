@@ -19,10 +19,8 @@ export function I18nProvider({ children }: PropsWithChildren) {
     locale,
     isRTL: locale === 'he' || locale === 'ar',
     setLocale,
-    t: (key, params = {}) => Object.entries(params).reduce(
-      (text, [name, replacement]) => text.replaceAll(`{${name}}`, String(replacement)),
-      messages[locale][key],
-    ),
+    // One pass over our own sentence. What goes in is a performer's own name, which may itself hold "$&" or "{count}".
+    t: (key, params = {}) => messages[locale][key].replace(/\{(\w+)\}/g, (gap, name: string) => Object.hasOwn(params, name) ? String(params[name]) : gap),
   }), [locale])
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>
 }
