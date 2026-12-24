@@ -17,6 +17,10 @@ export function newAudioCue(assetId: string, name: string, id: IdFactory): Audio
   return { id: id(), type: 'audio', name: checkedName(name), tags: [], mediaAssetId: assetId,
     trimInMs: 0, ...SONG_DEFAULTS };
 }
+/** A sound shorter than its two fades is an effect, not music: under a song's soft start a 0.2 s hit never gets louder than a whisper. */
+export function fittingFades(cue: AudioCue, durationMs: number): AudioCue {
+  return cue.fadeInMs + cue.fadeOutMs < durationMs ? cue : { ...cue, fadeInMs: 0, fadeOutMs: Math.floor(durationMs / 10) };
+}
 export function editSet(show: Show, setId: string, edit: (set: ShowSet) => ShowSet): Show {
   if (!show.sets.some((set) => set.id === setId)) throw new Error('Set does not exist.');
   return { ...show, sets: show.sets.map((set) => set.id === setId ? edit(copyDocument(set)) : set) };

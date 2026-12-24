@@ -11,7 +11,7 @@ import { importCancelled, MediaImportTransaction, type PickedMedia } from '../st
 import { inspectStagedFile } from '../storage/staged-inspection';
 import { cleanupAbandonedStaging, ensureLibraryDirectories, ExpoMediaFiles, libraryDirectory, pickMedia, pickMediaFiles, releasePickedCopy, requireFreeSpace, sweepPickedCopies } from '../storage/media-files';
 import { configureLibraryBusyTimeout, fileInUse, listProfiles, migrateLibrary, portableSettings, readSetting, retryLibraryRead, saveTogether, SqliteMediaRepository, SqlitePromptRepository, SqliteShowRepository, writeSetting } from '../storage/sqlite';
-import { checkedName, copyDocument, duplicateSetDocument, duplicateShowDocument, editSet, exactOrder, newAudioCue, newShow, removeCueCascade, revised } from './operations';
+import { checkedName, copyDocument, duplicateSetDocument, duplicateShowDocument, editSet, exactOrder, fittingFades, newAudioCue, newShow, removeCueCascade, revised } from './operations';
 import { DEFAULT_LIBRARY_SETTINGS, type AssistantPromptInput, type AssistantPromptRecord, type LibrarySettings, type LibrarySnapshot, type LibraryStore, type RevisionHistoryCursor, type RevisionHistoryPage, type SongImportFailure, type SongImportOptions, type SongImportResult, type SongsImportOptions } from './types';
 import { validateLocalShow } from './validate';
 import { phoneLocale } from '../i18n/phone-locale';
@@ -256,7 +256,7 @@ class PersistentLibraryStore implements LibraryStore {
       const taken = Object.prototype.hasOwnProperty.call(current.media, prepared.id) && current.media[prepared.id]!.checksumSha256 !== prepared.checksumSha256;
       const asset = taken ? { ...prepared, id: `media-${prepared.checksumSha256}` } : prepared;
       const fresh = newAudioCue(asset.id, importedSongName(selected.displayName), randomUUID);
-      const cue = { ...fresh, ...(options?.applyPreset && options.category ? categoryPreset(options.category) : {}),
+      const cue = { ...fittingFades({ ...fresh, ...(options?.applyPreset && options.category ? categoryPreset(options.category) : {}) }, asset.durationMs),
         tags: [...categoryTags(fresh.tags, options?.category ? [options.category] : []), ...(options?.downloadId ? [`download:${options.downloadId}`] : [])],
         ...(options?.notes ? { notes: options.notes.slice(0, 8192) } : {}) };
       const show = { ...editSet(current, setId, (set) => ({ ...set, cueOrder: [...set.cueOrder, cue.id] })), media: { ...current.media, [asset.id]: asset }, cues: { ...current.cues, [cue.id]: cue } };
