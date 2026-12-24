@@ -196,6 +196,11 @@ describe('song studio editing and isolated audition', () => {
     await waitFor(() => expect(mockLibrary.waveform).toHaveBeenCalledTimes(2)); await waitFor(() => expect(screen.queryByText(messages.en['studio.waveformError'])).toBeNull())
     expect(mockApp.preview).not.toHaveBeenCalled()
   })
+  it('does not read the sound of a song that is only passed on the way, and reads each song once', async () => {
+    const passing = mount(); passing.unmount(); await act(async () => { await new Promise((resolve) => setTimeout(resolve, 260)) }); expect(mockLibrary.waveform).not.toHaveBeenCalled()
+    const first = mount(); expect(first.getByText(text('song.reading'))).toBeTruthy(); await waitFor(() => expect(first.queryAllByText(text('song.reading')).length).toBe(0)); first.unmount()
+    const again = mount(); expect(again.queryByText(text('song.reading'))).toBeNull(); expect(mockLibrary.waveform).toHaveBeenCalledTimes(1)
+  })
   it('disables audition and trim controls for a missing audio asset', () => {
     mockShow = { ...mockShow, media: {} }; const screen = mount()
     expect(screen.getByRole('button', { name: messages.en['song.play'] })).toBeDisabled()

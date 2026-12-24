@@ -219,3 +219,12 @@ All of this is automated evidence only; installed and physical-device verificati
 - **Songs that are separated wait:** moving, removing, copying or duplicating a song clears an automatic transition whose two songs are no longer neighbours.
 - **Several files, one trip:** `library.importSongs` adds them in file-name order, with one progress line and a list of the files that failed.
 - **Notices say what changed**, or do not appear. A routine save that is already visible on screen is silent.
+
+## The song page, 24 December
+
+- **Order:** name, play, picture, the two cuts, volume, trim, speed. Play, the picture and the volume fit a 360 × 640 screen without scrolling. The top of the page is the same on all three tabs.
+- **Cut by ear:** Start here and End here act on the place under the head and sit in the picture's own direction, start on the left, in every language. After End here the head waits just before the new end and the key says Play the ending. Exact times, 0.1 s steps and the way back to the whole song are in the closed Trim row.
+- **Volume is a fader:** −40 to +6 dB across the track, finer near the top, silence at the far end, 0.5 dB a press. A saved level outside that range stays until someone changes it. A line under it compares the song with a new one.
+- **Heard at once:** volume and speed go to the audition while the finger moves (`setPreviewLevels`). Where the native module cannot do that, the audition starts again in place, at most four times a second, always ending on the last value. A name or a colour never restarts it.
+- **Saves itself:** a slider writes once when it settles, words and times when typing ends, on another tab or on the way out. Back waits for a running save. A failed save keeps the words, shows the saved level again, and offers Retry; leaving then asks. A cut still stops the audition before it is written.
+- **Running place:** `previewPosition` moves ten times a second for the picture alone. `previewState` changes only when the audition starts, pauses, stops or changes song. Do not read a running time from it.

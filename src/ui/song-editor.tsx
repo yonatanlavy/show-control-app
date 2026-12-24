@@ -358,13 +358,18 @@ export function SongEditor({ cue, show, set, section, onSection, onOpenSong, onC
   const fades = t('song.fadesSummary', { in: time(draft.fadeInMs), out: time(draft.fadeOutMs) })
   const color = canonicalColor(draft.colorToken); const categories = songCategories(draft)
 
+  // Large text stacks the tabs. They scroll away then, so the song keeps the screen.
+  const bigText = viewport.fontScale > font.scale.stageMax
+  const tabs = keyboardVisible ? null : <Segments keepInline={viewport.width > viewport.height} options={(['audio', 'playback', 'details'] as const).map((value) => ({ value, label: t(`use.editor.${value}`) }))} selected={section} onChange={(value) => { commit(); onSection(value); scroll.current?.scrollTo({ y: 0, animated: false }) }} />
+
   return <ScrollView ref={scroll} testID="song-editor-scroll" style={uiStyles.grow} contentContainerStyle={[uiStyles.gap, { paddingBottom: space.xl }]} stickyHeaderIndices={[0]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
     <View style={{ gap: space.xs, backgroundColor: colors.canvas, paddingBottom: space.xxs }}>
       <View style={[uiStyles.row, { gap: space.xxs }]}><View style={{ marginStart: -space.sm }}><IconButton label={t('workflow.backPlaylist')} icon="back" disabled={blocked} onPress={() => requestLeave(onClose)} /></View>
         <View style={uiStyles.grow}><AppText tone="label" numberOfLines={1} maxFontSizeMultiplier={font.scale.stageMax}>{t(orderedSong ? 'song.place' : 'song.hitPlace', { number: numbers.format(order.indexOf(cue.id) + 1), count: numbers.format(order.length) })}</AppText><Badge label={t(failure || dirty && !saving ? 'studio.notSaved' : saving || libraryState.saving ? 'studio.saving' : 'studio.saved')} tone={failure || dirty && !saving ? 'warning' : saving || libraryState.saving ? 'neutral' : 'success'} /></View>
         {editable.length > 1 ? ([['previous', -1], ['next', 1]] as const).map(([direction, step]) => { const id = neighbour(step); return <IconButton key={direction} label={t(direction === 'next' ? 'editor.nextSong' : 'editor.previousSong') + (id ? ` · ${show.cues[id]!.name}` : '')} icon={direction === 'next' ? 'down' : 'up'} disabled={!id || blocked} onPress={() => { if (id) requestLeave(() => onOpenSong(id)) }} /> }) : null}</View>
-      {!keyboardVisible ? <Segments keepInline={viewport.width > viewport.height} options={(['audio', 'playback', 'details'] as const).map((value) => ({ value, label: t(`use.editor.${value}`) }))} selected={section} onChange={(value) => { commit(); onSection(value); scroll.current?.scrollTo({ y: 0, animated: false }) }} /> : null}
+      {bigText ? null : tabs}
     </View>
+    {bigText ? tabs : null}
     <View style={[uiStyles.row, { gap: space.md }]}><CoverTile title={savedCue.name} uri={artwork?.localUri} /><AppText accessibilityRole="header" accessibilityLabel={draft.name || cue.name} tone="heading" numberOfLines={2} maxFontSizeMultiplier={font.scale.stageMax} style={uiStyles.grow}>{draft.name || cue.name}</AppText></View>
     {failure ? <StatusBanner title={t('studio.notSaved')} body={t('editor.savedError')} tone="warning"><Button label={t('common.retry')} disabled={blocked} onPress={retry} />{failure.reason ? <Disclosure title={t('common.diagnostics')}><AppText selectable tone="caption">{failure.reason}</AppText></Disclosure> : null}</StatusBanner> : null}
     {/* On its own tab the field, or the row it is folded into, says what is wrong. A notice above it would push it away. */}
