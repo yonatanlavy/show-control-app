@@ -33,7 +33,16 @@ internal class PcmGainEnvelopeProcessor(private val interruptionGate: AudioInter
     val fadeOutStartMs: Long?,
     val fadeOutDurationMs: Long,
     val curve: Curve,
-  )
+    /** A changed level slides in from the old one, because a step would click. */
+    val previousGain: Float = baseGain,
+    val changedAtFrame: Long = 0,
+  ) {
+    fun gainAt(renderFrame: Long, sampleRate: Long): Float {
+      if (previousGain == baseGain) return baseGain
+      val progress = ((renderFrame - changedAtFrame).toFloat() / (LEVEL_SLIDE_MS * sampleRate / 1_000).coerceAtLeast(1)).coerceIn(0f, 1f)
+      return previousGain + (baseGain - previousGain) * progress
+    }
+  }
 
   private data class LiveEnvelope(
     val startFrame: Long,
@@ -86,6 +95,22 @@ internal class PcmGainEnvelopeProcessor(private val interruptionGate: AudioInter
     looped.set(false)
     liveEnvelope.getAndSet(null)?.completion?.set(null)
     emergencyMuted.set(false)
+  }
+
+  /** New loudness and speed for a song that is already heard. Its place, its loop and a running fade stay as they are. */
+  fun changeCueLevels(baseGain: Float, fadeInMs: Long, fadeOutStartMs: Long?, fadeOutDurationMs: Long, rate: Double) {
+    require(rate.isFinite() && rate in 0.7..2.0)
+    val before = timeline.get()
+    val frame = renderedFrames.get()
+    playbackRate.set(rate)
+    timeline.set(before.copy(
+      baseGain = baseGain.coerceIn(0f, MAX_GAIN),
+      fadeInMs = (fadeInMs.coerceAtLeast(0) * rate).roundToLong(),
+      fadeOutStartMs = fadeOutStartMs?.coerceAtLeast(0),
+      fadeOutDurationMs = (fadeOutDurationMs.coerceAtLeast(0) * rate).roundToLong(),
+      previousGain = before.gainAt(frame, configuredSampleRate.get().coerceAtLeast(1)),
+      changedAtFrame = frame,
+    ))
   }
 
   fun restartCueTimeline() {
@@ -200,7 +225,7 @@ internal class PcmGainEnvelopeProcessor(private val interruptionGate: AudioInter
       )
     }
 
-    return (cueTimeline.baseGain * cueMultiplier * multiplierAt(renderFrame, liveEnvelope.get()))
+    return (cueTimeline.gainAt(renderFrame, sampleRate) * cueMultiplier * multiplierAt(renderFrame, liveEnvelope.get()))
       .coerceIn(0f, MAX_GAIN)
   }
 
@@ -239,5 +264,6 @@ internal class PcmGainEnvelopeProcessor(private val interruptionGate: AudioInter
   private companion object {
     const val NO_PENDING_SEEK = -1L
     const val MAX_GAIN = 4f
+    const val LEVEL_SLIDE_MS = 20L
   }
 }

@@ -31,6 +31,12 @@
     check(progress && progress.positionMs >= 6000 && progress.positionMs < 9000, 'Preview position was not absolute source time');
     check(!events.some((event) => event.type === 'RUN_STATE' || event.type === 'VOICE_START'), 'Preview leaked live transport events');
     assertions.push('Immediate isolated preview; absolute trimmed source progress; no Run events');
+    const beforeLevels = latest();
+    check(await audio.setPreviewLevels(-90, 1) === true, 'A running preview refused a new level and speed');
+    await wait(250);
+    check(latest().generation === beforeLevels.generation && latest().phase === 'playing' && latest().positionMs > beforeLevels.positionMs && latest().positionMs < beforeLevels.positionMs + 900, 'New levels restarted the preview or lost its place');
+    check(await audio.setPreviewLevels(-96, 2) === true, 'The preview refused its saved level and speed');
+    assertions.push('New level and speed without a restart');
 
     await audio.pausePreview(); await wait(120);
     const paused = latest(); check(paused?.phase === 'paused', 'Native preview did not pause');

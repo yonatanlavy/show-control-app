@@ -48,8 +48,9 @@ private final class Voice {
   let mainTransport: Bool
   let belongsToMainSequence: Bool
   let rootEpoch: Int?
-  let baseGainDb: Float
-  let playbackRate: Double
+  // Only an audition in the editor changes these while it is heard.
+  var baseGainDb: Float
+  var playbackRate: Double
 
   var playbackStartFrame: AVAudioFramePosition
   var playbackGeneration = 0
@@ -411,6 +412,9 @@ public final class ShowAudioModule: Module {
     }
     AsyncFunction("pausePreview") { try self.commandQueue.sync { try self.setPreviewPaused(true) } }
     AsyncFunction("resumePreview") { try self.commandQueue.sync { try self.setPreviewPaused(false) } }
+    AsyncFunction("setPreviewLevels") { (gainDb: Double, playbackRate: Double) -> Bool in
+      try self.commandQueue.sync { try self.setPreviewLevels(gainDb: gainDb, playbackRate: playbackRate) }
+    }
     AsyncFunction("stopPreview") { self.commandQueue.sync { if self.previewMode { self.shutdownInternal(); self.previewMode = false } } }
 
     OnDestroy {
@@ -2851,6 +2855,27 @@ public final class ShowAudioModule: Module {
     if shouldPause && !paused { pauseAll(userInitiated: true) }
     else if !shouldPause && paused, !resumeAll() { throw error(24, "Cannot resume preview") }
     emitPreviewState()
+  }
+
+  /// The editor's loudness and speed, heard at once in the audition that is playing or paused. False when there is none.
+  private func setPreviewLevels(gainDb: Double, playbackRate: Double) throws -> Bool {
+    guard !prepared || previewMode else { throw error(20, "Disarm before auditioning edits") }
+    guard previewMode, let voice = voices.values.first else { return false }
+    guard gainDb.isFinite, playbackRate.isFinite, (0.7...2).contains(playbackRate) else { throw error(22, "The audition needs a finite level and a speed from 0.7 to 2") }
+    let position = playbackPositionMs(voice) ?? voice.lastPositionMs ?? 0
+    // A running fade is scheduled in decibels and at the old speed. Hold it where it is, as Pause does, and let the rest run on.
+    if !paused { freezeGainEnvelope(voice) }
+    let level = voice.envelope?.from ?? currentEnvelopeGain(voice, at: monotonicNow)
+    voice.baseGainDb = Float(min(24, max(-96, gainDb)))
+    voice.playbackRate = playbackRate
+    voice.slot.timePitch.rate = Float(playbackRate)
+    setGainImmediately(voice, linearGain: level)
+    if !paused {
+      resumeGainEnvelope(voice)
+      let frame = voice.trimStartFrame + AVAudioFramePosition(position * voice.file.processingFormat.sampleRate / 1_000)
+      scheduleAutomaticFadeOutIfNeeded(voice, startingFrame: min(voice.trimEndFrame - 1, frame))
+    }
+    return true
   }
 
   private func emitPreviewState() {

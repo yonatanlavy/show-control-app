@@ -23,6 +23,7 @@ type RawModule = {
   seekPreview(positionMs: number): Promise<void>;
   pausePreview(): Promise<void>;
   resumePreview(): Promise<void>;
+  setPreviewLevels?(gainDb: number, playbackRate: number): Promise<boolean>;
   stopPreview(): Promise<void>;
   addListener(eventName: 'onEngineEvent', listener: (event: EngineEvent) => void): Subscription;
 };
@@ -106,6 +107,12 @@ export default {
   },
   pausePreview: () => required().pausePreview(),
   resumePreview: () => required().resumePreview(),
+  /** New loudness and speed for the audition that is playing or paused, without starting it again. False when nothing was changed: no audition, or a build that predates this. */
+  setPreviewLevels: ({ gainDb, playbackRate }: { gainDb: number; playbackRate: number }): Promise<boolean> => {
+    const native = required();
+    if (!Number.isFinite(gainDb) || !Number.isFinite(playbackRate)) return Promise.reject(new Error('Cannot audition a non-finite level or speed.'));
+    return native.setPreviewLevels?.(gainDb, playbackRate) ?? Promise.resolve(false);
+  },
   stopPreview: () => required().stopPreview(),
   addListener: (listener: (event: EngineEvent) => void) => required().addListener('onEngineEvent', listener),
 };

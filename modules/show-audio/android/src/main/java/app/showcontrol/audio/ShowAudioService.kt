@@ -973,6 +973,22 @@ class ShowAudioService : MediaSessionService() {
     }
   }
 
+  /** The editor's loudness and speed, heard at once in the audition that is playing or paused. False when there is none. */
+  internal fun setPreviewLevels(gainDb: Double, playbackRate: Double, resolve: (Boolean) -> Unit, reject: (String, String) -> Unit) {
+    if (destroyed || !commands.post {
+      if (prepared != null && !previewMode) { main.post { reject("PREVIEW_FAILED", "Disarm before auditioning edits.") }; return@post }
+      val voice = if (previewMode) voices.values.firstOrNull() else null
+      if (voice == null) { main.post { resolve(false) }; return@post }
+      try {
+        require(gainDb.isFinite() && playbackRate.isFinite() && playbackRate in 0.7..2.0) { "The audition needs a finite level and a speed from 0.7 to 2." }
+        val cue = voice.cue.copy(gain = cueGain(gainDb), playbackRate = playbackRate)
+        voice.envelope.changeCueLevels(cue.gain, cue.fadeInMs, fadeOutStart(cue), cue.fadeOutMs, playbackRate)
+        voice.player.playbackParameters = PlaybackParameters(playbackRate.toFloat(), 1f)
+        main.post { resolve(true) }
+      } catch (error: Exception) { main.post { reject("PREVIEW_FAILED", error.message ?: "Cannot change the audition.") } }
+    }) main.post { resolve(false) }
+  }
+
   internal fun stopPreview(resolve: () -> Unit) {
     if (destroyed || !commands.post {
       if (previewMode || shutdownRequested) shutdownOnCommands(resolve) { _, _ -> main.post(resolve) }
@@ -1740,19 +1756,19 @@ class ShowAudioService : MediaSessionService() {
     }
   }
 
+  private fun fadeOutStart(cue: AudioCueSpec): Long? {
+    val effectiveDurationMs = ((cue.trimOutMs ?: cue.sourceDurationMs) - cue.trimInMs).coerceAtLeast(0)
+    if (cue.endBehavior == "loop" || cue.fadeOutMs <= 0 || effectiveDurationMs <= 0) return null
+    return (effectiveDurationMs - (cue.fadeOutMs * cue.playbackRate).toLong()).coerceAtLeast(0)
+  }
+
   /** Quiet players stay outside active voices, events, visuals and system clocks. */
   private fun createVoice(cue: AudioCueSpec, origin: TriggerOrigin, rootEpoch: Long?, voiceId: String = UUID.randomUUID().toString()): Voice {
     val envelope = PcmGainEnvelopeProcessor(interruptionGate)
-    val effectiveDurationMs = ((cue.trimOutMs ?: cue.sourceDurationMs) - cue.trimInMs).coerceAtLeast(0)
-    val fadeOutStart = if (cue.endBehavior != "loop" && cue.fadeOutMs > 0 && effectiveDurationMs > 0) {
-      (effectiveDurationMs - (cue.fadeOutMs * cue.playbackRate).toLong()).coerceAtLeast(0)
-    } else {
-      null
-    }
     envelope.configureCue(
       baseGain = cue.gain,
       fadeInMs = cue.fadeInMs,
-      fadeOutStartMs = fadeOutStart,
+      fadeOutStartMs = fadeOutStart(cue),
       fadeOutDurationMs = cue.fadeOutMs,
       curve = cue.curve,
       rate = cue.playbackRate,
@@ -3014,7 +3030,7 @@ class ShowAudioService : MediaSessionService() {
             trimInMs = cue.optLong("trimInMs", 0).coerceAtLeast(0),
             trimOutMs = cue.nullableLong("trimOutMs"),
             sourceDurationMs = media.optLong("durationMs", 0).coerceAtLeast(0),
-            gain = 10.0.pow(gainDb / 20.0).toFloat().coerceIn(0f, MAX_GAIN),
+            gain = cueGain(gainDb),
             fadeInMs = cue.optLong("fadeInMs", 0).coerceAtLeast(0),
             fadeOutMs = cue.optLong("fadeOutMs", 0).coerceAtLeast(0),
             curve = parseCurve(cue.optString("fadeCurve", "smooth")),
@@ -3098,6 +3114,8 @@ class ShowAudioService : MediaSessionService() {
     "tags" -> Selector.Tags(json.requireArray("tags").strings().toSet())
     else -> throw IllegalArgumentException("The cue selector is unsupported.")
   }
+
+  private fun cueGain(gainDb: Double): Float = 10.0.pow(gainDb / 20.0).toFloat().coerceIn(0f, MAX_GAIN)
 
   private fun parseCurve(value: String): PcmGainEnvelopeProcessor.Curve = when (value) {
     "linear" -> PcmGainEnvelopeProcessor.Curve.LINEAR
