@@ -189,16 +189,21 @@ export function AppProvider({ children }: PropsWithChildren) {
     setCriticalSessionActive(criticalPreparationRef.current || isCriticalShowSession(showSession.getState()))
     let previousNativeCue = showSession.getState().currentCueId
     let previousNativeSelection = showSession.getState().selectedCueId
+    let previousRefusal = ''
     const subscription = showSession.subscribe((next) => {
       setCriticalSessionActive(criticalPreparationRef.current || isCriticalShowSession(next)); if (sessionClock.accept(next)) setSession(next)
       const event = next.lastEvent
       const rootChanged = event?.type === 'RUN_STATE' && event.currentCueId !== previousNativeCue
       const selectionChanged = rootChanged || event?.type === 'RUN_STATE' && event.selectedCueId !== previousNativeSelection
       if (event?.type === 'RUN_STATE') { previousNativeCue = event.currentCueId; previousNativeSelection = event.selectedCueId }
+      // Native repeats its last refusal with every report until a song starts. Only a new one opens a notice the performer has closed.
+      const refusal = event?.type === 'RUN_STATE' ? event.phase !== 'interrupted' && event.transitionRefusal ? `${event.transitionRefusal.code}: ${event.transitionRefusal.message}` : '' : previousRefusal
+      const refusedAnew = refusal !== '' && refusal !== previousRefusal
+      previousRefusal = refusal
       if (event?.type === 'CAPACITY_REFUSAL') setError('CAPACITY_REFUSAL')
       // An effect that cannot be read must not send the performer to GO: the next song is fine.
       else if (event?.type === 'TRANSITION_REFUSED') setError(event.mainTransport === false ? `HIT_DECODE: ${event.code}` : 'TRANSITION_REFUSED')
-      else if (event?.type === 'RUN_STATE' && event.phase !== 'interrupted' && event.transitionRefusal) setError('TRANSITION_REFUSED')
+      else if (refusedAnew) setError('TRANSITION_REFUSED')
       else if (event?.type === 'RUN_STATE' && selectionChanged) {
         if (/^(TRANSITION_REFUSED$|CAPACITY_REFUSAL$|HIT_DECODE:)/.test(errorRef.current ?? '')) setError(null)
       }

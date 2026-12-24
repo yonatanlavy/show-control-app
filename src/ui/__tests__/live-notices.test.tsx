@@ -1,0 +1,56 @@
+import { act, render } from '@testing-library/react-native'
+import { useEffect } from 'react'
+import { AppState } from 'react-native'
+import type { EngineEvent, NativeRunState } from '../../audio'
+import { I18nProvider } from '../../i18n'
+import { DEFAULT_LIBRARY_SETTINGS } from '../../library/types'
+import { setCriticalSessionActive } from '../../runtime'
+import { tenSongs } from '../../../tests/support/ten-songs'
+import { AppProvider, useApp } from '../AppProvider'
+import { useTaskFeedback } from '../feedback'
+
+const mockAudioListeners = new Set<(event: EngineEvent) => void>()
+const mockPrepare = jest.fn(); const mockShutdown = jest.fn(); const mockDispatch = jest.fn()
+let mockState: NativeRunState
+const mockEngine = { prepare: (...args: unknown[]) => mockPrepare(...args), dispatch: (...args: unknown[]) => mockDispatch(...args), shutdown: () => mockShutdown(), getState: async () => mockState,
+  subscribe: (listener: (event: EngineEvent) => void) => { mockAudioListeners.add(listener); return { remove: () => { mockAudioListeners.delete(listener) } } } }
+const mockLibrary = { status: 'ready', saving: false, shows: [tenSongs], selectedShowId: tenSongs.id, selectedSetId: 'set-ten', controllerProfiles: [], settings: DEFAULT_LIBRARY_SETTINGS }
+jest.mock('../../audio', () => ({ ...jest.requireActual('../../audio'), resolveNativeAudioEngine: () => ({ available: true, engine: mockEngine }) }))
+jest.mock('../../library', () => ({ createLibraryStore: () => ({ getSnapshot: () => mockLibrary, subscribe: () => () => undefined, initialize: async () => undefined, clearError: () => undefined }) }))
+jest.mock('../../../modules/show-audio', () => ({ __esModule: true, default: { availability: () => ({ available: true }), addListener: () => ({ remove: () => undefined }), stopPreview: async () => undefined } }))
+jest.mock('../../../modules/show-controller', () => ({ __esModule: true, default: { isAvailable: () => false } }))
+jest.mock('../../../modules/show-voice', () => ({ VoiceNative: { getStatus: async () => ({ available: false }), subscribe: () => ({ remove: () => undefined }), disarm: async () => undefined } }))
+jest.mock('../../../modules/show-visual', () => ({ __esModule: true, default: { configure: async () => undefined } }))
+jest.mock('../../music/downloads', () => ({ MusicDownloads: { recover: async () => undefined } }))
+
+let app: ReturnType<typeof useApp>; let notices: ReturnType<typeof useTaskFeedback>
+function Probe() { const value = useApp(); const feedback = useTaskFeedback(); useEffect(() => { app = value; notices = feedback }, [value, feedback]); return null }
+const emit = (...events: EngineEvent[]) => act(() => { for (const event of events) mockAudioListeners.forEach((listener) => listener(event)) })
+const playing = (index: number, changes: Partial<NativeRunState> = {}): NativeRunState => ({ type: 'RUN_STATE', showId: tenSongs.id, setId: 'set-ten', revisionId: tenSongs.revisionId, generation: 4, transportMode: 'oms', sessionPurpose: 'rehearsal', phase: 'playing', selectedCueId: `song-${index}`, currentCueId: `song-${index}`, nextCueId: `song-${index + 1}`,
+  currentCueIndex: index - 1, nextCueIndex: index, activeVoiceCount: 1, mainSequenceVoiceCount: 1, hasPendingActions: false, transitionRefusal: null, countdownRemainingMs: 0, playbackRate: 1, ...changes })
+async function start() {
+  render(<I18nProvider><AppProvider><Probe /></AppProvider></I18nProvider>); await act(async () => undefined)
+  await act(async () => { expect(await app.beginRehearsal()).toBe(true) })
+  emit(playing(2))
+}
+beforeEach(() => {
+  jest.clearAllMocks(); mockAudioListeners.clear(); mockPrepare.mockReset().mockResolvedValue(undefined); mockShutdown.mockReset().mockResolvedValue(undefined); mockDispatch.mockReset().mockResolvedValue(undefined)
+  mockState = playing(1, { phase: 'ready', currentCueId: '', currentCueIndex: -1, nextCueId: 'song-2', nextCueIndex: 1, activeVoiceCount: 0, mainSequenceVoiceCount: 0, generation: 3 })
+  setCriticalSessionActive(false); Object.defineProperty(AppState, 'currentState', { configurable: true, value: 'active' })
+})
+afterEach(() => { setCriticalSessionActive(false) })
+
+describe('notices during a show', () => {
+  const refusal = { code: 'CAPACITY_REFUSAL', message: 'The incoming cue needs more free voice slots.' }
+  it('keeps a refused next song\'s notice closed once the performer closed it, and shows the next refusal', async () => {
+    await start()
+    emit({ type: 'TRANSITION_REFUSED', ...refusal, cueId: 'song-3' }, playing(2, { transitionRefusal: refusal }))
+    expect(notices.failure?.detail).toBe('TRANSITION_REFUSED')
+    act(() => notices.failure!.dismiss!()); expect(notices.failure).toBeNull()
+    // The song plays on and the phone repeats its last refusal with every report.
+    emit(playing(2, { transitionRefusal: { ...refusal } }), playing(2, { transitionRefusal: { ...refusal } }))
+    expect(notices.failure).toBeNull()
+    emit({ type: 'TRANSITION_REFUSED', ...refusal, cueId: 'song-3' }, playing(2, { transitionRefusal: { ...refusal } }))
+    expect(notices.failure?.detail).toBe('TRANSITION_REFUSED')
+  })
+})
