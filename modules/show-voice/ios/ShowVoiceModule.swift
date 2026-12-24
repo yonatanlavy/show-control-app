@@ -191,7 +191,7 @@ public final class ShowVoiceModule: Module {
     String(String.UnicodeScalarView(value.unicodeScalars.filter { $0.properties.generalCategory != .format }))
       .precomposedStringWithCompatibilityMapping.lowercased().folding(options: .diacriticInsensitive, locale: Locale(identifier: locale))
       .components(separatedBy: CharacterSet.punctuationCharacters.union(.symbols)).joined(separator: " ")
-      .components(separatedBy: .whitespacesAndNewlines).filter {!$0.isEmpty}.joined(separator: " ")
+      .components(separatedBy: .whitespacesAndNewlines).filter {!$0.isEmpty}.joined(separator: locale == "ja" ? "" : " ")
   }
   private func moment() -> SpeechMoment { SpeechMoment(generation: generation, song: selectedCue, commands: acceptedCommands) }
   private func recognized(_ text: String, confidence: Double, heard: SpeechMoment) {

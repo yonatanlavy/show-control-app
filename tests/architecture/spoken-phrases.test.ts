@@ -8,4 +8,7 @@ describe('phrases on iPhone', () => {
   it('lose the invisible direction marks a pasted phrase can carry', () => {
     expect(normalize).toContain('value.unicodeScalars.filter { $0.properties.generalCategory != .format }')
   })
+  it('are one run of letters in Japanese, which is written without spaces', () => {
+    expect(normalize).toContain('.joined(separator: locale == "ja" ? "" : " ")')
+  })
 })
