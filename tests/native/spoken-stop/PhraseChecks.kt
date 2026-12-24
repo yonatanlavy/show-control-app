@@ -35,6 +35,10 @@ internal fun phraseChecks() {
       // Two separate wishes in one sentence stay a riddle, and nothing happens.
       expect(listening("en", rule("lights", "GO"), rule("quiet", "STOP_ALL")).say("lights and quiet"))
     },
+    "two rules that want the same thing" to {
+      expect(listening("en", rule("stop now", "STOP_ALL"), rule("that's enough", "STOP_ALL")).say("Stop now, that's enough."), "STOP_ALL")
+      expect(listening("en", rule("stop now", "STOP_ALL"), rule("that's enough", "STOP_ALL", delayMs = 3_000)).say("Stop now, that's enough."))
+    },
   ).mapNotNull { (name, check) -> runCatching(check).exceptionOrNull()?.let { "$name: ${it.message}" }.also { println(if (it == null) "PASS spoken phrase: $name" else "FAIL spoken phrase: $it") } }
   check(missed.isEmpty()) { missed.joinToString("\n") }
 }

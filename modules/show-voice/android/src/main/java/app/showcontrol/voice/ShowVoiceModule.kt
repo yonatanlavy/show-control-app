@@ -181,7 +181,7 @@ internal object VoiceRuntime {
     val scoped = said.filter {it.first.optString("cueId").isNotEmpty()}; val matches = if (scoped.isNotEmpty()) scoped else said
     // "Stop the music" also holds the phrase "stop" of another rule. The longer one is what was said.
     val candidates = matches.filter { (_, words) -> matches.none { (_, longer) -> longer.length > words.length && whole(longer).contains(whole(words)) } }.map { it.first }
-    if (candidates.size != 1) { detail = "Ambiguous voice phrase; no command fired"; emit(); return }
+    if (candidates.distinctBy { "${it.getJSONObject("action")}:${it.optLong("delayMs")}" }.size != 1) { detail = "Ambiguous voice phrase; no command fired"; emit(); return }
     val now = SystemClock.elapsedRealtime(); if (now - lastActionMs < 2000) return
     val rule = candidates[0]; val command = JSONObject(rule.getJSONObject("action").toString())
     if (!phraseStillCounts(heard, moment(), command.getString("type"), rule.optLong("delayMs"))) return

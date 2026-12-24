@@ -24,4 +24,9 @@ describe('phrases on iPhone', () => {
     const recognized = between(voice, 'private func recognized(', 'private func runState(')
     expect(recognized).toContain('!matching.contains {$0.words.count > one.words.count && whole($0.words).contains(whole(one.words))}')
   })
+  it('of two rules that want the same thing are no riddle', () => {
+    const recognized = between(voice, 'private func recognized(', 'private func runState(')
+    for (const part of ['action?["type"]', 'action?["cueId"]', 'rule["delayMs"]']) expect(between(recognized, 'let wishes = Set(matches.map', '\n')).toContain(part)
+    expect(recognized).toContain('guard wishes.count == 1 else')
+  })
 })
