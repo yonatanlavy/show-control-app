@@ -224,7 +224,7 @@ function BuilderContent({ promotion }: { promotion?: ReactNode }) {
     const details = cue.type === 'audio' ? [listClock(playableDuration(cue, show.media[cue.mediaAssetId])), ...(speed === rate.format(1) ? [] : [speed + '×'])].join(' · ') : undefined
     const tag = canonicalColor(cue.colorToken) === 'none' ? undefined : <SongColor token={cue.colorToken} />
     const length = (asHit ? set.hitCueIds : set.cueOrder).length; const orderable = !filtering && !busy
-    return <CollectionRow numbered title={songTitle(cue.name, index + 1, !asHit && padded)} subtitle={details} leading={<View style={styles.rowLeading}><RowPlace index={index}>{(place) => <AppText tone="caption" muted maxFontSizeMultiplier={font.scale.stageMax} style={styles.rowNumber}>{String(place + 1).padStart(2, '0')}</AppText>}</RowPlace><CoverTile title={cue.name} uri={artwork?.localUri} /></View>} label={t(asHit ? 'use.library.editHit' : cue.type === 'audio' ? 'editor.open' : 'common.manage') + ' · ' + cue.name} last={visibleIndex === count - 1 || gapBelow({ id, index }, asHit)} disabled={busy} onHold={hold}
+    return <CollectionRow numbered title={songTitle(cue.name, index + 1, !asHit && padded)} subtitle={details} leading={<View style={styles.rowLeading}><RowPlace index={index}>{(place) => <AppText tone="caption" muted maxFontSizeMultiplier={font.scale.stageMax} numberOfLines={1} style={styles.rowNumber}>{String(place + 1).padStart(2, '0')}</AppText>}</RowPlace><CoverTile title={cue.name} uri={artwork?.localUri} /></View>} label={t(asHit ? 'use.library.editHit' : cue.type === 'audio' ? 'editor.open' : 'common.manage') + ' · ' + cue.name} last={visibleIndex === count - 1 || gapBelow({ id, index }, asHit)} disabled={busy} onHold={hold}
       onMoveUp={orderable && index > 0 ? () => { move(asHit, index, index - 1) } : undefined} onMoveDown={orderable && index < length - 1 ? () => { move(asHit, index, index + 1) } : undefined}
       onPress={() => { if (moving) return; if (cue.type === 'audio') setEditingCueId(id); else manage() }} action={<IconButton label={t(asHit ? 'use.library.manageHit' : 'common.manage') + ' · ' + cue.name} icon="more" disabled={busy} onPress={manage} />}>{cue.type === 'audio' ? <SongMetadata cue={cue} asset={show.media[cue.mediaAssetId]} transportMode={set.transportMode} leading={tag} /> : tag}</CollectionRow>
   }
@@ -244,7 +244,7 @@ function BuilderContent({ promotion }: { promotion?: ReactNode }) {
         : <PlaylistTitle show={show} set={set} audioMs={overview?.audioMs ?? null} disabled={busy} onOpen={openPlaylists}>{songs > 1 ? <IconButton label={t('use.library.findCue')} icon="search" onPress={() => setSearching(true)} /> : null}</PlaylistTitle>}</View>
       {set.cueOrder.length ? <View style={styles.topHalf}><ActionPair><Button label={t('nav.rehearsal')} fit icon="rehearse" disabled={busy} onPress={() => router.push('/rehearsal')} /><Button label={t('nav.run')} fit icon="play" variant="primary" disabled={busy} onPress={() => router.push('/preflight')} /></ActionPair></View> : null}
     </View> : <><AppText tone="heading" accessibilityRole="header" accessibilityLabel={show.name} numberOfLines={2}>{show.name}</AppText><EmptyState title={t('edge.noPlaylists')}><Button label={t('library.newPlaylist')} variant="primary" disabled={busy} onPress={openPlaylists} /></EmptyState></>}
-    <OperationStatus suppressLoading={importing.progress !== null && importing.progress.total > 1} /><SongImportStatus task={importing} />
+    <OperationStatus suppressLoading={moving || importing.progress !== null && importing.progress.total > 1} /><SongImportStatus task={importing} />
     {set && empty ? <EmptyState title={t('playlist.empty')} body={t('playlist.emptyHelp', { import: t('polish.import') })} /> : null}
     {filtering && !visibleCues.length && !visibleHits.length ? <StatusBanner title={t('use.library.noCues')} body={t('use.library.searchHelp')}><Button label={t('use.library.clearSearch')} onPress={() => setSearch('')} /></StatusBanner> : null}
   </View>
@@ -276,5 +276,7 @@ const styles = StyleSheet.create({
   // A full target around the arrow, without making the line of the name any higher.
   titleKey: { marginVertical: (font.lineHeight.heading - size.control) / 2, marginStart: -space.xs },
   facts: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xxs },
-  rowLeading: { flexDirection: 'row', alignItems: 'center', gap: space.xs }, rowNumber: { width: size.icon, fontVariant: ['tabular-nums'], textAlign: 'center' },
+  rowLeading: { flexDirection: 'row', alignItems: 'center', gap: space.xs }, 
+  // The column stays 24 dp wide; three digits only borrow a little of the space around it.
+  rowNumber: { width: size.segment, marginHorizontal: (size.icon - size.segment) / 2, fontVariant: ['tabular-nums'], textAlign: 'center' },
 })

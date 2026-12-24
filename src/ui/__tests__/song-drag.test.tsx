@@ -54,12 +54,13 @@ const inAir = (screen: Screen) => screen.queryByTestId('carried-row', { includeH
 const moved = (id: string, to: number, order: readonly string[] = ids) => { const next = order.filter((candidate) => candidate !== id); next.splice(to, 0, id); return next }
 
 beforeEach(() => {
-  jest.clearAllMocks(); mockFeedback.length = 0; use(tenSongs); mockApp.busy = false; mockApp.liveSession = false; AppState.currentState = 'active'
+  jest.useFakeTimers(); jest.clearAllMocks(); mockFeedback.length = 0; use(tenSongs); mockApp.busy = false; mockApp.liveSession = false; AppState.currentState = 'active'
   mockLibrary.history.mockResolvedValue({ items: [] }); mockLibrary.restoreRevision.mockResolvedValue(undefined);
   mockLibrary.reorderCues.mockImplementation(async (_show: string, set: string, order: readonly string[], asHits: boolean) => {
     const before = mockApp.show; use({ ...keepNeighbourTransitions(before, { ...before, sets: before.sets.map((value) => value.id !== set ? value : asHits ? { ...value, hitCueIds: order } : { ...value, cueOrder: order }) }, set), revisionId: before.revisionId + '+' })
   })
 })
+afterEach(() => { jest.useRealTimers() })
 async function open() { const screen = render(view()); await act(async () => undefined); await act(async () => layOut(screen)); return screen }
 
 describe('holding a song and carrying it to its new place', () => {
@@ -165,5 +166,12 @@ describe('the list under a carried row', () => {
     run(2000, 1000); const end = responder.scrollTo.mock.calls.at(-1)![0].y; expect(end).toBe(160 + 150 * 72 + 32 - 600)
     const count = responder.scrollTo.mock.calls.length; run(20, 90000); expect(responder.scrollTo).toHaveBeenCalledTimes(count)
     await letGo(screen); expect(onMove).toHaveBeenCalledWith('songs', 1, 149)
+  })
+  it('keeps a song that was set down at the bottom in sight when the notice takes its place', async () => {
+    const { screen } = list(); await act(async () => undefined)
+    act(() => { fireEvent(screen.getByTestId('item-1'), 'longPress', touch(260, 260)) }); carry(screen, 296, 260); await letGo(screen); expect(responder.scrollTo).not.toHaveBeenCalled()
+    // Set down at 520 to 592 of 600; the notice leaves 540.
+    fireEvent(screen.getByTestId('collection-viewport'), 'layout', box(0, 540)); expect(responder.scrollTo.mock.calls).toEqual([[{ x: 0, y: 52, animated: false }]])
+    fireEvent(screen.getByTestId('collection-viewport'), 'layout', box(0, 600)); fireEvent(screen.getByTestId('collection-viewport'), 'layout', box(0, 540)); expect(responder.scrollTo).toHaveBeenCalledTimes(1)
   })
 })

@@ -29,7 +29,7 @@ function createRowDrag() {
   let reduced = false; let touches = 0; let frame = 0; let lastFrame = 0; let running = false; let ran = 0; let unwatch = () => undefined as void
   let scrollTo = (offset: number) => { void offset }
   let offset = 0; let viewport = 0; let content = 0
-  let startOffset = 0; let startTop = 0; let startY = 0; let moved = 0; let at = 0
+  let startOffset = 0; let startTop = 0; let startY = 0; let moved = 0; let at = 0; let landedEnd: number | null = null
 
   const notify = () => listeners.forEach((listener) => listener())
   const extents = (row: Carried) => rowExtents(row.ids.map((id) => keyOf(row.section, id)), measured)
@@ -76,7 +76,7 @@ function createRowDrag() {
     letGo(); phase = 'settling'
     const rows = extents(carried); const height = rows[carried.from]!.height
     const target = startTop + dropTravel(rows, carried.from, place) - (offset - startOffset)
-    if (!landing) stepAside()
+    if (landing) landedEnd = target + offset + height; else stepAside()
     notify()
     if (target + height < 0 || target > viewport) finish(); else glide(top, target, finish)
   }
@@ -99,7 +99,7 @@ function createRowDrag() {
     cell.keep()
     phase = 'carrying'; carried = { section, id, ids, from, to: from }; landing = null
     startOffset = offset; startTop = cell.top - offset; startY = y; moved = 0; at = startTop; lastFrame = 0; ran = 0
-    top.stopAnimation(); top.setValue(startTop); glide(lines, 0)
+    landedEnd = null; top.stopAnimation(); top.setValue(startTop); glide(lines, 0)
     const app = AppState.addEventListener('change', (state) => { if (state !== 'active') finish() })
     const back = BackHandler.addEventListener('hardwareBackPress', () => { cancel(); return true })
     unwatch = () => { app.remove(); back.remove() }
@@ -137,7 +137,12 @@ function createRowDrag() {
       return row.value
     },
     measure: (section: string, id: string, part: Partial<RowExtent>) => { const key = keyOf(section, id); measured.set(key, { height: 0, gap: 0, ...measured.get(key), ...part }) },
-    window: (height: number) => { viewport = height }, length: (height: number) => { content = height },
+    window: (height: number) => {
+      const hidden = landedEnd !== null && height < viewport ? landedEnd - offset - height : 0; viewport = height
+      // The notice about the move takes room at the bottom, exactly where a song was often just set down. Keep that song in sight.
+      if (hidden > 0) { landedEnd = null; finish(); offset += hidden; scrollTo(offset) }
+    },
+    length: (height: number) => { content = height },
     scrolled: (next: number) => { if (running) return; offset = next; follow() },
     configure: (nextScroll: (offset: number) => void, nextReduced: boolean) => { scrollTo = nextScroll; reduced = nextReduced },
     /** What the list shows after a render. Any order that is not the one just asked for puts the row back. */

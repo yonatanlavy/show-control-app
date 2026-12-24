@@ -315,7 +315,7 @@ function FeedbackToast({ maxHeight }: { maxHeight: number }) {
   if (!visible) return null
   if (failure) return <FailureNotice key={failure.detail} failure={failure} style={toastStyle} />
   if (!feedback) return null
-  return <Notice key={feedback.message + JSON.stringify(feedback.values ?? null)} style={toastStyle}><ScrollView style={styles.feedbackScroll} contentContainerStyle={styles.feedbackContent} keyboardShouldPersistTaps="handled"><View style={[uiStyles.row, styles.toastRow]}><View style={[uiStyles.row, styles.toastWords]}><AppIcon name="check" small tint={colors.success} /><AppText style={styles.toastText} accessibilityLiveRegion="polite">{t(feedback.message, feedback.values)}</AppText></View><View style={uiStyles.row}>{feedback.undo ? <Button label={t('live.undo')} onPress={undo} /> : null}<Pressable accessibilityRole="button" accessibilityLabel={t('common.dismiss')} onPress={dismiss} {...focusHandlers} style={({ pressed }) => [styles.toastDismiss, pressed && { opacity: opacity.muted }, focused && styles.focused]}><AppIcon name="close" small /></Pressable></View></View></ScrollView></Notice>
+  return <Notice key={feedback.message + JSON.stringify(feedback.values ?? null)} style={toastStyle}><ScrollView style={styles.feedbackScroll} contentContainerStyle={styles.feedbackContent} keyboardShouldPersistTaps="handled"><View style={[uiStyles.row, styles.toastRow]}><View style={[uiStyles.row, styles.toastWords]}><AppIcon name="check" small tint={colors.success} /><AppText style={styles.toastText} accessibilityLiveRegion="polite">{t(feedback.message, feedback.values)}</AppText></View><View style={[uiStyles.row, styles.toastKeys]}>{feedback.undo ? <Button label={t('live.undo')} onPress={undo} /> : null}<Pressable accessibilityRole="button" accessibilityLabel={t('common.dismiss')} onPress={dismiss} {...focusHandlers} style={({ pressed }) => [styles.toastDismiss, pressed && { opacity: opacity.muted }, focused && styles.focused]}><AppIcon name="close" small /></Pressable></View></View></ScrollView></Notice>
 }
 function Notice({ children, style }: { children: ReactNode; style: StyleProp<ViewStyle> }) { return <Animated.View testID="app-feedback-notice" style={[style, useAppear(space.xs)]}>{children}</Animated.View> }
 
@@ -456,7 +456,7 @@ const styles = StyleSheet.create({
   feedbackScroll: { flexGrow: 0, flexShrink: 1 },
   feedbackContent: { paddingVertical: space.xs, gap: space.xs },
   // Undo sits beside its sentence, so a notice covers one line of the list. A longer sentence keeps the whole line, and both keys take the next one.
-  toastRow: { flexWrap: 'wrap', justifyContent: 'flex-end', rowGap: 0 }, toastWords: { flexGrow: 1, flexShrink: 1 }, toastText: { flexShrink: 1 },
+  toastRow: { flexWrap: 'wrap', justifyContent: 'flex-end', rowGap: 0 }, toastWords: { flexGrow: 1, flexShrink: 1 }, toastText: { flexShrink: 1 }, toastKeys: { gap: 0 },
   toastDismiss: { width: size.control, height: size.control, alignItems: 'center', justifyContent: 'center' },
   // Content-sized basis: actions share one line when their labels fit and wrap
   // (then stretch) when a long translation would otherwise truncate.

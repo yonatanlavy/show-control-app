@@ -60,12 +60,13 @@ export function travelLimits(rows: readonly RowExtent[], from: number): { readon
 /**
  * How fast the list runs by itself, in dp a second, when the carried row nears the top (negative) or the bottom.
  * Only in the direction the finger really went, so lifting the lowest row on the screen moves nothing. `running` is how
- * long it has been at it, in seconds: it sets off gently enough to stop at the next song, and then makes real distance.
+ * long it has been at it, in seconds: it sets off gently enough to stop at the next song, then makes real distance, twice as fast in a very long list.
  */
 export function edgeSpeed(top: number, bottom: number, viewport: number, moved: number, running = 1): number {
   if (![top, bottom, viewport, moved].every(Number.isFinite) || viewport <= 0) return 0
   const zone = Math.min(edge, viewport / 4)
-  const ramp = (inside: number) => fastest * Math.min(1, 0.25 + Math.max(0, running) * 0.75) * Math.min(1, Math.max(0, inside / zone)) ** 2
+  const pace = running < 1 ? 0.25 + Math.max(0, running) * 0.75 : Math.min(2, 1 + (running - 1) / 4)
+  const ramp = (inside: number) => fastest * pace * Math.min(1, Math.max(0, inside / zone)) ** 2
   if (moved < -deliberate && top < zone) return -ramp(zone - top)
   if (moved > deliberate && bottom > viewport - zone) return ramp(bottom - viewport + zone)
   return 0

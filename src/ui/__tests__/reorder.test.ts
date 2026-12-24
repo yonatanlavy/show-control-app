@@ -67,7 +67,7 @@ describe('the list running by itself', () => {
     expect(near).toBeGreaterThan(0); expect(at).toBeGreaterThan(near * 5); expect(edgeSpeed(900, 972, 600, 200)).toBe(at)
     expect(edgeSpeed(0, 72, 600, -200)).toBe(-at)
     // The first moment is slow enough to stop at the next song.
-    expect(edgeSpeed(528, 600, 600, 200, 0)).toBeCloseTo(at / 4); expect(edgeSpeed(528, 600, 600, 200, 9)).toBe(at)
+    expect(edgeSpeed(528, 600, 600, 200, 0)).toBeCloseTo(at / 4); expect(edgeSpeed(528, 600, 600, 200, 60)).toBe(at * 2)
   })
   it('does not run when the row was only lifted there, or is carried the other way', () => {
     expect(edgeSpeed(528, 600, 600, 0)).toBe(0); expect(edgeSpeed(528, 600, 600, -40)).toBe(0); expect(edgeSpeed(0, 72, 600, 40)).toBe(0)
