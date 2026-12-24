@@ -25,6 +25,22 @@ describe('a press with nothing to do', () => {
     expect(catches).toHaveLength(5)
     for (const line of catches) expect(line).toMatch(/if !(?:self\.)?isRecoverableRefusal\(error\) \{ (?:self\.)?fault\(/)
   })
+  it('never locks an iPhone show when a spoken command arrives just as the song changes', () => {
+    const context = between(ios, 'private func validateSemanticContext(', 'private func currentBackTarget(')
+    const thrown = [...context.matchAll(/throw error\((\d+),/g)].map(([, code]) => Number(code))
+    const harmless = /native\.domain == "ShowAudio" && \[([\d, ]+)\]\.contains\(native\.code\)/.exec(between(ios, 'private func isRecoverableRefusal(', 'private func stageOmsRoot('))?.[1]?.split(',').map(Number) ?? []
+    // A replaced run and a replaced song.
+    expect(thrown).toHaveLength(2)
+    for (const code of thrown) expect(harmless).toContain(code)
+    // The same code anywhere else would hide a real failure.
+    for (const code of harmless.filter((value) => value !== 73)) expect(ios.split(`error(${code},`)).toHaveLength(1 + thrown.filter((value) => value === code).length)
+  })
+  it('does not count a spoken iPhone stop or fade-out as nothing to do', () => {
+    const context = between(ios, 'private func validateSemanticContext(', 'private func currentBackTarget(')
+    const always = context.indexOf('if ["STOP_ALL", "PANIC_FADE"].contains(command["type"] as? String ?? ""), number(command, "delayMs").doubleValue == 0 { return }')
+    expect(always).toBeGreaterThan(0)
+    expect(context.indexOf('throw error(')).toBeGreaterThan(always)
+  })
   it('never locks an Android show from a remote, speech or the screen', () => {
     expect(between(android, 'private fun startSelectedOms(', 'private fun advanceOms(')).toContain('val id = show.cueOrder.getOrNull(selectedIndex) ?: return')
     expect(between(android, 'internal fun dispatchSemantic(', 'private fun executeSemantic(')).not.toContain('emitFault')
