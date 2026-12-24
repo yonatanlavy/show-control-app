@@ -194,11 +194,13 @@ public final class ShowVoiceModule: Module {
       .components(separatedBy: .whitespacesAndNewlines).filter {!$0.isEmpty}.joined(separator: locale == "ja" ? "" : " ")
   }
   private func moment() -> SpeechMoment { SpeechMoment(generation: generation, song: selectedCue, commands: acceptedCommands) }
+  /// What is heard besides speech is written down as [Music] or (applause). The song itself must not start the rule for the word "music".
+  private let namedSounds = #"\[[^\]]*\]|\([^)]*\)|（[^）]*）|【[^】]*】|\*[^*]*\*|♪[^♪]*♪"#
   private func recognized(_ text: String, confidence: Double, heard: SpeechMoment) {
     let now = ProcessInfo.processInfo.systemUptime * 1000
     emit(["transcript": String(text.prefix(1000)), "confidence": confidence, "monotonicMs": now])
     guard confidence >= 0.45, generation >= 0 else {return}
-    let phrase = " " + normalize(text) + " "
+    let phrase = " " + normalize(text.replacingOccurrences(of: namedSounds, with: " ", options: .regularExpression)) + " "
     let matching = rules.filter {rule in
       let scope = rule["cueId"] as? String
       guard scope == nil || scope == heard.song else {return false}

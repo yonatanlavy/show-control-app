@@ -166,10 +166,12 @@ internal object VoiceRuntime {
   private fun moment() = SpeechMoment(runGeneration, selectedCue, acceptedCommands)
   /** Vowel points, accents and invisible direction marks sit inside a word, so they are taken out. Punctuation stands between words and becomes a space, except in Japanese, which has none. */
   private fun normalized(value: String) = Normalizer.normalize(value.lowercase(java.util.Locale.ROOT), Normalizer.Form.NFKC).replace(Regex("[\\p{M}\\p{Cf}]"), "").replace(Regex("[\\p{P}\\p{S}]"), " ").replace(Regex("\\s+"), if (locale == "ja") "" else " ").trim()
+  /** What is heard besides speech is written down as [Music] or (applause). The song itself must not start the rule for the word "music". */
+  private val namedSounds = Regex("\\[[^\\]]*\\]|\\([^)]*\\)|（[^）]*）|【[^】]*】|\\*[^*]*\\*|♪[^♪]*♪")
   private fun recognized(context: Context, text: String, confidence: Double, sequence: Long, heard: SpeechMoment) {
     emit(mapOf("transcript" to text.take(1000), "confidence" to confidence, "monotonicMs" to SystemClock.elapsedRealtime()))
     if (confidence < 0.45 || runGeneration < 0) return
-    val utteranceText = " ${normalized(text)} "
+    val utteranceText = " ${normalized(text.replace(namedSounds, " "))} "
     val matches = rules.filter { rule -> val scope = rule.optString("cueId"); if (scope.isNotEmpty() && scope != heard.song) false else {
       val phrases = rule.optJSONArray("phrases"); (0 until (phrases?.length() ?: 0)).any { val phrase = normalized(phrases!!.getString(it)); phrase.isNotEmpty() && utteranceText.contains(if (locale == "ja") phrase else " $phrase ") }
     } }.sortedByDescending { it.optString("cueId").isNotEmpty() }

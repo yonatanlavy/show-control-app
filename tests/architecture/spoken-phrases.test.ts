@@ -11,4 +11,13 @@ describe('phrases on iPhone', () => {
   it('are one run of letters in Japanese, which is written without spaces', () => {
     expect(normalize).toContain('.joined(separator: locale == "ja" ? "" : " ")')
   })
+  it('are not started by sounds that are only described, as Android decides', () => {
+    const kotlin = source('modules/show-voice/android/src/main/java/app/showcontrol/voice/ShowVoiceModule.kt')
+    const described = /namedSounds = Regex\("(.+)"\)/.exec(kotlin)?.[1]?.replaceAll('\\\\', '\\')
+    expect(described).toBeTruthy()
+    expect(voice).toContain('namedSounds = #"' + described + '"#')
+    expect(between(voice, 'private func recognized(', 'private func runState(')).toContain('normalize(text.replacingOccurrences(of: namedSounds, with: " ", options: .regularExpression))')
+    for (const heard of ['[Music]', '(audience applause)', '（音楽）', '【拍手】', '♪ la la ♪', '*music*']) expect(heard.replace(new RegExp(described!, 'g'), '')).toBe('')
+    expect('stop now'.replace(new RegExp(described!, 'g'), '')).toBe('stop now')
+  })
 })

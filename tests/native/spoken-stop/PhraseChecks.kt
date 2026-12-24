@@ -20,6 +20,14 @@ internal fun phraseChecks() {
       expect(listening("ja", rule("さあ始めよう", "GO")).say("さあ、始めよう。"), "GO")
       expect(listening("ja", rule("はい、止めて", "STOP_ALL")).say("はい止めて"), "STOP_ALL")
     },
+    "sounds that are only described" to {
+      // The song itself is written down like this, so it must not start the rule for the word "music".
+      for (heard in listOf("[מוזיקה]", "(מוזיקה)", "♪ מוזיקה ♪")) expect(listening("he", rule("מוזיקה", "GO")).say(heard))
+      expect(listening("en", rule("applause", "PANIC_FADE")).say("(audience applause)"))
+      expect(listening("ja", rule("音楽", "GO")).say("（音楽）"))
+      expect(listening("he", rule("מוזיקה", "GO")).say("מוזיקה, בבקשה"), "GO")
+      expect(listening("en", rule("stop now", "STOP_ALL")).say("[Music] Stop now!"), "STOP_ALL")
+    },
   ).mapNotNull { (name, check) -> runCatching(check).exceptionOrNull()?.let { "$name: ${it.message}" }.also { println(if (it == null) "PASS spoken phrase: $name" else "FAIL spoken phrase: $it") } }
   check(missed.isEmpty()) { missed.joinToString("\n") }
 }
