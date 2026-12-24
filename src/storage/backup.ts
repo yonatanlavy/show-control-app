@@ -10,7 +10,7 @@ import { reidentifiedShowDocument } from '../library/operations';
 import type { LibrarySnapshot } from '../library/types';
 import type { PickedMedia } from './contracts';
 import { libraryPayloadUris, makeLibraryManifest, materializeLibraryShow, unboundControllerProfiles, validateLibraryManifest } from './library-bundle';
-import { beginFileJob, ensureLibraryDirectories, ExpoMediaFiles, fileReader, fileWriter, libraryDirectory, pickMedia, requireFreeSpace } from './media-files';
+import { beginFileJob, ensureLibraryDirectories, ExpoMediaFiles, fileReader, fileWriter, libraryDirectory, pickMedia, releasePickedCopy, requireFreeSpace } from './media-files';
 import { fileInUse, replaceLibrary } from './sqlite';
 import { checkZipLimits, extractStoredEntry, inspectStoredZip, writeStoredZip, ZIP_LIMITS, type ZipFileSource } from './zip';
 import { checkBackupCancelled, type BackupExportOptions, type BackupOptions, type BackupResult, type BackupStage } from './backup-progress';
@@ -164,7 +164,7 @@ export async function importLibraryBackup(db: SQLiteDatabase, picked?: PickedMed
     const setIndex = Math.max(0, originalShow?.sets.findIndex((set) => set.id === manifest.selectedSetId) ?? 0);
     checkBackupCancelled(options.signal); progress(options, 'saving');
     await replaceLibrary(db, shows, profiles, { ...manifest.settings, externalDisplayEnabled: false }, () => { checkBackupCancelled(options.signal); commitGuard?.(); }, options.preservePreferences ? undefined : selectedShow ? { showId: selectedShow.id, setId: selectedShow.sets[setIndex]?.id ?? selectedShow.sets[0]?.id ?? null } : undefined, options.preservePreferences === true);
-    observe(() => options.onResult?.(result('restore', shows, manifest.files.length))); progress(options, 'complete', totalBytes, totalBytes, payloads.length, payloads.length);
+    releasePickedCopy(selected.sourceUri); observe(() => options.onResult?.(result('restore', shows, manifest.files.length))); progress(options, 'complete', totalBytes, totalBytes, payloads.length, payloads.length);
     return shows.length;
   } catch (error) { await files.takeBack((checksum) => fileInUse(db, checksum)); throw error; } finally {
     try { if (staging.exists) staging.delete(); } catch { /* A cleanup failure cannot report an already committed restore as failed. */ }

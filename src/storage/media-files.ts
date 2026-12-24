@@ -80,6 +80,22 @@ export async function pickMediaFiles(type: string | string[]): Promise<readonly 
   if (!result.assets.length) throw new Error('The picker did not return a file.');
   return result.assets.map(pickedMedia).sort((a, b) => compareFileNames(a.displayName, b.displayName));
 }
+const pickerCopies = () => new Directory(Paths.cache, 'DocumentPicker');
+/** The picker hands over its own full-size copy in the cache. Once the library holds the file, that copy only fills the phone. */
+export function releasePickedCopy(uri: string): void {
+  try {
+    const prefix = pickerCopies().uri.replace(/\/$/, '') + '/';
+    if (!uri.startsWith(prefix) || !/^[^/]+$/.test(uri.slice(prefix.length))) return;
+    const copy = new File(uri); if (copy.exists) copy.delete();
+  } catch { /* The phone clears its cache itself when it runs low. */ }
+}
+let pickerCopiesSwept = false;
+/** Copies from an earlier run: nothing can ask for them any more. */
+export function sweepPickedCopies(): void {
+  if (pickerCopiesSwept) return;
+  pickerCopiesSwept = true; const directory = pickerCopies();
+  if (directory.exists) for (const entry of directory.list()) releasePickedCopy(entry.uri);
+}
 function pickedMedia(asset: DocumentPicker.DocumentPickerAsset): PickedMedia {
   // Providers report an unknown size as null or 0. That declares nothing; the staged copy is still measured.
   const size: unknown = asset.size; const mimeType: unknown = asset.mimeType;

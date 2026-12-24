@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, truncateSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, truncateSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import ShowAudio from '../../modules/show-audio'
@@ -83,6 +83,20 @@ describe('room on the phone', () => {
     phone.fail = () => undefined; await other.store.importAudio(show.id, show.sets[0]!.id, pickedFile('Reveal.mp3')); const kept = stored('media'); expect(kept).toHaveLength(1)
     phone.fail = (step, sql) => { if (step === 'sql' && sql.startsWith('INSERT OR REPLACE INTO shows')) throw new Error('database or disk is full') }
     await expect(other.store.importAudio(show.id, show.sets[0]!.id, pickedFile('Reveal.mp3'))).rejects.toThrow('disk is full'); expect(stored('media')).toEqual(kept)
+  })
+})
+
+describe('the copies the file picker makes', () => {
+  const picked = () => readdirSync(join(phone.root, 'cache', 'DocumentPicker'))
+  it('are gone once the song, or the restored backup, is in the library, and stay while a file waits for Retry', async () => {
+    const { store, latest } = await library(); const set = latest().sets[0]!.id
+    const result = await store.importSongs(latest().id, set, { picked: [pickedFile('1.mp3'), pickedFile('2.mp3'), pickedFile('empty.mp3', '')] })
+    expect(result!.added).toEqual(['1', '2']); expect(picked()).toHaveLength(1)
+    writeFileSync(fileURLToPath(result!.failures[0]!.file.sourceUri), 'whole again'); await store.importSongs(latest().id, set, { picked: [result!.failures[0]!.file] }); expect(picked()).toEqual([])
+    const other = await carry(await store.exportBackup({ share: false })); await other.store.importBackup(other.zip); expect(picked()).toEqual([])
+    // A song that was not picked, such as a finished download, is not the picker's to remove.
+    const own = join(phone.root, 'music', 'own.mp3'); writeFileSync(own, 'own'); const show = other.store.getSnapshot().shows[0]!
+    await other.store.importAudio(show.id, show.sets[0]!.id, { sourceUri: pathToFileURL(own).href, displayName: 'own.mp3' }); expect(existsSync(own)).toBe(true)
   })
 })
 

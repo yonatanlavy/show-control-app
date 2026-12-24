@@ -9,7 +9,7 @@ import { setLibraryHome } from '../storage/library-home';
 import { committedRestoreReloadError, isCommittedRestoreReloadRequired, type BackupExportOptions, type BackupOptions } from '../storage/backup-progress';
 import { MediaImportTransaction, type PickedMedia } from '../storage/contracts';
 import { inspectStagedFile } from '../storage/staged-inspection';
-import { cleanupAbandonedStaging, ensureLibraryDirectories, ExpoMediaFiles, libraryDirectory, pickMedia, pickMediaFiles, requireFreeSpace } from '../storage/media-files';
+import { cleanupAbandonedStaging, ensureLibraryDirectories, ExpoMediaFiles, libraryDirectory, pickMedia, pickMediaFiles, releasePickedCopy, requireFreeSpace, sweepPickedCopies } from '../storage/media-files';
 import { configureLibraryBusyTimeout, fileInUse, listProfiles, migrateLibrary, portableSettings, readSetting, retryLibraryRead, SqliteMediaRepository, SqlitePromptRepository, SqliteShowRepository, writeSetting } from '../storage/sqlite';
 import { checkedName, copyDocument, duplicateSetDocument, duplicateShowDocument, editSet, exactOrder, newAudioCue, newShow, removeCueCascade, revised } from './operations';
 import { DEFAULT_LIBRARY_SETTINGS, type AssistantPromptInput, type AssistantPromptRecord, type LibrarySettings, type LibrarySnapshot, type LibraryStore, type RevisionHistoryCursor, type RevisionHistoryPage, type SongImportFailure, type SongImportOptions, type SongImportResult, type SongsImportOptions } from './types';
@@ -94,7 +94,7 @@ class PersistentLibraryStore implements LibraryStore {
         });
         const { shows, profiles, preferences, selection } = await this.readLibrary(connection, { showId: null, setId: null });
         const selected = shows.find((show) => show.id === selection.showId) ?? shows[0];
-        try { cleanupAbandonedStaging(undefined, () => !isCriticalSessionActive()); } catch { /* Cleanup must never block a readable library. */ }
+        try { cleanupAbandonedStaging(undefined, () => !isCriticalSessionActive()); sweepPickedCopies(); } catch { /* Cleanup must never block a readable library. */ }
         if (recovery) { await (recovery as SQLite.SQLiteDatabase).closeAsync(); recovery = null; }
         this.publish({ status: 'ready', saving: false, shows, controllerProfiles: profiles, settings: portableSettings(preferences), selectedShowId: selected?.id ?? null,
           selectedSetId: selected?.sets.find((set) => set.id === selection.setId)?.id ?? selected?.sets[0]?.id ?? null });
@@ -217,15 +217,16 @@ class PersistentLibraryStore implements LibraryStore {
     return keepNeighbourTransitions(show, copySongToSection(show, this.show(sourceShowId), cueId, setId, randomUUID, category), setId);
   });
   /** An import that fails or is cancelled leaves no file behind that nothing uses. */
-  private importing<T>(signal: AbortSignal | undefined, work: (files: ExpoMediaFiles) => Promise<T>): Promise<T> {
+  private importing<T>(picked: PickedMedia, signal: AbortSignal | undefined, work: (files: ExpoMediaFiles) => Promise<T>): Promise<T> {
     return this.serial(async () => {
       const files = new ExpoMediaFiles(() => cancelled(signal));
-      try { return await work(files); } catch (error) { await files.takeBack((checksum) => fileInUse(this.database(), checksum)); throw error; }
+      const result = await work(files).catch(async (error: unknown) => { await files.takeBack((checksum) => fileInUse(this.database(), checksum)); throw error; });
+      releasePickedCopy(picked.sourceUri); return result;
     });
   }
   importAudio = async (showId: string, setId: string, picked?: PickedMedia, signal?: AbortSignal, options?: SongImportOptions): Promise<Show | null> => {
     const selected = picked ?? await pickMedia('audio/*'); if (!selected) return null;
-    return this.importing(signal, async (files) => {
+    return this.importing(selected, signal, async (files) => {
       const before = this.show(showId);
       if (!before.sets.some((set) => set.id === setId)) throw new Error('DOWNLOAD_TARGET_MISSING');
       if (options?.downloadId && before.sets.find((set) => set.id === setId)?.cueOrder.some((id) => before.cues[id]?.tags.includes(`download:${options.downloadId}`))) return copyDocument(before);
@@ -266,7 +267,7 @@ class PersistentLibraryStore implements LibraryStore {
   };
   importVisual = async (showId: string, picked?: PickedMedia, signal?: AbortSignal, imageOnly = false): Promise<VisualAsset | null> => {
     const selected = picked ?? await pickMedia(imageOnly ? 'image/*' : ['image/*', 'video/*']); if (!selected) return null;
-    return this.importing(signal, async (files) => {
+    return this.importing(selected, signal, async (files) => {
       cancelled(signal); this.show(showId); const staged = await files.stage(selected.sourceUri);
       try {
         cancelled(signal);
