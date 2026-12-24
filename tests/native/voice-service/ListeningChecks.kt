@@ -28,6 +28,14 @@ fun main() {
         expect(told("detail"), reason)
       }
     },
+    "arming without the microphone it was calibrated with" to {
+      VoiceRuntime.calibrate(phone); Microphones.plugged = listOf(Microphones.phone)
+      val before = WhisperNative.created
+      val refused = runCatching { arm() }.exceptionOrNull()
+      eventually("nothing listens") { !listening() }
+      check(refused != null) { "It said that voice was running" }
+      expect(listOf(told("armed"), told("calibrated"), WhisperNative.created - before), listOf(false, false, 0))
+    },
   ).mapNotNull { (name, check) ->
     Microphones.plugged = listOf(Microphones.headset, Microphones.phone)
     val failure = runCatching(check).exceptionOrNull()

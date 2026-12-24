@@ -101,6 +101,8 @@ internal object VoiceRuntime {
   }
   fun arm(context: Context, snapshotJson: String, language: String, modelUri: String): Map<String, Any> {
     require(calibrated && !armed.get()) { "Calibrate the microphone before arming" }
+    // Unplugged since then: say so now, not by going silent a moment after voice was said to be on.
+    if (externalInput(context) == null) { calibrated = false; detail = "The calibrated microphone is no longer connected"; emit(); throw IllegalStateException("Connect the external microphone again and calibrate it") }
     require(language in listOf("en", "he", "es", "fr", "de", "it", "pt", "ru", "ja", "ar")) { "Unsupported speech language" }
     val file = File(android.net.Uri.parse(modelUri).path ?: "").canonicalFile
     require(modelUri.startsWith("file://") && file.path.startsWith(context.filesDir.canonicalPath + File.separator) && file.isFile) { "Speech model must be in app storage" }
