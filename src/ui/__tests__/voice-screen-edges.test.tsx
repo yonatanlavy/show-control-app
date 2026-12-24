@@ -58,3 +58,15 @@ describe('words that were heard', () => {
     expect(screen.queryByText('lights out please')).toBeNull(); expect(screen.getByText('thank you')).toBeTruthy()
   })
 })
+
+describe('download progress', () => {
+  it.each(['cancelled', 'finished'])('takes the bar away once the download is %s', async (end) => {
+    let settle: () => void = () => undefined
+    mockDirector.downloadModel.mockImplementation((_signal, onProgress) => new Promise<void>((resolve, reject) => { onProgress(43); settle = () => { if (end === 'finished') resolve(); else reject(new Error('Cancelled')) } }))
+    const screen = await open([], { ...ready, modelReady: false, calibrated: false })
+    await press(screen, en['voice.download'])
+    expect(screen.getByRole('progressbar')).toBeTruthy()
+    await act(async () => { settle() })
+    expect(screen.queryByRole('progressbar')).toBeNull()
+  })
+})
