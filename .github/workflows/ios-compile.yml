@@ -1,0 +1,62 @@
+name: Compile the iPhone code
+
+# Compiles the app for the iPhone simulator. Nothing is signed and nothing is published.
+on:
+  push:
+    branches: ['build/ios*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_ENV: production
+  EXPO_NO_DOTENV: '1'
+  EXPO_NO_TELEMETRY: '1'
+  SHOW_CONTROL_INCLUDE_MUSIC: '0'
+
+jobs:
+  compile:
+    name: Compile for the simulator
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.13.0
+      - name: Install locked dependencies
+        env:
+          NODE_ENV: development
+        run: |
+          npm install --global corepack@latest
+          corepack enable
+          corepack prepare pnpm@11.16.0 --activate
+          pnpm install --frozen-lockfile
+      - name: Which tools are here
+        run: |
+          xcodebuild -version; swift --version; pod --version; cmake --version | head -1
+      - name: Build the speech engine
+        run: node scripts/prepare-whisper.mjs --ios > whisper.log 2>&1 || { tail -60 whisper.log; exit 1; }
+      - name: Generate the iPhone project
+        run: |
+          npx expo prebuild --platform ios --no-install
+          cd ios && pod install
+      - name: Compile
+        working-directory: ios
+        run: |
+          set -o pipefail
+          workspace=$(ls -d *.xcworkspace)
+          xcodebuild -workspace "$workspace" -scheme "${workspace%.xcworkspace}" -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -derivedDataPath build COMPILER_INDEX_STORE_ENABLE=NO > ../xcode.log 2>&1 || { grep -E "error:|fatal error|BUILD FAILED" ../xcode.log | sort -u | head -80; tail -40 ../xcode.log; exit 1; }
+          tail -3 ../xcode.log; grep -E "warning:" ../xcode.log | grep "modules/show" | sort -u | head -40
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-log
+          path: |
+            xcode.log
+            whisper.log
+          retention-days: 3
