@@ -154,7 +154,7 @@ export function AppProvider({ children }: PropsWithChildren) {
   const busy = pendingTaskCount > 0 || backgroundTaskCount > 0 && libraryState.saving || session.nativeSessionPending === true || deviceSettingsPending; const [error, setErrorState] = useState<string | null>(null)
   const errorRef = useRef<string | null>(null)
   const setError = useCallback((next: string | null) => { errorRef.current = next; setErrorState(next) }, [])
-  const pendingWorkRef = useRef(0); const armingRef = useRef(false); const criticalPreparationRef = useRef(false); const failedTaskRef = useRef<(() => Promise<unknown>) | null>(null)
+  const pendingWorkRef = useRef(0); const armingRef = useRef(false); const criticalPreparationRef = useRef(false); const failedTaskRef = useRef<{ work: () => Promise<unknown>; background?: boolean } | null>(null)
   const [feedback, setFeedback] = useState<TaskFeedback | null>(null); const feedbackId = useRef(0)
   const mountedRef = useRef(true)
   const dismissFeedback = useCallback(() => setFeedback(null), [])
@@ -182,7 +182,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       const detail = `${event.code}: ${event.message}`
       if (!previewController.fail(detail, event.generation, event.cueId)) return
       setFeedback(null); setError(`PREVIEW_FAILED: ${detail}`)
-      failedTaskRef.current = () => { if (isCriticalSessionActive()) return Promise.reject(new Error('editor.previewSafety')); return previewController.retry() }
+      failedTaskRef.current = { work: () => { if (isCriticalSessionActive()) return Promise.reject(new Error('editor.previewSafety')); return previewController.retry() } }
     })
     return () => subscription.remove()
   }, [previewController, setError])
@@ -269,8 +269,8 @@ export function AppProvider({ children }: PropsWithChildren) {
     if (!preserveFeedback) { setError(null); setFeedback(null) }
     // Foreground download recovery may finish after a picker/import fails.
     // Only the failed operation itself can clear its stored retry callback.
-    try { const result = await work(); if (!mountedRef.current) return false; if (failedTaskRef.current === work) failedTaskRef.current = null; const notice = options?.silent || result === null ? null : options?.describe?.(result) ?? (options?.message ? { message: options.message, values: options.values } : null); if (!preserveFeedback && notice) setFeedback({ id: ++feedbackId.current, at: performance.now(), ...notice, ...(options?.undo ? { undo: options.undo } : {}) }); return true }
-    catch (failure) { if (mountedRef.current) { const cancelled = failure instanceof Error && failure.name === 'AbortError' || background && isCriticalSessionActive(); if (!cancelled && (!preserveFeedback || (!failedTaskRef.current && errorRef.current === null))) { failedTaskRef.current = work; setError(failure instanceof Error ? failure.message : String(failure)) } else if (cancelled && failedTaskRef.current === work) failedTaskRef.current = null }; return false }
+    try { const result = await work(); if (!mountedRef.current) return false; if (failedTaskRef.current?.work === work) failedTaskRef.current = null; const notice = options?.silent || result === null ? null : options?.describe?.(result) ?? (options?.message ? { message: options.message, values: options.values } : null); if (!preserveFeedback && notice) setFeedback({ id: ++feedbackId.current, at: performance.now(), ...notice, ...(options?.undo ? { undo: options.undo } : {}) }); return true }
+    catch (failure) { if (mountedRef.current) { const cancelled = failure instanceof Error && failure.name === 'AbortError' || background && isCriticalSessionActive(); if (!cancelled && (!preserveFeedback || (!failedTaskRef.current && errorRef.current === null))) { failedTaskRef.current = { work, background }; setError(failure instanceof Error ? failure.message : String(failure)) } else if (cancelled && failedTaskRef.current?.work === work) failedTaskRef.current = null }; return false }
     finally { if (!background) pendingWorkRef.current -= 1; if (mountedRef.current) count((value) => Math.max(0, value - 1)) }
   }, [setError])
   const refreshControllers = useCallback(async () => {
@@ -408,7 +408,8 @@ export function AppProvider({ children }: PropsWithChildren) {
       // A cancelled picker returns before the store starts another transaction.
       // Acknowledge its previous durable error before the deliberate retry.
       library.clearError()
-      return runTask(retry)
+      // A download that is tried again is still only a download.
+      return runTask(retry.work, retry.background ? { silent: true, background: true } : undefined)
     }, clearError: () => { failedTaskRef.current = null; setError(null); library.clearError() }, setTouchGuard,
     setBlackout: (next) => { setBlackoutState(next); if (next) setTouchGuard(true) },
     toggleCheck: (key) => {
