@@ -59,7 +59,7 @@ private final class Voice {
   var envelopeCompletion: DispatchWorkItem?
   var cueFadeOutStarted = false
   var lastProgressEventAt: TimeInterval = 0
-  /// iOS stops the render clock before reporting an interruption.
+  /// iOS stops the render clock before reporting an interruption, and a paused player has no time of its own.
   var lastPositionMs: Double?
   var startAnnounced = false
   var hasStartTap = false
@@ -1458,6 +1458,7 @@ public final class ShowAudioModule: Module {
     voice.playbackGeneration += 1
     let generation = voice.playbackGeneration
     voice.playbackStartFrame = startFrame
+    voice.lastPositionMs = Double(startFrame - voice.trimStartFrame) / voice.file.processingFormat.sampleRate * 1_000
     voice.cueFadeOutStarted = false
     let remaining = voice.trimEndFrame - startFrame
     guard remaining > 0, remaining <= AVAudioFramePosition(UInt32.max) else {
@@ -1967,6 +1968,9 @@ public final class ShowAudioModule: Module {
     return Double(max(0, absolute - voice.trimStartFrame)) / voice.file.processingFormat.sampleRate * 1_000
   }
 
+  /// The place in the cue, also while it is paused.
+  private func placeMs(_ voice: Voice) -> Double { playbackPositionMs(voice) ?? voice.lastPositionMs ?? 0 }
+
   private func pauseAll(userInitiated: Bool) {
     let leaving = selectionFadeVoiceIds.union(panicFadeVoiceIds)
     if userInitiated, !leaving.isEmpty {
@@ -1977,6 +1981,7 @@ public final class ShowAudioModule: Module {
     if !paused {
       voices.values.forEach { voice in
         freezeGainEnvelope(voice)
+        voice.lastPositionMs = placeMs(voice)
         voice.player.pause()
       }
       pauseScheduledActions()
@@ -2011,7 +2016,7 @@ public final class ShowAudioModule: Module {
     }) else { return false }
     voices.values.forEach { voice in
       resumeGainEnvelope(voice)
-      let position = playbackPositionMs(voice) ?? Double(voice.playbackStartFrame - voice.trimStartFrame) / voice.file.processingFormat.sampleRate * 1_000
+      let position = placeMs(voice)
       let currentFrame = min(
         voice.trimEndFrame - 1,
         voice.trimStartFrame + AVAudioFramePosition(
@@ -2911,8 +2916,7 @@ public final class ShowAudioModule: Module {
     let trimIn = number(cue, "trimInMs").doubleValue
     let media = cue["mediaAsset"] as? [String: Any] ?? [:]
     let trimOut = number(cue, "trimOutMs", default: number(media, "durationMs")).doubleValue
-    let fallback = voice.map { Double($0.playbackStartFrame - $0.trimStartFrame) / $0.file.processingFormat.sampleRate * 1_000 } ?? 0
-    let position = trimIn + (voice.flatMap { playbackPositionMs($0) } ?? fallback)
+    let position = trimIn + (voice.map { placeMs($0) } ?? 0)
     sendEvent("onEngineEvent", ["type": "PREVIEW_STATE", "generation": runGeneration, "cueId": id,
       "phase": voice == nil ? "stopped" : paused ? "paused" : "playing",
       "positionMs": max(trimIn, min(trimOut, position)), "trimInMs": trimIn, "trimOutMs": trimOut])
