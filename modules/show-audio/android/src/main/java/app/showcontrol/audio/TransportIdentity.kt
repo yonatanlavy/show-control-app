@@ -14,6 +14,11 @@ internal fun survivesMainSelection(mainTransport: Boolean): Boolean = !mainTrans
 /** Panic and stops go to the front of the command queue, ahead of anything pressed before them. */
 internal fun isSafetyCommand(type: String): Boolean = type == "PANIC_FADE" || type == "STOP_ALL" || type == "STOP"
 
+/** Whether the delay of a spoken command runs on during a pause. One that was said in the pause is about the pause, and a stop
+ * that came minutes late, after Resume, would silence a song nobody wanted to stop. A GO said before the pause waits with its song. */
+internal fun delayRunsInPause(paused: Boolean, type: String): Boolean =
+  paused || type == "STOP_ALL" || type == "PANIC_FADE" || type == "PAUSE"
+
 /**
  * Command IDs follow the order of the presses, so an ordinary command never runs behind a later one.
  * Two quick safety commands do arrive newest first. The older one still runs: silencing twice is

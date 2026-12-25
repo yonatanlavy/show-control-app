@@ -5,18 +5,19 @@ import ShowAudio from '../../modules/show-audio';
 import ShowVisual from '../../modules/show-visual';
 import { applyTransition, keepNeighbourTransitions, type AudioCue, type ControllerProfile, type Cue, type Show, type SongTransition, type VisualAsset } from '../domain';
 import { exportLibraryBackup, importLibraryBackup, shareLibraryBackup } from '../storage/backup';
+import { setLibraryHome } from '../storage/library-home';
 import { committedRestoreReloadError, isCommittedRestoreReloadRequired, type BackupExportOptions, type BackupOptions } from '../storage/backup-progress';
-import { MediaImportTransaction, type PickedMedia } from '../storage/contracts';
+import { importCancelled, MediaImportTransaction, type PickedMedia } from '../storage/contracts';
 import { inspectStagedFile } from '../storage/staged-inspection';
-import { cleanupAbandonedStaging, ensureLibraryDirectories, ExpoMediaFiles, libraryDirectory, pickMedia, pickMediaFiles, requireFreeSpace } from '../storage/media-files';
-import { configureLibraryBusyTimeout, listProfiles, migrateLibrary, portableSettings, readSetting, retryLibraryRead, SqliteMediaRepository, SqlitePromptRepository, SqliteShowRepository, writeSetting } from '../storage/sqlite';
-import { checkedName, copyDocument, duplicateSetDocument, duplicateShowDocument, editSet, exactOrder, newAudioCue, newShow, removeCueCascade, revised } from './operations';
+import { cleanupAbandonedStaging, ensureLibraryDirectories, ExpoMediaFiles, libraryDatabaseBytes, libraryDirectory, pickMedia, pickMediaFiles, releasePickedCopy, requireFreeSpace, sweepPickedCopies } from '../storage/media-files';
+import { configureLibraryBusyTimeout, fileInUse, listProfiles, migrateLibrary, portableSettings, readSetting, retryLibraryRead, saveTogether, SqliteMediaRepository, SqlitePromptRepository, SqliteShowRepository, writeSetting } from '../storage/sqlite';
+import { checkedName, copyDocument, duplicateSetDocument, duplicateShowDocument, editSet, exactOrder, fittingFades, newAudioCue, newShow, removeCueCascade, revised } from './operations';
 import { DEFAULT_LIBRARY_SETTINGS, type AssistantPromptInput, type AssistantPromptRecord, type LibrarySettings, type LibrarySnapshot, type LibraryStore, type RevisionHistoryCursor, type RevisionHistoryPage, type SongImportFailure, type SongImportOptions, type SongImportResult, type SongsImportOptions } from './types';
 import { validateLocalShow } from './validate';
 import { phoneLocale } from '../i18n/phone-locale';
 import { isCriticalSessionActive } from '../runtime/critical-session-gate';
 import { categoryTags, categoryPreset, type MusicCategory } from '../music/categories';
-import { copiedLibraryName, importedSongName } from './names';
+import { copiedLibraryName, copySuffix, freeName, importedSongName } from './names';
 import { copySongToSection } from '../music/library';
 import { validateProfile } from '../controllers/normalize';
 
@@ -36,8 +37,15 @@ function savedSelection(value: unknown, fallback: { showId: string | null; setId
   const { showId, setId } = value as { showId?: unknown; setId?: unknown };
   return { showId: typeof showId === 'string' ? showId : null, setId: typeof setId === 'string' ? setId : null };
 }
+/** A full phone makes SQLite end the save by itself, and what arrives here is "cannot rollback". Say what is really wrong. */
+function savingError(error: unknown): unknown {
+  const text = error instanceof Error ? error.message : '';
+  if (/disk is full|SQLITE_FULL/i.test(text)) return new Error(`Not enough free storage to save this change. (${text})`, { cause: error });
+  if (/cannot rollback/i.test(text)) try { requireFreeSpace(0); } catch (full) { return full; }
+  return error;
+}
 const requireIdleLibrary = () => { if (isCriticalSessionActive()) throw new Error('library.armed'); };
-const cancelled = (signal?: AbortSignal) => { if (signal?.aborted) throw new Error('Import cancelled.'); requireIdleLibrary(); };
+const cancelled = (signal?: AbortSignal) => { if (signal?.aborted) throw importCancelled(); requireIdleLibrary(); };
 class PersistentLibraryStore implements LibraryStore {
   private snapshot: LibrarySnapshot = freeze({ status: 'loading', saving: false, shows: [], controllerProfiles: [], selectedShowId: null, selectedSetId: null, settings: DEFAULT_LIBRARY_SETTINGS });
   private readonly listeners = new Set<() => void>();
@@ -69,13 +77,13 @@ class PersistentLibraryStore implements LibraryStore {
     const initialization = (async () => {
       let db: SQLite.SQLiteDatabase | null = null;
       let recovery: SQLite.SQLiteDatabase | null = null;
-      let backupReady = false;
+      let backupReady = false; const copyName = `migration-${randomUUID()}.db`; let copies = '';
       try {
         // A failed close is retained for a later deliberate retry; never open a
         // second connection over a handle whose cleanup did not finish.
         if (this.db) { await this.db.closeAsync(); this.db = null; }
         ensureLibraryDirectories();
-        const directory = libraryDirectory();
+        const directory = libraryDirectory(); setLibraryHome(directory.uri); copies = new Directory(directory, 'recovery').uri;
         // This store owns its handle. Expo's fast-refresh cache can retain a
         // released handle across activity/bridge recreation; another store's
         // cleanup must not invalidate this store's connection.
@@ -86,23 +94,25 @@ class PersistentLibraryStore implements LibraryStore {
         const integrityValues = Object.values(integrity ?? {});
         if (integrityValues.length !== 1 || integrityValues[0] !== 'ok') throw new Error('The library database integrity could not be verified. Its original file has been preserved.');
         await migrateLibrary(db, async () => {
-          requireFreeSpace(32_000_000);
-          recovery = await SQLite.openDatabaseAsync(`migration-${randomUUID()}.db`, {}, new Directory(directory, 'recovery').uri);
+          requireFreeSpace(Math.max(32_000_000, libraryDatabaseBytes()));
+          recovery = await SQLite.openDatabaseAsync(copyName, {}, copies);
           await SQLite.backupDatabaseAsync({ sourceDatabase: connection, sourceDatabaseName: 'main', destDatabase: recovery, destDatabaseName: 'main' });
           backupReady = true;
         });
         const { shows, profiles, preferences, selection } = await this.readLibrary(connection, { showId: null, setId: null });
         const selected = shows.find((show) => show.id === selection.showId) ?? shows[0];
-        try { cleanupAbandonedStaging(Date.now(), () => !isCriticalSessionActive()); } catch { /* Cleanup must never block a readable library. */ }
+        try { cleanupAbandonedStaging(undefined, () => !isCriticalSessionActive()); sweepPickedCopies(); } catch { /* Cleanup must never block a readable library. */ }
         if (recovery) { await (recovery as SQLite.SQLiteDatabase).closeAsync(); recovery = null; }
         this.publish({ status: 'ready', saving: false, shows, controllerProfiles: profiles, settings: portableSettings(preferences), selectedShowId: selected?.id ?? null,
           selectedSetId: selected?.sets.find((set) => set.id === selection.setId)?.id ?? selected?.sets[0]?.id ?? null });
       } catch (error) {
-        let failure = error;
+        let failure = savingError(error);
         if (recovery) {
           try { if (backupReady && db) await SQLite.backupDatabaseAsync({ sourceDatabase: recovery, sourceDatabaseName: 'main', destDatabase: db, destDatabaseName: 'main' }); }
           catch { failure = new Error('Library migration recovery failed. The original and recovery files have been preserved.'); }
           finally { await (recovery as SQLite.SQLiteDatabase).closeAsync().catch(() => undefined); }
+          // A copy that was never finished protects nothing. Left behind, it keeps the phone too full for the next try.
+          if (!backupReady) await Promise.resolve().then(() => SQLite.deleteDatabaseAsync(copyName, copies)).catch(() => undefined);
         }
         if (db) { try { await db.closeAsync(); this.db = null; } catch { /* Retry cleanup before another open. */ } }
         if (reopeningCommittedRestore) failure = committedRestoreReloadError(failure);
@@ -113,12 +123,26 @@ class PersistentLibraryStore implements LibraryStore {
     this.initialization = initialization.catch((error: unknown) => { this.initialization = undefined; throw error; });
     return this.initialization;
   };
+  /**
+   * Android can build a second screen, with its own copy of the library, while the first one is still saving. A change
+   * made on an old copy would silently undo what the other screen saved, so look before every change.
+   */
+  private async catchUp(): Promise<void> {
+    const db = this.database(); const mine = new Map(this.snapshot.shows.map((show) => [show.id, show.revisionId]));
+    const saved = await retryLibraryRead(() => db.getAllAsync<{ id: string; revision_id: string }>('SELECT id, revision_id FROM shows'));
+    if (saved.length === mine.size && saved.every((row) => mine.get(row.id) === row.revision_id)) return;
+    const { shows, profiles, preferences } = await this.readLibrary(db, { showId: null, setId: null });
+    const selected = shows.find((show) => show.id === this.snapshot.selectedShowId) ?? shows[0];
+    this.publish({ ...this.snapshot, shows, controllerProfiles: profiles, settings: portableSettings(preferences), selectedShowId: selected?.id ?? null,
+      selectedSetId: selected?.sets.find((set) => set.id === this.snapshot.selectedSetId)?.id ?? selected?.sets[0]?.id ?? null });
+  }
   private serial<T>(work: () => Promise<T>): Promise<T> {
     if (isCriticalSessionActive()) return Promise.reject(new Error('library.armed'));
     const pending = this.queue.then(async () => {
       requireIdleLibrary(); this.database(); const { error: _error, ...current } = this.snapshot; this.publish({ ...current, saving: true });
-      try { const result = await work(); const { error: _savedError, ...saved } = this.snapshot; this.publish({ ...saved, saving: false }); return result; }
-      catch (error) {
+      try { await this.catchUp(); const result = await work(); const { error: _savedError, ...saved } = this.snapshot; this.publish({ ...saved, saving: false }); return result; }
+      catch (reason) {
+        const error = savingError(reason);
         if (error instanceof Error && error.name === 'AbortError') { const { error: _error, ...previous } = this.snapshot; this.publish({ ...previous, saving: false }); }
         else this.publish({ ...this.snapshot, saving: false, error: error instanceof Error ? error.message : 'The change could not be saved.' });
         throw error;
@@ -131,7 +155,7 @@ class PersistentLibraryStore implements LibraryStore {
     const show = revised(value, randomUUID, now);
     validateLocalShow(show, this.snapshot.controllerProfiles);
     cancelled(signal);
-    const db = this.database(); const repository = new SqliteShowRepository(db);
+    const db = this.database(); const repository = new SqliteShowRepository(db); const saved = this.snapshot.shows.find((existing) => existing.id === show.id);
     if (selection && selection.setId !== null && !show.sets.some((set) => set.id === selection.setId)) throw new Error('Set does not exist in the selected show.');
     const shows = [show, ...this.snapshot.shows.filter((existing) => existing.id !== show.id)].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     const selected = shows.find((candidate) => candidate.id === (selection ? show.id : this.snapshot.selectedShowId)) ?? shows[0];
@@ -139,13 +163,16 @@ class PersistentLibraryStore implements LibraryStore {
       setId: selection ? selection.setId : selected?.sets.find((set) => set.id === this.snapshot.selectedSetId)?.id ?? selected?.sets[0]?.id ?? null };
     // Save the active show's canonical selection with its revision. Older
     // libraries may still store a deleted playlist ID behind the UI fallback.
-    if (selection || show.id === this.snapshot.selectedShowId || nextSelection.showId !== this.snapshot.selectedShowId || nextSelection.setId !== this.snapshot.selectedSetId) {
-      await db.withExclusiveTransactionAsync(async (tx) => {
-        cancelled(signal); await repository.saveIn(tx, show, prompt);
-        if (restoreDeleted) await tx.runAsync('DELETE FROM deleted_shows WHERE id = ?', show.id);
-        await writeSetting(tx, 'selection', nextSelection); cancelled(signal);
-      });
-    } else await repository.save(show, prompt, signal, restoreDeleted, requireIdleLibrary);
+    const selects = selection || show.id === this.snapshot.selectedShowId || nextSelection.showId !== this.snapshot.selectedShowId || nextSelection.setId !== this.snapshot.selectedSetId;
+    await saveTogether(db, async (tx) => {
+      cancelled(signal);
+      const latest = await tx.getFirstAsync<{ revision_id: string }>('SELECT revision_id FROM shows WHERE id = ?', show.id);
+      if (latest?.revision_id !== saved?.revisionId) throw new Error('STALE_REVISION');
+      await repository.saveIn(tx, show, prompt, saved);
+      if (restoreDeleted) await tx.runAsync('DELETE FROM deleted_shows WHERE id = ?', show.id);
+      if (selects) await writeSetting(tx, 'selection', nextSelection);
+      cancelled(signal);
+    });
     this.publish({ ...this.snapshot, shows, selectedShowId: nextSelection.showId, selectedSetId: nextSelection.setId });
     return copyDocument(show);
   }
@@ -162,18 +189,18 @@ class PersistentLibraryStore implements LibraryStore {
     const show = showId === null ? undefined : this.show(showId);
     if (setId && !show?.sets.some((set) => set.id === setId)) throw new Error('Set does not exist in the selected show.');
     const selectedSetId = setId ?? show?.sets[0]?.id ?? null;
-    await this.database().withExclusiveTransactionAsync(async (tx) => { requireIdleLibrary(); await writeSetting(tx, 'selection', { showId, setId: selectedSetId }); requireIdleLibrary(); });
+    await saveTogether(this.database(), async (tx) => { requireIdleLibrary(); await writeSetting(tx, 'selection', { showId, setId: selectedSetId }); requireIdleLibrary(); });
     this.publish({ ...this.snapshot, selectedShowId: showId, selectedSetId });
   }
   select = (showId: string | null, setId?: string): Promise<void> => this.serial(() => this.persistSelection(showId, setId));
   createShow = (name: string, playlistName?: string): Promise<Show> => this.serial(() => { const show = newShow(name, randomUUID, now, playlistName); return this.persist(show, undefined, undefined, false, { setId: show.sets[0]?.id ?? null }); });
   renameShow = (showId: string, name: string): Promise<Show> => this.change(showId, (show) => ({ ...show, name: checkedName(name) }));
-  duplicateShow = (showId: string, name?: string): Promise<Show> => this.serial(() => { const original = this.show(showId); const show = duplicateShowDocument(original, name ?? copiedLibraryName(original.name), randomUUID, now); return this.persist(show, undefined, undefined, false, { setId: show.sets[0]?.id ?? null }); });
+  duplicateShow = (showId: string, name?: string): Promise<Show> => this.serial(() => { const original = this.show(showId); const show = duplicateShowDocument(original, freeName(name ?? copiedLibraryName(original.name, copySuffix(this.snapshot.settings.locale)), this.snapshot.shows.map((value) => value.name)), randomUUID, now); return this.persist(show, undefined, undefined, false, { setId: show.sets[0]?.id ?? null }); });
   removeShow = (showId: string): Promise<void> => this.serial(async () => {
     this.show(showId); const db = this.database(); const shows = this.snapshot.shows.filter((show) => show.id !== showId);
     const selected = shows.find((show) => show.id === this.snapshot.selectedShowId) ?? shows[0];
     const selection = { showId: selected?.id ?? null, setId: selected?.sets.find((set) => set.id === this.snapshot.selectedSetId)?.id ?? selected?.sets[0]?.id ?? null };
-    await db.withExclusiveTransactionAsync(async (tx) => { requireIdleLibrary(); await new SqliteShowRepository(db).deleteIn(tx, showId); await writeSetting(tx, 'selection', selection); requireIdleLibrary(); });
+    await saveTogether(db, async (tx) => { requireIdleLibrary(); await new SqliteShowRepository(db).deleteIn(tx, showId); await writeSetting(tx, 'selection', selection); requireIdleLibrary(); });
     this.publish({ ...this.snapshot, shows, selectedShowId: selection.showId, selectedSetId: selection.setId });
   });
   trash = (): Promise<readonly Show[]> => new SqliteShowRepository(this.database()).trash();
@@ -188,7 +215,7 @@ class PersistentLibraryStore implements LibraryStore {
     if (text.length > 8192) throw new Error('Routine text is too long');
     return editSet(show, setId, (set) => ({ ...set, routineText: text.trim() }));
   });
-  duplicateSet = (showId: string, setId: string, name?: string): Promise<Show> => this.serial(() => { const original = this.show(showId); const set = original.sets.find((value) => value.id === setId); if (!set) throw new Error('Set does not exist.'); const show = duplicateSetDocument(original, setId, name ?? copiedLibraryName(set.name), randomUUID); return this.persist(show, undefined, undefined, false, { setId: show.sets.at(-1)!.id }); });
+  duplicateSet = (showId: string, setId: string, name?: string): Promise<Show> => this.serial(() => { const original = this.show(showId); const set = original.sets.find((value) => value.id === setId); if (!set) throw new Error('Set does not exist.'); const show = duplicateSetDocument(original, setId, freeName(name ?? copiedLibraryName(set.name, copySuffix(this.snapshot.settings.locale)), original.sets.map((value) => value.name)), randomUUID); return this.persist(show, undefined, undefined, false, { setId: show.sets.at(-1)!.id }); });
   removeSet = (showId: string, setId: string): Promise<Show> => this.change(showId, (show) => { if (!show.sets.some((set) => set.id === setId)) throw new Error('Set does not exist.'); return { ...show, sets: show.sets.filter((set) => set.id !== setId) }; });
   reorderSets = (showId: string, setIds: readonly string[]): Promise<Show> => this.change(showId, (show) => ({ ...show, sets: exactOrder(show.sets.map((set) => set.id), setIds).map((id) => show.sets.find((set) => set.id === id)!) }));
   addCue = (showId: string, setId: string, cue: Cue, asHit = false): Promise<Show> => this.change(showId, (show) => {
@@ -206,7 +233,7 @@ class PersistentLibraryStore implements LibraryStore {
     const duplicate = duplicateSetDocument({ ...show, sets: [...show.sets, temporary] }, temporary.id, 'copy', randomUUID);
     const newId = duplicate.sets.at(-1)!.cueOrder[0]!;
     // Cue documents retain their existing 256-character schema bound.
-    const copied = { ...duplicate.cues[newId]!, name: copiedLibraryName(original.name, ' copy', 256) };
+    const copied = { ...duplicate.cues[newId]!, name: freeName(copiedLibraryName(original.name, copySuffix(this.snapshot.settings.locale), 256), [...set.cueOrder, ...set.hitCueIds].map((id) => show.cues[id]?.name ?? ''), 256) };
     return keepNeighbourTransitions(show, { ...editSet({ ...duplicate, sets: show.sets }, setId, (target) => set.cueOrder.includes(cueId) ? { ...target, cueOrder: [...target.cueOrder, newId] } : { ...target, hitCueIds: [...target.hitCueIds, newId] }), cues: { ...duplicate.cues, [newId]: copied } }, setId);
   });
   removeCue = (showId: string, cueId: string): Promise<Show> => this.change(showId, (show) => show.sets.reduce((changed, set) => keepNeighbourTransitions(show, changed, set.id), removeCueCascade(show, cueId)));
@@ -215,23 +242,31 @@ class PersistentLibraryStore implements LibraryStore {
   copyLibrarySong = (sourceShowId: string, cueId: string, showId: string, setId: string, category?: MusicCategory): Promise<Show> => this.change(showId, (show) => {
     return keepNeighbourTransitions(show, copySongToSection(show, this.show(sourceShowId), cueId, setId, randomUUID, category), setId);
   });
+  /** An import that fails or is cancelled leaves no file behind that nothing uses. */
+  private importing<T>(picked: PickedMedia, signal: AbortSignal | undefined, work: (files: ExpoMediaFiles) => Promise<T>): Promise<T> {
+    return this.serial(async () => {
+      const files = new ExpoMediaFiles(() => cancelled(signal));
+      const result = await work(files).catch(async (error: unknown) => { await files.takeBack((checksum) => fileInUse(this.database(), checksum)); throw error; });
+      releasePickedCopy(picked.sourceUri); return result;
+    });
+  }
   importAudio = async (showId: string, setId: string, picked?: PickedMedia, signal?: AbortSignal, options?: SongImportOptions): Promise<Show | null> => {
     const selected = picked ?? await pickMedia('audio/*'); if (!selected) return null;
-    return this.serial(async () => {
+    return this.importing(selected, signal, async (files) => {
       const before = this.show(showId);
       if (!before.sets.some((set) => set.id === setId)) throw new Error('DOWNLOAD_TARGET_MISSING');
       if (options?.downloadId && before.sets.find((set) => set.id === setId)?.cueOrder.some((id) => before.cues[id]?.tags.includes(`download:${options.downloadId}`))) return copyDocument(before);
       cancelled(signal); const db = this.database(); const existing = new SqliteMediaRepository(db, requireIdleLibrary);
       // Metadata and cue references commit together in persist; no intermediate visible media row.
-      const importer = new MediaImportTransaction(new ExpoMediaFiles(() => cancelled(signal)), existing, () => cancelled(signal));
-      const prepared = await importer.prepare(selected, signal); cancelled(signal);
+      const importer = new MediaImportTransaction(files, existing, () => cancelled(signal));
+      const prepared = await importer.prepare(selected, signal); await this.catchUp(); cancelled(signal);
       const current = this.show(showId);
       // Shared media can carry a key that this show already uses for different audio (a restored
       // backup keeps its own keys). Reusing it would silently repoint this show's songs.
       const taken = Object.prototype.hasOwnProperty.call(current.media, prepared.id) && current.media[prepared.id]!.checksumSha256 !== prepared.checksumSha256;
       const asset = taken ? { ...prepared, id: `media-${prepared.checksumSha256}` } : prepared;
       const fresh = newAudioCue(asset.id, importedSongName(selected.displayName), randomUUID);
-      const cue = { ...fresh, ...(options?.applyPreset && options.category ? categoryPreset(options.category) : {}),
+      const cue = { ...fittingFades({ ...fresh, ...(options?.applyPreset && options.category ? categoryPreset(options.category) : {}) }, asset.durationMs),
         tags: [...categoryTags(fresh.tags, options?.category ? [options.category] : []), ...(options?.downloadId ? [`download:${options.downloadId}`] : [])],
         ...(options?.notes ? { notes: options.notes.slice(0, 8192) } : {}) };
       const show = { ...editSet(current, setId, (set) => ({ ...set, cueOrder: [...set.cueOrder, cue.id] })), media: { ...current.media, [asset.id]: asset }, cues: { ...current.cues, [cue.id]: cue } };
@@ -258,8 +293,8 @@ class PersistentLibraryStore implements LibraryStore {
   };
   importVisual = async (showId: string, picked?: PickedMedia, signal?: AbortSignal, imageOnly = false): Promise<VisualAsset | null> => {
     const selected = picked ?? await pickMedia(imageOnly ? 'image/*' : ['image/*', 'video/*']); if (!selected) return null;
-    return this.serial(async () => {
-      cancelled(signal); this.show(showId); const files = new ExpoMediaFiles(() => cancelled(signal)); const staged = await files.stage(selected.sourceUri);
+    return this.importing(selected, signal, async (files) => {
+      cancelled(signal); this.show(showId); const staged = await files.stage(selected.sourceUri);
       try {
         cancelled(signal);
         if (selected.declaredBytes !== undefined && selected.declaredBytes !== staged.bytes) throw new Error('Imported visual file size changed.');
@@ -268,7 +303,7 @@ class PersistentLibraryStore implements LibraryStore {
         const ext = /\.([a-z0-9]{1,8})$/i.exec(selected.displayName)?.[1]?.toLowerCase() ?? (probe.kind === 'image' ? 'png' : 'mp4');
         const committed = await files.commit(staged.uri, `visuals/${checksum}.${ext}`); cancelled(signal);
         const asset: VisualAsset = { id: `visual-${checksum}`, ...probe, checksumSha256: checksum, localUri: committed.uri, bytes: committed.bytes };
-        const show = this.show(showId); await this.persist({ ...show, visualAssets: { ...show.visualAssets, [asset.id]: asset } }, undefined, signal); return asset;
+        await this.catchUp(); const show = this.show(showId); await this.persist({ ...show, visualAssets: { ...show.visualAssets, [asset.id]: asset } }, undefined, signal); return asset;
       } finally { await files.remove(staged.uri).catch(() => undefined); }
     });
   };
@@ -283,7 +318,7 @@ class PersistentLibraryStore implements LibraryStore {
   });
   recordPrompt = (showId: string, entry: AssistantPromptInput): Promise<void> => this.serial(() => new SqlitePromptRepository(this.database()).record(showId, entry, randomUUID(), now(), requireIdleLibrary));
   listPrompts = (showId: string): Promise<readonly AssistantPromptRecord[]> => new SqlitePromptRepository(this.database()).list(showId);
-  updateSettings = (changes: Partial<LibrarySettings>): Promise<void> => this.serial(async () => { const settings = portableSettings({ ...this.snapshot.settings, ...changes }); await this.database().withExclusiveTransactionAsync(async (tx) => { await configureLibraryBusyTimeout(tx); requireIdleLibrary(); await writeSetting(tx, 'preferences', settings); requireIdleLibrary(); }); this.publish({ ...this.snapshot, settings }); });
+  updateSettings = (changes: Partial<LibrarySettings>): Promise<void> => this.serial(async () => { const settings = portableSettings({ ...this.snapshot.settings, ...changes }); await saveTogether(this.database(), async (tx) => { requireIdleLibrary(); await writeSetting(tx, 'preferences', settings); requireIdleLibrary(); }); this.publish({ ...this.snapshot, settings }); });
   saveControllerProfile = (profile: ControllerProfile, capturedShowId?: string, expectedProfile?: ControllerProfile): Promise<void> => {
     const candidate = copyDocument(profile);
     const expected = expectedProfile ? copyDocument(expectedProfile) : undefined;
@@ -291,7 +326,7 @@ class PersistentLibraryStore implements LibraryStore {
       const profiles = [...this.snapshot.controllerProfiles.filter((value) => value.id !== candidate.id), candidate];
       const committed: { show?: Show } = {};
       const db = this.database();
-      await db.withExclusiveTransactionAsync(async (tx) => {
+      await saveTogether(db, async (tx) => {
         requireIdleLibrary();
         if (expected) {
           const row = await tx.getFirstAsync<{ profile_json: string }>('SELECT profile_json FROM controller_profiles WHERE id = ?', candidate.id);
@@ -309,7 +344,7 @@ class PersistentLibraryStore implements LibraryStore {
         // Failure cannot leave testable mappings absent from the prepared show.
         await tx.runAsync('INSERT OR REPLACE INTO controller_profiles (id, profile_json) VALUES (?, ?)', candidate.id, JSON.stringify(candidate));
         requireIdleLibrary();
-        if (committed.show) await new SqliteShowRepository(db).saveIn(tx, committed.show);
+        if (committed.show) await new SqliteShowRepository(db).saveIn(tx, committed.show, undefined, committed.show);
         requireIdleLibrary();
       });
       const linked = committed.show;

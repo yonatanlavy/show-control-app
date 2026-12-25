@@ -72,7 +72,9 @@ fun main() {
   check(samples(fadeIn, 1).single() == 0)
   samples(fadeIn, 500)
   fadeIn.restartCueTimeline()
-  check(samples(fadeIn, 1).single() == 10000) { "A loop repeats at its set level instead of restarting fade-in" }
+  check(samples(fadeIn, 1).single() in 4900..5100) { "A loop shorter than its fade-in goes on fading in: no jump to full level, no new start" }
+  samples(fadeIn, 500); fadeIn.restartCueTimeline()
+  check(samples(fadeIn, 1).single() == 10000) { "and then repeats at its set level" }
 
   val replaced = processor()
   var staleCompletions = 0

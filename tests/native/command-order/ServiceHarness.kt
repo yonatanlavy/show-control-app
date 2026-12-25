@@ -66,10 +66,11 @@ internal class CommandOrderService(mode: String = "oms") {
     whilePreparing().also { whilePreparing = {} }
     adoptVoice(Voice(cueId, Player(log)), generation, false, epoch)
   }
+  private fun triggerHit(cueId: String) = trigger(cueId, triggerGeneration, TriggerOrigin.HIT)
   private fun requireSystemAudioAvailable() = Unit
   private fun updateTransportPlayback() = Unit
   private fun scheduleProgress() = Unit
-  private fun scheduleDelayedAction(cue: Any?, delayMs: Long, generation: Long, reservationHeld: Boolean, fire: () -> Unit) { log += "later $delayMs" }
+  private fun scheduleDelayedAction(cue: Any?, delayMs: Long, generation: Long, reservationHeld: Boolean, runsInPause: Boolean = false, fire: () -> Unit) { log += "later $delayMs" }
   private fun emitSemanticReceipt(command: JSONObject, result: String) { log += "$result ${command.optString("type")}" }
   private fun syncGoIndex(cueId: String) { goIndex = 1 }
   private fun pauseAll() { log += "PAUSE" }

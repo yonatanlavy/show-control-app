@@ -35,7 +35,7 @@ The [feature checklist](docs/oms-parity-checklist.md) links each feature to its 
 
 ## Current status: engineering alpha
 
-Android native modules and whisper JNI have compiled. iOS compilation and physical-device evidence remain required.
+Android native modules and whisper JNI have compiled, and the iPhone app builds to the end for the simulator (Xcode 26.6). A signed iPhone build and physical-device evidence remain required.
 
 Release-critical work still includes:
 
@@ -145,6 +145,7 @@ Read these before implementation:
 - [Reliability protocol](docs/reliability-protocol.md): safe failure, operational drills, the physical-device matrix, and evidence language.
 - [DESIGN.md](DESIGN.md): how the app looks, moves and answers a touch.
 - [Design system](docs/design-system.md): what each screen must do and keep safe, native primitives, the fixed Run motor map, accessibility, EN/HE, and RTL.
+- [118 repairs, one by one](docs/hundred-fixes.md): what was seen, how it was confirmed, what changed, and the check that guards it.
 - [UI refinement plan](docs/ui-refinement-plan.md): inspected design references, shared components, per-screen changes, and defaults.
 - [Edge/combinations ledger](docs/refinement-edge-cases.md): 60 examined edges and 10 risky combinations, with fixes and evidence levels.
 - [Music library](docs/music-library.md): bundled music packages, cue direction, and import paths.

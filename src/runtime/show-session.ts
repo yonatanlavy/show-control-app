@@ -94,7 +94,9 @@ function nativeWorkObservation(state: NativeRunState): Pick<ShowSessionState, 'h
 
 export type PrepareShowResult =
   | { readonly ok: true; readonly snapshot: RunSnapshot; readonly nativePrepared: boolean }
-  | { readonly ok: false; readonly detail: string };
+  /** `replaced`: nothing went wrong. The performer ended this preparation, or started another one, before it was done. */
+  | { readonly ok: false; readonly detail: string; readonly replaced?: true };
+const replacedRun: PrepareShowResult = Object.freeze({ ok: false, replaced: true, detail: 'A newer preparation replaced this run.' });
 
 export interface ShowSessionOptions {
   readonly engine: AudioEngine | null;
@@ -402,12 +404,12 @@ export class ShowSession {
       this.patch({ phase: 'preparing', detail: 'Replacing the faulted native audio owner.' });
       try { await this.options.engine.shutdown(); }
       catch (error) {
-        if (generation !== this.prepareGeneration) return { ok: false, detail: 'A newer preparation replaced this run.' };
+        if (generation !== this.prepareGeneration) return replacedRun;
         const detail = errorDetail(error);
         this.patch({ phase: 'fault', detail });
         return { ok: false, detail };
       }
-      if (generation !== this.prepareGeneration) return { ok: false, detail: 'A newer preparation replaced this run.' };
+      if (generation !== this.prepareGeneration) return replacedRun;
     }
     this.playbackRecoveryRequired = false;
     const wanted = place && fromBeginning ? { ...place, positionMs: null } : place;
@@ -447,7 +449,7 @@ export class ShowSession {
       else if (sessionPurpose === 'rehearsal') await this.options.engine.prepare(snapshot, sessionPurpose);
       else await this.options.engine.prepare(snapshot);
       if (generation !== this.prepareGeneration) {
-        return { ok: false, detail: 'A newer preparation replaced this run.' };
+        return replacedRun;
       }
       if (this.failedPrepareGeneration === generation || this.state.phase === 'interrupted' || this.state.phase === 'fault') {
         // A refusal seen during preparation leaves the phase untouched. Never
@@ -458,7 +460,7 @@ export class ShowSession {
       this.patch({ phase: 'ready', detail: 'The immutable run snapshot is prepared.', ...(place ? { selectedCueId: place.cueId } : {}) });
       if (snapshot.schemaVersion === 2) await this.reconcile();
       if (generation !== this.prepareGeneration) {
-        return { ok: false, detail: 'A newer preparation replaced this run.' };
+        return replacedRun;
       }
       const reconciled = this.getState();
       if (this.failedPrepareGeneration === generation || reconciled.phase === 'interrupted' || reconciled.phase === 'fault') {
@@ -468,7 +470,7 @@ export class ShowSession {
       return { ok: true, snapshot, nativePrepared: true };
     } catch (error) {
       if (generation !== this.prepareGeneration) {
-        return { ok: false, detail: 'A newer preparation replaced this run.' };
+        return replacedRun;
       }
       const detail = preparationDetail(error);
       // A refused preparation needs a deliberate retry; late native events must not make it look ready.
@@ -717,7 +719,9 @@ export class ShowSession {
   /** A new preparation is the only operation that reopens audible admission. */
   private blockPlaybackForRecovery(): Partial<ShowSessionState> {
     this.acceptingPlaybackCommands = false;
-    const resumePoint = this.currentPlace();
+    // The last report before a lost player can be a song's last moment. Native would name the next song, so this does too.
+    const { snapshot } = this.state; const place = this.currentPlace();
+    const resumePoint = snapshot ? armablePlace(place, snapshot) : place;
     if (!this.playbackRecoveryRequired) {
       this.playbackRecoveryRequired = true;
       this.router?.invalidatePendingCommands();
@@ -832,6 +836,9 @@ export class ShowSession {
         if (this.endedVoices.size > 64) this.endedVoices.delete(this.endedVoices.values().next().value as string);
         break;
       case 'STATE':
+        // A playlist's complete state always follows or comes first, and alone knows a finished show from a ready one.
+        // iPhone sends this one last when a voice falls silent, so its word would stand for good.
+        if (snapshot.transportMode === 'oms') { this.patch({ lastEvent: event }); return; }
         this.patch({ phase: event.state === 'playing' ? 'running' : event.state, lastEvent: event, ...(snapshot?.schemaVersion === 2 || this.adoptedNativeVoiceState ? {} : { activeVoiceCount: this.activeVoices.size }) });
         return;
       case 'INTERRUPTION':

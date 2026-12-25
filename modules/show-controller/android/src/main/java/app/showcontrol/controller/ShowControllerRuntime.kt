@@ -68,9 +68,11 @@ internal object ShowControllerRuntime {
   }
   @Synchronized fun configureProfile(json: String) {
     NativeRemoteCoordinator.requireIdle()
-    val array = JSONObject(json).getJSONArray("bindings")
+    val profile = JSONObject(json)
+    val array = profile.getJSONArray("bindings")
     require(array.length() <= 256)
     bindings = (0 until array.length()).map { array.getJSONObject(it) }.sortedByDescending { (if (it.has("adapterId")) 1 else 0) + (if (it.has("deviceId")) 1 else 0) }
+    language = profile.optString("locale")
   }
   private val sourceSessionId = UUID.randomUUID().toString()
 
@@ -83,6 +85,12 @@ internal object ShowControllerRuntime {
   @Volatile private var staleQueueMaxAgeMs = 15_000L
   @Volatile private var staleEventsSuppressed = 0L
   @Volatile private var inputsDroppedWithoutBridge = 0L
+
+  /** The language chosen in the app, which need not be the phone's. */
+  @Volatile private var language = ""
+  fun localized(context: Context): Context = if (language.isEmpty()) context else context.createConfigurationContext(
+    android.content.res.Configuration(context.resources.configuration).apply { setLocale(java.util.Locale.forLanguageTag(language)) },
+  )
 
   fun addObserver(observer: Observer) {
     observers.add(observer)
@@ -148,7 +156,9 @@ internal object ShowControllerRuntime {
     val binding = genericBinding(deviceId, inputKey)
     val diagnostic = NativeRemoteCoordinator.isDiagnostic()
     val identity = "generic-native:$deviceId:$inputKey"
-    val disposition = keyboardTextGate.route(identity, phase, editing, diagnostic, binding?.optJSONObject("command")?.optString("type"))
+    // Panic and stop outrank typing only while there is a show to stop. Without one the key is an ordinary letter.
+    val outranks = binding?.optJSONObject("command")?.optString("type")?.takeIf { diagnostic || NativeRemoteCoordinator.isArmed() }
+    val disposition = keyboardTextGate.route(identity, phase, editing, diagnostic, outranks)
     if (disposition != KeyboardTextDisposition.CONTROLLER) {
       // A down may precede focus, with its up delivered to the editor. Clear
       // native held/bounce state silently; typed keys never cross the bridge.
@@ -159,6 +169,8 @@ internal object ShowControllerRuntime {
     emitInput("generic-native", deviceId, inputKey, phase, reportedRepeat, false, 0L)
     return diagnostic || binding != null
   }
+
+  @Synchronized fun isLearning(): Boolean = diagnosticMode == "learn" && NativeRemoteCoordinator.isDiagnostic()
 
   @Synchronized
   fun hasGenericBinding(deviceId: String, inputKey: String): Boolean = genericBinding(deviceId, inputKey) != null
@@ -235,6 +247,14 @@ internal object ShowControllerRuntime {
     }
   }
 
+  /**
+   * Buttons that are already paired. Up to Android 11 the location question belongs to looking for new ones, so refusing it,
+   * or "Only this time", must not cost a show the Flic it relies on.
+   */
+  @Synchronized fun mayConnect(context: Context): Boolean =
+    hasBluetoothPermissions(context) || Build.VERSION.SDK_INT < 31 && bindings.any { it.optString("adapterId") == "flic2" }
+
+  /** Looking for a new button. */
   fun hasBluetoothPermissions(context: Context): Boolean = if (Build.VERSION.SDK_INT >= 31) {
     context.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED &&
       context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
@@ -253,7 +273,7 @@ internal object ShowControllerRuntime {
     val bluetooth = try {
       when {
         adapter == null -> "unsupported"
-        !hasBluetoothPermissions(context) -> "unauthorized"
+        !mayConnect(context) -> "unauthorized"
         adapter.isEnabled -> "powered_on"
         else -> "powered_off"
       }

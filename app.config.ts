@@ -58,6 +58,7 @@ const config: ExpoConfig = {
   plugins: [
     './plugins/with-show-downloads',
     './plugins/with-offline-locales',
+    './plugins/with-steady-stage',
     'expo-router',
     ['expo-localization', { supportedLocales: { ios: supportedLocales, android: supportedLocales }, supportsRTL: true }],
     'expo-document-picker',

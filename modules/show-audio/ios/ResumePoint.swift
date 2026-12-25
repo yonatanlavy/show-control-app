@@ -8,6 +8,13 @@ struct ResumePoint: Equatable {
   let durationMs: Double?
 }
 
+/// Frames of the file that have been played. The player counts in the rate of the output graph, which is built before any song
+/// is known: taken as the file's own, a 48 kHz song on a 44.1 kHz graph would seem to run eight percent slow.
+func framesPlayed(sampleTime: Double, clockRate: Double, fileRate: Double) -> Double {
+  if clockRate <= 0 { return max(0, sampleTime) }
+  return max(0, sampleTime * fileRate / clockRate)
+}
+
 /// A cue this close to its end has been heard; continuing means the next one.
 private let resumeTailMs = 500.0
 
@@ -85,4 +92,15 @@ func backTarget(selectedIndex: Int, mainActive: Bool, undo: BackTarget?, placeAr
   if let undo, !placeArmed, undo.index != selectedIndex || undo.hasPosition { return undo }
   if placeArmed { return BackTarget(index: selectedIndex) }
   return selectedIndex > 0 ? BackTarget(index: selectedIndex - 1) : nil
+}
+
+/// The clock looks at a song 40 times a second to catch its end, but tells the screen, the pictures and the voice control ten times, as Android
+/// does. The 5 ms are what a timer may come early or late; without them every telling would wait for one look more.
+func clockIsDue(last: Double, now: Double) -> Bool {
+  return now - last >= 0.095
+}
+
+/// The screen and the pictures follow the song. Nobody asks where an effect is, and a looping one would say it ten times a second all evening.
+func placeIsShown(mainTransport: Bool, previewing: Bool, contextual: Bool) -> Bool {
+  return mainTransport || previewing || !contextual
 }

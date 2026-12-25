@@ -33,7 +33,7 @@ export function applyEditOperations(show: Show, setId: string, operations: reado
   if (!selected) throw new Error('Selected playlist is missing');
   const editable = new Set(selected.cueOrder);
   let updated: Show = JSON.parse(JSON.stringify(show)) as Show;
-  const trimmed = new Set<string>();
+  const trimmed = new Set<string>(); const startsSaid = new Set<string>();
   for (const op of operations) {
     const targets = op.cueIds.map((id) => {
       if (!editable.has(id) || !updated.cues[id]) throw new Error('The assistant referenced a song outside the selected playlist');
@@ -99,6 +99,16 @@ export function applyEditOperations(show: Show, setId: string, operations: reado
         } else throw new Error('Invalid numeric field');
       } else throw new Error('Unsupported edit');
       cues[cue.id] = { ...cue, ...change };
+      if (op.field === 'autoPlay') startsSaid.add(cue.id);
+    }
+    // A crossfade is one choice for two songs: the next one starts by itself with it, and waits for GO without it, unless the request says otherwise.
+    if (op.kind === 'setBoolean' && op.field === 'crossfadeEnabled') {
+      const set = updated.sets.find((item) => item.id === setId)!;
+      if (set.transportMode === 'oms') for (const cue of targets) {
+        const next = cues[set.cueOrder[set.cueOrder.indexOf(cue.id) + 1] ?? ''];
+        // Songs that play straight on after each other have no crossfade to turn off, so they stay as they are.
+        if (next?.type === 'audio' && !startsSaid.has(next.id) && (op.boolValue || cue.type === 'audio' && cue.crossfadeEnabled)) cues[next.id] = { ...next, autoPlay: op.boolValue === true };
+      }
     }
     updated = { ...updated, cues };
   }

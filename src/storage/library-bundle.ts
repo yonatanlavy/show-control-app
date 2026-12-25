@@ -103,8 +103,12 @@ export function makeLibraryManifest(shows: readonly Show[], profiles: readonly C
       if (previous && (previous.sha256 !== asset.checksumSha256 || previous.bytes !== asset.bytes)) throw new Error('Conflicting content-addressed assets.');
       files.set(path, { path, sha256: asset.checksumSha256, bytes: asset.bytes }); return { ...metadata, bundlePath: path };
     };
-    return { ...copyDocument(value), media: Object.fromEntries(Object.entries(value.media).map(([key, asset]) => [key, mapAsset(asset, 'media')])),
-      visualAssets: Object.fromEntries(Object.entries(value.visualAssets ?? {}).map(([key, asset]) => [key, mapAsset(asset, 'visuals')])) };
+    // A show keeps the file record of a deleted song for its older versions. Those are not in a backup, so neither is
+    // the file: it would only make the archive bigger, and a missing one would stop the whole backup.
+    const songs = Object.values(value.cues).flatMap((cue) => cue.type === 'audio' ? [cue] : []);
+    const used = new Set([value.fallbackVisualAssetId, ...songs.flatMap((cue) => [cue.mediaAssetId, cue.artworkAssetId, cue.visualAssetId])]);
+    const portable = <T extends MediaAsset | VisualAsset>(assets: Readonly<Record<string, T>>, directory: 'media' | 'visuals') => Object.fromEntries(Object.entries(assets).filter(([key]) => used.has(key)).map(([key, asset]) => [key, mapAsset(asset, directory)]));
+    return { ...copyDocument(value), media: portable(value.media, 'media'), visualAssets: portable(value.visualAssets ?? {}, 'visuals') };
   });
   return { format: 'show-control-library', schemaVersion: 2, exportId, createdAt: new Date().toISOString(), shows: portableShows,
     controllerProfiles: portableControllerProfiles(profiles),

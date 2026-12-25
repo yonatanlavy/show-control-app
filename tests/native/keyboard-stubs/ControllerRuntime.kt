@@ -6,6 +6,7 @@ internal object ShowControllerRuntime {
   val mappings = mutableMapOf<String, String>("KEYCODE_SPACE" to "GO", "KEYCODE_ENTER" to "PANIC_FADE")
   private val gate = KeyboardTextInputGate()
   fun hasGenericBinding(deviceId: String, key: String) = mappings.containsKey(key)
+  fun isLearning() = false
   fun forwardGenericInput(deviceId: String, key: String, phase: String, repeat: Boolean, editing: Boolean): Boolean {
     val disposition = gate.route("$deviceId:$key", phase, editing, NativeRemoteCoordinator.isDiagnostic(), mappings[key])
     if (disposition != KeyboardTextDisposition.CONTROLLER) return disposition == KeyboardTextDisposition.SUPPRESS

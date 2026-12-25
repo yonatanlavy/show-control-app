@@ -22,6 +22,7 @@ public final class ShowVoiceModule: Module {
   private var silenceFrames = 0
   private var noiseFloor: Float = 0.005
   private var pending = false
+  private var waiting: (window: [Float], heard: SpeechMoment)?
   private var awaitingReceipts: [String: String] = [:]
   private var tapped = false
   private var microphoneRouteIdentity: String?
@@ -148,7 +149,7 @@ public final class ShowVoiceModule: Module {
     let input = engine.inputNode; let source = input.outputFormat(forBus: 0)
     guard let destination = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false),
           let converter = AVAudioConverter(from: source, to: destination) else {throw VoiceError.noMicrophone}
-    captureLock.lock(); armed = true; samples.removeAll(); pending = false; silenceFrames = 0; captureLock.unlock()
+    captureLock.lock(); armed = true; samples.removeAll(); pending = false; waiting = nil; silenceFrames = 0; captureLock.unlock()
     input.installTap(onBus: 0, bufferSize: 4096, format: source) { [weak self] buffer, _ in
       guard let self else {return}
       let capacity = AVAudioFrameCount(ceil(Double(buffer.frameLength) * 16000 / source.sampleRate) + 32)
@@ -172,42 +173,69 @@ public final class ShowVoiceModule: Module {
     if voiced || !samples.isEmpty {samples.append(contentsOf: frame)} else {noiseFloor = max(0.002, min(0.15, noiseFloor * 0.99 + level * 0.01))}
     guard samples.count >= 16000 && (silenceFrames >= 8000 || samples.count >= 128000) else {captureLock.unlock(); return}
     let window = samples; samples.removeAll(); silenceFrames = 0
-    guard !pending else {captureLock.unlock(); return}; pending = true; captureLock.unlock()
+    captureLock.unlock()
     DispatchQueue.main.async {
-      let heard = self.moment(); let language = self.locale
-      self.inference.async {
-        let data = window.withUnsafeBufferPointer {Data(buffer: $0)}
-        let result = bridge.transcribeSamples(data, language: language)
-        DispatchQueue.main.async {
-          self.captureLock.lock(); self.pending = false; self.captureLock.unlock()
-          guard self.armed, self.epoch == capturedEpoch else {return}
-          self.recognized(result["text"] as? String ?? "", confidence: (result["confidence"] as? NSNumber)?.doubleValue ?? 0, heard: heard)
-        }
+      let heard = self.moment()
+      self.understand(window, heard: heard, capturedEpoch: capturedEpoch, bridge: bridge)
+    }
+  }
+  /// Main queue only. Working out a sentence takes longer than saying the next one. The newest words wait for their turn; older ones give way.
+  private func understand(_ window: [Float], heard: SpeechMoment, capturedEpoch: Int, bridge: SCWhisperBridge) {
+    guard armed, epoch == capturedEpoch else {return}
+    guard !pending else {waiting = (window: window, heard: heard); return}
+    pending = true; let language = locale
+    inference.async {
+      let data = window.withUnsafeBufferPointer {Data(buffer: $0)}
+      let result = bridge.transcribeSamples(data, language: language)
+      DispatchQueue.main.async {
+        guard self.armed, self.epoch == capturedEpoch else {return}
+        self.pending = false; let next = self.waiting; self.waiting = nil
+        self.recognized(result["text"] as? String ?? "", confidence: (result["confidence"] as? NSNumber)?.doubleValue ?? 0, heard: heard)
+        if let next {self.understand(next.window, heard: next.heard, capturedEpoch: capturedEpoch, bridge: bridge)}
       }
     }
   }
   private func normalize(_ value: String) -> String {
-    value.precomposedStringWithCompatibilityMapping.lowercased().folding(options: .diacriticInsensitive, locale: Locale(identifier: locale))
+    // A phrase pasted from a chat or a script can carry invisible direction marks, which nobody says.
+    let spoken = String(String.UnicodeScalarView(value.unicodeScalars.filter { $0.properties.generalCategory != .format })).lowercased()
+    // Few people type é or أ with its mark, so marks do not count. In Japanese such a mark makes another word.
+    let plain = locale == "ja" ? spoken.precomposedStringWithCompatibilityMapping : String(String.UnicodeScalarView(spoken.decomposedStringWithCompatibilityMapping.unicodeScalars.filter { $0.properties.generalCategory != .nonspacingMark }))
+    return plain
       .components(separatedBy: CharacterSet.punctuationCharacters.union(.symbols)).joined(separator: " ")
-      .components(separatedBy: .whitespacesAndNewlines).filter {!$0.isEmpty}.joined(separator: " ")
+      .components(separatedBy: .whitespacesAndNewlines).filter {!$0.isEmpty}.joined(separator: locale == "ja" ? "" : " ")
   }
   private func moment() -> SpeechMoment { SpeechMoment(generation: generation, song: selectedCue, commands: acceptedCommands) }
+  /// What is heard besides speech is written down as [Music] or (applause). The song itself must not start the rule for the word "music".
+  private let namedSounds = #"\[[^\]]*\]|\([^)]*\)|（[^）]*）|【[^】]*】|\*[^*]*\*|♪[^♪]*♪"#
+  private func stopsAtOnce(_ rule: [String: Any]) -> Bool {
+    let type = (rule["action"] as? [String: Any])?["type"] as? String
+    return (type == "STOP_ALL" || type == "PANIC_FADE") && rule["delayMs"] as? Int ?? 0 == 0
+  }
   private func recognized(_ text: String, confidence: Double, heard: SpeechMoment) {
     let now = ProcessInfo.processInfo.systemUptime * 1000
     emit(["transcript": String(text.prefix(1000)), "confidence": confidence, "monotonicMs": now])
     guard confidence >= 0.45, generation >= 0 else {return}
-    let phrase = " " + normalize(text) + " "
-    let matching = rules.filter {rule in
+    let phrase = " " + normalize(text.replacingOccurrences(of: namedSounds, with: " ", options: .regularExpression)) + " "
+    // Words said over a song can be written between notes, like sung ones. Those start nothing, but a stop must still be heard.
+    let overMusic = " " + normalize(text.replacingOccurrences(of: "♪", with: " ").replacingOccurrences(of: namedSounds, with: " ", options: .regularExpression)) + " "
+    func whole(_ words: String) -> String { locale == "ja" ? words : " " + words + " " }
+    let said: [(rule: [String: Any], words: String)] = rules.compactMap {rule in
       let scope = rule["cueId"] as? String
-      guard scope == nil || scope == heard.song else {return false}
-      return (rule["phrases"] as? [String] ?? []).contains { let word = normalize($0); return !word.isEmpty && phrase.contains(locale == "ja" ? word : " " + word + " ") }
+      guard scope == nil || scope == heard.song else {return nil}
+      let words = (rule["phrases"] as? [String] ?? []).map {normalize($0)}.filter {!$0.isEmpty && (stopsAtOnce(rule) ? overMusic : phrase).contains(whole($0))}
+      return words.max {$0.count < $1.count}.map {(rule: rule, words: $0)}
     }
-    let scoped = matching.filter {$0["cueId"] as? String != nil}
-    let matches = scoped.isEmpty ? matching : scoped
-    guard matches.count == 1 else {if matches.count > 1 {detail = "Ambiguous voice phrase; no command fired"; emit()}; return}
-    guard now - lastAction >= 2000, var command = matches[0]["action"] as? [String: Any] else {return}
-    let delayMs = matches[0]["delayMs"] as? Int ?? 0
-    guard phraseStillCounts(heard: heard, now: moment(), type: command["type"] as? String ?? "", delayMs: delayMs) else {return}
+    let scoped = said.filter {$0.rule["cueId"] as? String != nil}
+    let matching = scoped.isEmpty ? said : scoped
+    // "Stop the music" also holds the phrase "stop" of another rule. The longer one is what was said.
+    let matches = matching.filter {one in !matching.contains {$0.words.count > one.words.count && whole($0.words).contains(whole(one.words))}}.map {$0.rule}
+    let wishes = Set(matches.map {rule -> String in let action = rule["action"] as? [String: Any]; return "\(action?["type"] ?? ""):\(action?["cueId"] ?? ""):\(rule["delayMs"] ?? 0)"})
+    guard wishes.count == 1 else {if wishes.count > 1 {detail = "Ambiguous voice phrase; no command fired"; emit()}; return}
+    guard var command = matches[0]["action"] as? [String: Any] else {return}
+    let delayMs = matches[0]["delayMs"] as? Int ?? 0; let type = command["type"] as? String ?? ""
+    // The pause between two commands swallows an echo of the same words. It must never swallow a stop.
+    guard now - lastAction >= 2000 || delayMs == 0 && (type == "STOP_ALL" || type == "PANIC_FADE") else {return}
+    guard phraseStillCounts(heard: heard, now: moment(), type: type, delayMs: delayMs) else {return}
     lastAction = now; command["delayMs"] = delayMs; command["eventId"] = "voice:\(epoch):\(Int(now))"; command["generation"] = heard.generation
     command["capturedCueId"] = heard.song
     let eventId = command["eventId"] as? String ?? ""

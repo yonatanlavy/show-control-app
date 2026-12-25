@@ -262,7 +262,7 @@ private class AudiencePresentation(context: Context, display: Display, private v
     }
     lastSourceMs = sourceMs
   }
-  fun fallback() { blackout(); image.visibility = android.view.View.VISIBLE; image.setImageResource(android.R.drawable.ic_media_play) }
+  fun fallback() { blackout() }
   fun testPattern(title: String, caption: String) {
     blackout()
     pattern.background = android.graphics.drawable.GradientDrawable().apply { setColor(Color.BLACK); setStroke(6, Color.WHITE) }
