@@ -45,7 +45,6 @@ jobs:
           path: modules/show-voice/vendor
           key: speech-d1be6fde11ac
       - name: Build the speech engine
-        if: steps.speech.outputs.cache-hit != 'true'
         run: node scripts/prepare-whisper.mjs --ios > whisper.log 2>&1 || { tail -60 whisper.log; exit 1; }
       - uses: actions/cache/save@v4
         if: steps.speech.outputs.cache-hit != 'true'

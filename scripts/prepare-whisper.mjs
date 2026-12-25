@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -15,6 +15,11 @@ const actual = execFileSync('git', ['-C', source, 'rev-parse', 'HEAD'], { encodi
 if (actual !== commit) throw new Error('Offline speech source does not match its pinned commit');
 if (!readFileSync(resolve(source, 'LICENSE'), 'utf8').includes('MIT')) throw new Error('Speech engine license is missing');
 if (process.platform === 'darwin' && process.argv.includes('--ios')) {
-  execFileSync('bash', ['build-xcframework.sh'], { cwd: source, stdio: 'inherit' });
+  const built = resolve(source, 'build-apple/whisper.xcframework');
+  if (!existsSync(built)) execFileSync('bash', ['build-xcframework.sh'], { cwd: source, stdio: 'inherit' });
+  // CocoaPods links only what lies beside the podspec, so the finished engine is put there.
+  const beside = resolve(root, 'modules/show-voice/ios/Vendor/whisper.xcframework');
+  rmSync(beside, { recursive: true, force: true });
+  cpSync(built, beside, { recursive: true, verbatimSymlinks: true });
 }
 process.stdout.write(`Verified whisper.cpp v1.9.5 (${commit})\n`);
