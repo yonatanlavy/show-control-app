@@ -61,7 +61,7 @@ jobs:
         run: |
           set -o pipefail
           workspace=$(ls -d *.xcworkspace)
-          xcodebuild -workspace "$workspace" -scheme "${workspace%.xcworkspace}" -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -derivedDataPath build COMPILER_INDEX_STORE_ENABLE=NO -IDEBuildingContinueBuildingAfterErrors=YES > ../xcode.log 2>&1 || { grep -E "error:|fatal error|BUILD FAILED" ../xcode.log | sort -u | head -80; tail -40 ../xcode.log; exit 1; }
+          xcodebuild -workspace "$workspace" -scheme "${workspace%.xcworkspace}" -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -derivedDataPath build COMPILER_INDEX_STORE_ENABLE=NO -IDEBuildingContinueBuildingAfterErrors=YES > ../xcode.log 2>&1 || { grep -E "error:|fatal error|BUILD FAILED" ../xcode.log | sort -u | head -80; echo "--- LINKER"; grep -A45 -E "Undefined symbols|^ld: |duplicate symbol|framework not found|library not found|building for" ../xcode.log | cut -c1-600 | head -160; exit 1; }
           tail -3 ../xcode.log; grep -E "warning:" ../xcode.log | grep "modules/show" | sort -u | head -40
       - uses: actions/upload-artifact@v4
         if: always()
