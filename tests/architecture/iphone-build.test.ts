@@ -9,6 +9,11 @@ describe('the iPhone build', () => {
     expect(folders).toContain('vendor/whisper.cpp/include"')
     expect(folders).toContain('vendor/whisper.cpp/ggml/include"')
   })
+  it('takes the finished speech engine from beside the podspec, the only place that is linked', () => {
+    const inPod = read('modules/show-voice/ios/ShowVoice.podspec').match(/vendored_frameworks = '([^']*)'/)?.[1]
+    expect(inPod).toBe('Vendor/whisper.xcframework')
+    expect(read('scripts/prepare-whisper.mjs')).toContain("'modules/show-voice/ios/" + inPod + "'")
+  })
   it('names the store transaction in full, since SwiftUI has one of the same name', () => {
     expect(read('modules/show-commerce/ios/ShowCommerceModule.swift')).not.toMatch(/(?<![\w.])Transaction[\]).]/)
   })
@@ -16,5 +21,9 @@ describe('the iPhone build', () => {
     for (const name of ['audio/ios/ShowAudio', 'controller/ios/ShowController', 'voice/ios/ShowVoice']) {
       expect(read(`modules/show-${name}Module.swift`)).not.toMatch(/\.reject\("[^"]*", (?:"[^"]*"|[\w.]+), /)
     }
+  })
+  it('starts the search for a remote by the name that Swift gives it', () => {
+    expect(read('modules/show-controller/ios/ShowControllerFlicBridge.h')).toContain('- (void)scanWithStatus:(SCFlicScanStatusHandler)status completion:')
+    expect(read('modules/show-controller/ios/ShowControllerModule.swift')).toContain('self.flic.scan(status: ')
   })
 })

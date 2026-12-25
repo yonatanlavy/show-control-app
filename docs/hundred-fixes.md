@@ -4,7 +4,7 @@ Each entry is one separate problem: what you would have seen, how it was confirm
 
 Every check was run twice: with the repair it passes, and with the repair taken out it fails. Strict second readings of the list struck five entries; they stand at the end and are not counted.
 
-The finished version was also built for real. The Android app ran on an emulator without internet: it added songs, started a show, paused and went on at the same place, changed songs on a GO shortly before the end, went back, kept playing in the background and faded out, and as an update over the version before it kept the show and its songs.
+The finished version was also built for real. The Android app ran on an emulator without internet: it added songs, started a show, paused and went on at the same place, changed songs on a GO shortly before the end, went back, kept playing in the background and faded out, and as an update over the version before it kept the show and its songs. A rehearsal jumped ten seconds, and the song editor played, stopped and played again at once. The iPhone app was built to the end on a Mac.
 
 What the checks cannot show: nothing here was listened to or tried on a real phone. The single checks of the Android sound code run with a pretend player and a pretend sound output, and those of the iPhone code read the code. Times and sizes given as "minutes" or "gigabytes" are estimates unless a measurement is named.
 
@@ -575,8 +575,8 @@ What the checks cannot show: nothing here was listened to or tried on a real pho
 
 93. **The iPhone app could not be built at all**
    - Seen: Whoever builds the app for an iPhone never gets one: the build stops, first in the voice part, then in the remote and the store part. So far the iPhone code had only been read, never built.
-   - Confirmed: The first real build, on a Mac at GitHub with Xcode 26.6, failed: one header of the speech engine was not found, five calls gave Expo a value that it no longer takes, a name was claimed by two of Apple's libraries, and the compiler gave up on one long line.
-   - Changed: All four are put right. Nothing that the app does is different.
+   - Confirmed: The first real build, on a Mac at GitHub with Xcode 26.6, failed: one header of the speech engine was not found, five calls gave Expo a value that it no longer takes, one call had an old name, another name was claimed by two of Apple's libraries, the compiler gave up on one long line, and the finished speech engine lay in a folder that is never linked.
+   - Changed: All six are put right, and the app is built to the end. Nothing that it does is different.
    - Check: tests/architecture/iphone-build.test.ts :: the iPhone build knows both folders in which the speech engine is described
 
 ## Saving and files (25)

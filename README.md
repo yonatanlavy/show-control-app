@@ -35,7 +35,7 @@ The [feature checklist](docs/oms-parity-checklist.md) links each feature to its 
 
 ## Current status: engineering alpha
 
-Android native modules and whisper JNI have compiled. iOS compilation and physical-device evidence remain required.
+Android native modules and whisper JNI have compiled, and the iPhone app builds to the end for the simulator (Xcode 26.6). A signed iPhone build and physical-device evidence remain required.
 
 Release-critical work still includes:
 
