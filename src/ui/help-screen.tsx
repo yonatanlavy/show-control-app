@@ -5,13 +5,14 @@ import { space } from '../design'
 import { useI18n, type MessageKey } from '../i18n'
 import type { IconName } from './icons'
 import { AppShell, AppText, Button, Disclosure, Field, LeadIcon, SectionHeader, Surface, TaskRow } from './primitives'
+import { useSimpleMode } from './simple-mode'
 
 function GuideCard({ title, icon, children, initiallyOpen = false }: PropsWithChildren<{ title: string; icon: IconName; initiallyOpen?: boolean }>) {
   return <Disclosure title={title} initiallyOpen={initiallyOpen} leading={<LeadIcon icon={icon} />}><Surface>{children}</Surface></Disclosure>
 }
 
 export function HelpScreen() {
-  const { t } = useI18n(); const router = useRouter()
+  const { t } = useI18n(); const router = useRouter(); const simple = useSimpleMode()
   const [query, setQuery] = useState('')
   const guides: readonly { title: MessageKey; icon: IconName; body: readonly MessageKey[]; actions?: readonly { label: MessageKey; route: string }[] }[] = [
     { title: 'library.title', icon: 'library', body: ['guide.library'], actions: [{ label: 'nav.library', route: '/' }, { label: 'library.playlists', route: '/builder' }] },
@@ -20,7 +21,8 @@ export function HelpScreen() {
     { title: 'nav.run', icon: 'play', body: ['help.body', 'help.playback'], actions: [{ label: 'more.controllers', route: '/controllers' }] },
     { title: 'use.audio.title', icon: 'shield', body: ['use.audio.media', 'use.audio.dnd', 'use.audio.recovery'], actions: [{ label: 'more.preflight', route: '/preflight' }] },
     { title: 'background.help', icon: 'lock', body: ['background.helpBody'], actions: [{ label: 'more.preflight', route: '/preflight' }] },
-    { title: 'editor.crossfade', icon: 'waveform', body: ['help.crossfade'] },
+    { title: 'editor.crossfade', icon: 'waveform', body: [simple ? 'simple.helpCrossfade' : 'help.crossfade'] },
+    { title: 'simple.title', icon: 'sliders', body: ['simple.body'], actions: [{ label: 'more.settings', route: '/settings' }] },
     { title: 'visual.title', icon: 'display', body: ['visual.private', 'audience.precedence'], actions: [{ label: 'audience.refresh', route: '/audience-display' }] },
     { title: 'settings.backup', icon: 'folder', body: ['backup.restoreHelp', 'library.rebind'], actions: [{ label: 'more.settings', route: '/settings' }] },
     { title: 'run.guard', icon: 'lock', body: ['guide.guard', 'run.unlock'] },

@@ -82,6 +82,7 @@ export const size = {
   coverHero: 200,
   coverPoster: 232,
   go: 104,
+  goTall: 128,
   goCompact: 96,
   nav: 60,
   contentMax: 720,

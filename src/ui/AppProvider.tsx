@@ -1,5 +1,6 @@
 import { createContext, type PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { AppState, PermissionsAndroid, Platform } from 'react-native'
+import { useIsFocused } from 'expo-router'
 import ShowAudio from '../../modules/show-audio'
 import ShowVisual from '../../modules/show-visual'
 import { VoiceNative, type VoiceStatus } from '../../modules/show-voice'
@@ -18,6 +19,9 @@ import { isDeviceSettingsActionPending, subscribeDeviceSettingsActions } from '.
 import { FeedbackContext, type FeedbackOptions, type TaskFeedback } from './feedback'
 import { MusicDownloads } from '../music/downloads'
 import { SessionStopwatchProvider } from './SessionStopwatch'
+import { CoverChoiceContext, neighbourCovers } from './cover-choice'
+import { SimpleModeContext, useScreenMode } from './simple-mode'
+import { InSightContext } from './in-sight'
 import { useCriticalScreenAwake } from './use-critical-screen-awake'
 
 interface AppValue {
@@ -140,6 +144,12 @@ function createPreviewController(change: (update: (shown: NativePreviewState | n
 /** The remote belongs to the show. Held on to, it keeps its radio link and its notification for the rest of the night. */
 function releaseRemote(): void { if (ShowController.isAvailable()) void ShowController.stop().catch(() => undefined) }
 
+/** Which drawn cover each song of the playlist wears. Keyed on the names alone: saving a volume must not draw every cover again. */
+function ShowCovers({ names, children }: PropsWithChildren<{ names: string }>) {
+  const covers = useMemo(() => neighbourCovers(JSON.parse(names) as (string | null)[]), [names])
+  return <CoverChoiceContext.Provider value={covers}>{children}</CoverChoiceContext.Provider>
+}
+
 export function AppProvider({ children }: PropsWithChildren) {
   const [library] = useState(createLibraryStore); const [libraryState, setLibraryState] = useState(() => library.getSnapshot())
   const [showSession] = useState(createShowSession); const [session, setSession] = useState<ShowSessionState>(() => showSession.getState())
@@ -171,6 +181,8 @@ export function AppProvider({ children }: PropsWithChildren) {
   const set = show?.sets.find((candidate) => candidate.id === libraryState.selectedSetId) ?? show?.sets[0] ?? null
   const liveSession = isCriticalShowSession(session)
   useCriticalScreenAwake(liveSession && session.phase !== 'preparing')
+  const simpleMode = useScreenMode(libraryState.status === 'ready' ? libraryState.settings.simpleMode === true : null, liveSession)
+  const coverNames = JSON.stringify((set?.cueOrder ?? []).map((id) => { const cue = show?.cues[id]; return !cue || cue.type === 'audio' && cue.artworkAssetId ? null : cue.name }))
   const currentIdentity = JSON.stringify([show?.id ?? null, show?.revisionId ?? null, set?.id ?? null])
   const checks = checkState.identity === currentIdentity ? checkState.values : emptyChecks
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the version changes when the answer does
@@ -509,6 +521,23 @@ export function AppProvider({ children }: PropsWithChildren) {
     },
   }), [library, libraryState, show, set, session, sessionClock, showSession, prepareSession, recoverShow, previewController, previewState, stopPreview, setPreviewLevels, liveSession, touchGuard, blackout, checks, rehearsed, rehearsals, currentIdentity, busy, error, controllerHealth, controllerInputs, controllerScan, lastInput, receiptCount, voiceStatus, runTask, refreshControllers, beginControllerDiagnostics, endControllerDiagnostics, cancelControllerPairing, setError])
   const failure = libraryState.status === 'error' ? libraryState.error ?? error : error ?? libraryState.error
-return <AppContext.Provider value={value}><FeedbackContext.Provider value={{ feedback, dismiss: dismissFeedback, undo: () => { const action = feedback?.undo; setFeedback(null); if (action) void runTask(action) }, failure: failure ? { detail: failure, busy, retry: () => { void value.retryLastTask() }, dismiss: libraryState.status === 'error' ? undefined : value.clearError } : null }}><ThemeProvider theme={libraryState.settings.theme}><SessionStopwatchProvider sessionId={session.snapshot ? `${session.snapshot.showId}:${session.snapshot.setId}:${session.snapshot.revisionId}:${session.sessionPurpose}` : 'idle'}>{children}</SessionStopwatchProvider></ThemeProvider></FeedbackContext.Provider></AppContext.Provider>
+  // The same object while nothing in it changes: every page listens to it, and GO alone changes the session several times.
+  const { retryLastTask, clearError } = value; const actions = useRef({ retryLastTask, clearError })
+  useEffect(() => { actions.current = { retryLastTask, clearError } }, [retryLastTask, clearError])
+  const libraryFailed = libraryState.status === 'error'
+  const notice = useMemo(() => ({ feedback, dismiss: dismissFeedback, undo: () => { const action = feedback?.undo; setFeedback(null); if (action) void runTask(action) },
+    failure: failure ? { detail: failure, busy, retry: () => { void actions.current.retryLastTask() }, dismiss: libraryFailed ? undefined : () => actions.current.clearError() } : null }), [feedback, dismissFeedback, runTask, failure, busy, libraryFailed])
+return <AppContext.Provider value={value}><FeedbackContext.Provider value={notice}><ThemeProvider theme={libraryState.settings.theme}><SimpleModeContext.Provider value={simpleMode}><ShowCovers names={coverNames}><SessionStopwatchProvider sessionId={session.snapshot ? `${session.snapshot.showId}:${session.snapshot.setId}:${session.snapshot.revisionId}:${session.sessionPurpose}` : 'idle'}>{children}</SessionStopwatchProvider></ShowCovers></SimpleModeContext.Provider></ThemeProvider></FeedbackContext.Provider></AppContext.Provider>
+}
+/**
+ * A page that another one covers stays mounted, so that Back finds it as it was. Nobody sees it, so it also keeps what
+ * it last knew: with a long show, drawing the covered playlist again at every GO took longer than the stage itself.
+ * It catches up in the same moment it comes back into sight.
+ */
+export function StillWhileHidden({ children }: PropsWithChildren) {
+  const app = useContext(AppContext); const task = useContext(FeedbackContext); const inSight = useIsFocused()
+  const [known, setKnown] = useState({ app, task })
+  if (inSight && (known.app !== app || known.task !== task)) setKnown({ app, task })
+  return <InSightContext.Provider value={inSight}><AppContext.Provider value={inSight ? app : known.app}><FeedbackContext.Provider value={inSight ? task : known.task}>{children}</FeedbackContext.Provider></AppContext.Provider></InSightContext.Provider>
 }
 export function useApp() { const value = useContext(AppContext); if (!value) throw new Error('useApp must be used inside AppProvider'); return value }
