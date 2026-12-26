@@ -1,7 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { ControllerProfile, MediaAsset, Show } from '../domain';
 import { copyDocument, upgradeShowDocument } from '../library/operations';
-import { DEFAULT_LIBRARY_SETTINGS, REVISION_HISTORY_PAGE_SIZE, type AssistantPromptInput, type AssistantPromptKind, type AssistantPromptRecord, type LibrarySettings, type RevisionHistoryCursor, type RevisionHistoryPage, type ShowRevision } from '../library/types';
+import { DEFAULT_LIBRARY_SETTINGS, REVISION_HISTORY_PAGE_SIZE, type AssistantPromptInput, type AssistantPromptKind, type AssistantPromptRecord, type DevicePreference, type LibrarySettings, type RevisionHistoryCursor, type RevisionHistoryPage, type ShowRevision } from '../library/types';
 import { importCancelled, migrateSqlite, SQLITE_MIGRATIONS, type MediaAssetRepository, type ShowRepository, type ShowSummary, type SqliteDriver, type SqliteExecutor, type SqlValueMap } from './contracts';
 import { atHome, showAtHome } from './library-home';
 
@@ -177,6 +177,7 @@ export function portableSettings(value: unknown): LibrarySettings {
   const theme = ['darkBlue', 'purpleNight', 'cobra'].includes(String(raw.theme)) ? raw.theme! : 'darkBlue';
   const model = (candidate: unknown, fallback: string) => typeof candidate === 'string' && /^[\w.:-]{1,100}$/.test(candidate) ? candidate : fallback;
   return { locale, theme, onboardingCompleted: raw.onboardingCompleted === true, externalDisplayEnabled: raw.externalDisplayEnabled === true, quietMode: raw.quietMode !== false,
+    simpleMode: raw.simpleMode !== false, simpleModeSeen: raw.simpleModeSeen === true,
     voiceModel: raw.voiceModel === 'small' ? 'small' : 'base', assistantProvider: raw.assistantProvider === 'anthropic' ? 'anthropic' : 'openai',
     assistantModel: model(raw.assistantModel, DEFAULT_LIBRARY_SETTINGS.assistantModel), artworkModel: model(raw.artworkModel, DEFAULT_LIBRARY_SETTINGS.artworkModel), musicModel: model(raw.musicModel, DEFAULT_LIBRARY_SETTINGS.musicModel) };
 }
@@ -214,7 +215,7 @@ export async function migrateLibrary(db: SQLiteDatabase, backup: () => Promise<v
     await tx.runAsync('INSERT OR IGNORE INTO migration_ledger (version, applied_at) VALUES (?, ?)', LIBRARY_DATABASE_VERSION, new Date().toISOString());
   });
 }
-export async function replaceLibrary(db: SQLiteDatabase, shows: readonly Show[], profiles: readonly ControllerProfile[], settings: Omit<LibrarySettings, 'quietMode'>, commitGuard?: () => void, selection?: { readonly showId: string; readonly setId: string | null }, preservePreferences = false): Promise<void> {
+export async function replaceLibrary(db: SQLiteDatabase, shows: readonly Show[], profiles: readonly ControllerProfile[], settings: Omit<LibrarySettings, DevicePreference>, commitGuard?: () => void, selection?: { readonly showId: string; readonly setId: string | null }, preservePreferences = false): Promise<void> {
   await saveTogether(db, async (tx) => {
     commitGuard?.();
     const repository = new SqliteShowRepository(db);
@@ -223,8 +224,8 @@ export async function replaceLibrary(db: SQLiteDatabase, shows: readonly Show[],
     for (const profile of profiles) await tx.runAsync('INSERT OR REPLACE INTO controller_profiles (id, profile_json) VALUES (?, ?)', profile.id, JSON.stringify(profile));
     if (!preservePreferences) {
       // Do Not Disturb belongs to this phone. A backup from another one cannot change it.
-      const { quietMode } = portableSettings(await readSetting<unknown>(tx, 'preferences', null));
-      await writeSetting(tx, 'preferences', { ...portableSettings(settings), quietMode });
+      const { quietMode, simpleMode, simpleModeSeen } = portableSettings(await readSetting<unknown>(tx, 'preferences', null));
+      await writeSetting(tx, 'preferences', { ...portableSettings(settings), quietMode, simpleMode, simpleModeSeen });
     }
     if (selection) await writeSetting(tx, 'selection', selection);
     commitGuard?.();

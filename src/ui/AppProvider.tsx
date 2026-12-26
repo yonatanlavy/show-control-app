@@ -18,6 +18,8 @@ import { isDeviceSettingsActionPending, subscribeDeviceSettingsActions } from '.
 import { FeedbackContext, type FeedbackOptions, type TaskFeedback } from './feedback'
 import { MusicDownloads } from '../music/downloads'
 import { SessionStopwatchProvider } from './SessionStopwatch'
+import { CoverChoiceContext, neighbourCovers } from './cover-choice'
+import { SimpleModeContext, useScreenMode } from './simple-mode'
 import { useCriticalScreenAwake } from './use-critical-screen-awake'
 
 interface AppValue {
@@ -140,6 +142,12 @@ function createPreviewController(change: (update: (shown: NativePreviewState | n
 /** The remote belongs to the show. Held on to, it keeps its radio link and its notification for the rest of the night. */
 function releaseRemote(): void { if (ShowController.isAvailable()) void ShowController.stop().catch(() => undefined) }
 
+/** Which drawn cover each song of the playlist wears. Keyed on the names alone: saving a volume must not draw every cover again. */
+function ShowCovers({ names, children }: PropsWithChildren<{ names: string }>) {
+  const covers = useMemo(() => neighbourCovers(JSON.parse(names) as (string | null)[]), [names])
+  return <CoverChoiceContext.Provider value={covers}>{children}</CoverChoiceContext.Provider>
+}
+
 export function AppProvider({ children }: PropsWithChildren) {
   const [library] = useState(createLibraryStore); const [libraryState, setLibraryState] = useState(() => library.getSnapshot())
   const [showSession] = useState(createShowSession); const [session, setSession] = useState<ShowSessionState>(() => showSession.getState())
@@ -171,6 +179,8 @@ export function AppProvider({ children }: PropsWithChildren) {
   const set = show?.sets.find((candidate) => candidate.id === libraryState.selectedSetId) ?? show?.sets[0] ?? null
   const liveSession = isCriticalShowSession(session)
   useCriticalScreenAwake(liveSession && session.phase !== 'preparing')
+  const simpleMode = useScreenMode(libraryState.status === 'ready' ? libraryState.settings.simpleMode === true : null, liveSession)
+  const coverNames = JSON.stringify((set?.cueOrder ?? []).map((id) => { const cue = show?.cues[id]; return !cue || cue.type === 'audio' && cue.artworkAssetId ? null : cue.name }))
   const currentIdentity = JSON.stringify([show?.id ?? null, show?.revisionId ?? null, set?.id ?? null])
   const checks = checkState.identity === currentIdentity ? checkState.values : emptyChecks
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the version changes when the answer does
@@ -509,6 +519,6 @@ export function AppProvider({ children }: PropsWithChildren) {
     },
   }), [library, libraryState, show, set, session, sessionClock, showSession, prepareSession, recoverShow, previewController, previewState, stopPreview, setPreviewLevels, liveSession, touchGuard, blackout, checks, rehearsed, rehearsals, currentIdentity, busy, error, controllerHealth, controllerInputs, controllerScan, lastInput, receiptCount, voiceStatus, runTask, refreshControllers, beginControllerDiagnostics, endControllerDiagnostics, cancelControllerPairing, setError])
   const failure = libraryState.status === 'error' ? libraryState.error ?? error : error ?? libraryState.error
-return <AppContext.Provider value={value}><FeedbackContext.Provider value={{ feedback, dismiss: dismissFeedback, undo: () => { const action = feedback?.undo; setFeedback(null); if (action) void runTask(action) }, failure: failure ? { detail: failure, busy, retry: () => { void value.retryLastTask() }, dismiss: libraryState.status === 'error' ? undefined : value.clearError } : null }}><ThemeProvider theme={libraryState.settings.theme}><SessionStopwatchProvider sessionId={session.snapshot ? `${session.snapshot.showId}:${session.snapshot.setId}:${session.snapshot.revisionId}:${session.sessionPurpose}` : 'idle'}>{children}</SessionStopwatchProvider></ThemeProvider></FeedbackContext.Provider></AppContext.Provider>
+return <AppContext.Provider value={value}><FeedbackContext.Provider value={{ feedback, dismiss: dismissFeedback, undo: () => { const action = feedback?.undo; setFeedback(null); if (action) void runTask(action) }, failure: failure ? { detail: failure, busy, retry: () => { void value.retryLastTask() }, dismiss: libraryState.status === 'error' ? undefined : value.clearError } : null }}><ThemeProvider theme={libraryState.settings.theme}><SimpleModeContext.Provider value={simpleMode}><ShowCovers names={coverNames}><SessionStopwatchProvider sessionId={session.snapshot ? `${session.snapshot.showId}:${session.snapshot.setId}:${session.snapshot.revisionId}:${session.sessionPurpose}` : 'idle'}>{children}</SessionStopwatchProvider></ShowCovers></SimpleModeContext.Provider></ThemeProvider></FeedbackContext.Provider></AppContext.Provider>
 }
 export function useApp() { const value = useContext(AppContext); if (!value) throw new Error('useApp must be used inside AppProvider'); return value }

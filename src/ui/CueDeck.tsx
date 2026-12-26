@@ -12,7 +12,7 @@ import { useSessionClock } from './use-session-clock'
 /** Remaining time rounds up so a cue with 400 ms left never reads 00:00 and a fresh 3:00 cue reads 03:00. */
 export function formatTime(milliseconds: number | null, rounding: 'floor' | 'ceil' = 'floor') { if (milliseconds === null || !Number.isFinite(milliseconds)) return null; const seconds = Math.max(0, Math[rounding](milliseconds / 1000)); return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}` }
 
-type ClockSize = 'clock' | 'clockSmall' | 'time'
+export type ClockSize = 'clock' | 'clockSmall' | 'time'
 /** Semibold figures of one width and a narrow colon, as a share of the type size. */
 const figureWidth = 0.66
 const colonWidth = 0.32
@@ -27,10 +27,10 @@ const deckRest: Record<ClockSize, number> = {
  * The biggest clock the free room can hold whole. The size comes from the room and the number of
  * figures alone, so a long name, a warning or another language never changes it mid-show.
  */
-export function stageClock({ height, width, figures, fontScale = 1 }: { height: number; width: number; figures: number; fontScale?: number }): ClockSize {
+export function stageClock({ height, width, figures, fontScale = 1, rest = deckRest }: { height: number; width: number; figures: number; fontScale?: number; /** The room that everything else on the deck takes. */ rest?: Record<ClockSize, number> }): ClockSize {
   const larger = (Math.min(Math.max(fontScale, 1), font.scale.stageMax) - 1) * font.lineHeight.caption * 4
   return (['clock', 'clockSmall'] as const).find((name) =>
-    height >= deckRest[name] + larger + font.lineHeight[name] + font.lineHeight.caption &&
+    height >= rest[name] + larger + font.lineHeight[name] + font.lineHeight.caption &&
     width >= font.size[name] * (figures * figureWidth + colonWidth)) ?? 'time'
 }
 
@@ -44,7 +44,7 @@ export function isEnding({ phase, loop, elapsedMs, remainingMs }: { phase: ShowS
 const small = { maxFontSizeMultiplier: font.scale.stageMax, numberOfLines: 1 } as const
 
 /** Time left as the one big number, and a line with elapsed and the whole length at its ends. */
-export function SongClock({ timing, loop, clock, ending = false, dim = false }: { timing: PlaybackReadout; loop: boolean; clock: ClockSize; ending?: boolean; /** Blackout: the time left alone, at a low light. */ dim?: boolean }) {
+export function SongClock({ timing, loop, clock, ending = false, dim = false, bare = false, quiet = false }: { timing: PlaybackReadout; loop: boolean; clock: ClockSize; ending?: boolean; /** Blackout: the time left alone, at a low light. */ dim?: boolean; /** Simple mode: the time left and the line. The line already says how much was heard. */ bare?: boolean; /** Nothing plays, so the clock waits at half light. */ quiet?: boolean }) {
   const { t } = useI18n(); const colors = useThemeColors(); const line = clock === 'time'; const known = timing.kind !== 'unknown'
   const elapsed = formatTime(timing.elapsedMs) ?? t('common.notMeasured'); const remaining = formatTime(timing.remainingMs, 'ceil') ?? t('common.notMeasured')
   const whole = timing.elapsedMs === null || timing.remainingMs === null ? null : formatTime(timing.elapsedMs + timing.remainingMs, 'ceil')
@@ -53,20 +53,21 @@ export function SongClock({ timing, loop, clock, ending = false, dim = false }: 
   // The whole length closes the line for the eye. Elapsed and remaining already say it to a screen reader.
   const wholeClock = <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={line && uiStyles.grow}><AppText tone="caption" {...small} muted style={[uiStyles.figures, styles.whole]}>{whole ?? '—'}</AppText></View>
   const progress = <Progress stage value={timing.fraction} accessibilityText={t('common.notMeasured')} direction="ltr" />
-  const remainingClock = <View accessible accessibilityLabel={remainingLabel} accessibilityValue={{ text: remaining }} style={line || dim ? undefined : styles.clockRoom}>
-    <AppText tone="time" maxFontSizeMultiplier={font.scale.goMax} numberOfLines={1} style={[styles.clock, clockType[clock], ending && { color: colors.warning }, (dim || !known) && { color: colors.textSubtle }]}>{known ? line ? `−${remaining}` : remaining : '—'}</AppText>
+  const remainingClock = <View accessible accessibilityLabel={remainingLabel} accessibilityValue={{ text: remaining }} style={line || dim || bare ? undefined : styles.clockRoom}>
+    <AppText tone="time" maxFontSizeMultiplier={font.scale.goMax} numberOfLines={1} style={[styles.clock, clockType[clock], ending && { color: colors.warning }, quiet && { color: colors.textMuted }, (dim || !known) && { color: colors.textSubtle }]}>{known ? line ? `−${remaining}` : remaining : '—'}</AppText>
     {line || dim ? null : <AppText tone="caption" {...small} muted style={styles.centered}>{remainingLabel}</AppText>}
   </View>
   if (dim) return remainingClock
+  if (bare && !line) return <View style={styles.bareClock}>{remainingClock}{progress}</View>
   // Clocks follow the unmirrored progress line: elapsed sits at its origin in every language.
   return line ? <View style={styles.lineClocks}><View style={[uiStyles.row, styles.unmirrored]}>{elapsedClock}{remainingClock}{wholeClock}</View>{progress}</View>
     : <>{remainingClock}<View style={styles.lineClocks}>{progress}<View style={[uiStyles.row, styles.unmirrored, styles.ends]}>{elapsedClock}{wholeClock}</View></View></>
 }
 
 /** The clock of the song on stage. It and the countdown below are the only things that redraw while a song simply plays. */
-export function RunningClock({ loop, clock, dim = false }: { loop: boolean; clock: ClockSize; dim?: boolean }) {
+export function RunningClock({ loop, clock, dim = false, bare = false, quiet = false }: { loop: boolean; clock: ClockSize; dim?: boolean; bare?: boolean; quiet?: boolean }) {
   const run = useSessionClock(); const timing = playbackReadout(run)
-  return <SongClock timing={timing} loop={loop} clock={clock} dim={dim} ending={isEnding({ phase: run.phase, loop, elapsedMs: timing.elapsedMs, remainingMs: timing.remainingMs })} />
+  return <SongClock timing={timing} loop={loop} clock={clock} dim={dim} bare={bare} quiet={quiet} ending={isEnding({ phase: run.phase, loop, elapsedMs: timing.elapsedMs, remainingMs: timing.remainingMs })} />
 }
 
 /** What the end of this song does, with its countdown when the next song starts by itself. */
@@ -122,7 +123,7 @@ export function CueDeck({ height, width, fontScale = 1, feedback, finished = fal
   </View>
 }
 
-const isWaiting = (session: ShowSessionState) => ['ready', 'stopped'].includes(session.phase) || session.phase === 'fading' && session.snapshot?.transportMode === 'oms'
+export const isWaiting = (session: ShowSessionState) => ['ready', 'stopped'].includes(session.phase) || session.phase === 'fading' && session.snapshot?.transportMode === 'oms'
 
 const styles = StyleSheet.create({
   deck: { flex: 1, minHeight: 0, overflow: 'hidden' }, over: { justifyContent: 'center', gap: space.xs },
@@ -131,7 +132,7 @@ const styles = StyleSheet.create({
   clock: { textAlign: 'center' },
   centered: { textAlign: 'center' },
   whole: { textAlign: 'right' },
-  lineClocks: { gap: space.xs },
+  lineClocks: { gap: space.xs }, bareClock: { gap: space.md },
   unmirrored: { direction: 'ltr' },
   ends: { justifyContent: 'space-between' },
   next: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm, borderTopWidth: StyleSheet.hairlineWidth },

@@ -15,7 +15,7 @@ type DeviceAction = BackgroundSettingsTarget | 'request'
 const ADVISORY_REFRESH_MS = 30_000
 
 /** Preparation-only guidance. Reads never certify survival or start playback. */
-export function BackgroundReliabilityPanel({ compact = false }: { compact?: boolean } = {}) {
+export function BackgroundReliabilityPanel({ compact = false, only }: { compact?: boolean; /** A page with little on it shows trouble in front and the quiet row further back. */ only?: 'trouble' | 'clear' } = {}) {
   const { t, locale } = useI18n()
   const viewport = useWindowDimensions()
   const stackAllRows = viewport.width < size.control * 7 || viewport.fontScale > font.scale.stageMax
@@ -169,7 +169,9 @@ export function BackgroundReliabilityPanel({ compact = false }: { compact?: bool
     }
     const repair = issues.map((candidate) => repairs[candidate]).find((candidate) => candidate !== undefined)
     // Nothing to fix: one quiet row. Anything uncertain or wrong keeps the full card and its repair.
-    if (status && !checking && !critical && !readFailed && !issues.length) return <TaskRow icon="shield" label={t('background.title')} body={t('background.checked')} accessibilityLabel={`${t('background.title')} · ${t('background.reviewProtection')}`} onPress={() => setExpanded(true)} />
+    const clear = Boolean(status) && !critical && !readFailed && !issues.length
+    if (only === 'trouble' && (clear || !status && !readFailed) || only === 'clear' && !clear) return null
+    if (clear && !checking) return <TaskRow icon="shield" label={t('background.title')} body={t('background.checked')} accessibilityLabel={`${t('background.title')} · ${t('background.reviewProtection')}`} onPress={() => setExpanded(true)} />
     const warn = readFailed || issues.length > 0
     return <StatusBanner title={checking ? t('background.checking') : t(summary)} body={checking ? t('background.title') : t(readFailed ? 'background.readFailed' : 'background.body')} tone={!checking && warn ? 'warning' : 'neutral'} loading={checking}>
       {!loading ? issues.slice(1).map((remaining) => <AppText key={remaining} tone="caption">{`• ${t(issueTitles[remaining])}`}</AppText>) : null}

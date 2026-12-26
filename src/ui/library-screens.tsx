@@ -8,8 +8,10 @@ import { useApp } from './AppProvider'
 import { controllerReviewRoute, isControllerRepairError, operationErrorKey, taskRetryKey, useTaskFeedback } from './feedback'
 import { useMounted } from './navigation'
 import { SongEditor, type EditorSection } from './song-editor'
-import { SongImportStatus, useSongImport } from './SongImport'
-import { TransitionGap, TransitionPicker } from './SongTransition'
+import { SongImportStatus, takeSongsAsk, useSongImport } from './SongImport'
+import { TransitionGap, TransitionPicker, useTransitionCopy } from './SongTransition'
+import { searchFrom, useSimpleMode } from './simple-mode'
+import { SimpleNotice } from './SimpleNotice'
 import { PlaylistSummary, SongMetadata, playableDuration, playlistOverview, tagInk } from './song-metadata'
 import { listClock } from './timing'
 import { BackupPanel } from './BackupPanel'
@@ -94,7 +96,7 @@ function useRehearse() {
 }
 
 export function LibraryScreen({ promotion }: { promotion?: ReactNode } = {}) {
-  const router = useRouter(); const mounted = useMounted(); const { t, locale } = useI18n(); const { library, libraryState, runTask, busy } = useApp(); const rehearse = useRehearse()
+  const router = useRouter(); const mounted = useMounted(); const { t, locale } = useI18n(); const { library, libraryState, runTask, busy } = useApp(); const rehearse = useRehearse(); const simple = useSimpleMode()
   const identities = useShowIdentities()
   const opening = useRef(false)
   const mutate = useOneMutation(runTask)
@@ -130,19 +132,21 @@ export function LibraryScreen({ promotion }: { promotion?: ReactNode } = {}) {
     void runTask(async () => { await library.select(id, id === current?.id ? currentSet?.id : undefined); if (mounted.current && route !== '/rehearsal') router.push(route) }, { silent: true })
       .then((selected) => { if (selected && mounted.current && route === '/rehearsal') rehearse() }).finally(() => { opening.current = false })
   }
+  const openLabel = current ? t('library.open') + ' · ' + (identities.get(current.id)?.actionName ?? current.name) : ''
   const countLabel = (count: number) => t(count === 1 ? 'common.cueCountOne' : 'common.cueCount', { count })
   const header = <View style={styles.page}>
     <SectionHeader title={t('library.title')} action={ready && !libraryState.shows.length ? undefined : <IconButton label={t('library.create')} icon="plus" emphasis disabled={unavailable} onPress={() => setDialog({ kind: 'create' })} />} />
-    <OperationStatus suppressLoading={ready} />
+    <OperationStatus suppressLoading={ready} /><SimpleNotice />
     {ready && !libraryState.shows.length ? <StudioWelcome title={t('library.emptyTitle')} body={t('library.emptyBody')} action={<PrimaryAction label={t('library.create')} icon="plus" disabled={unavailable} onPress={() => setDialog({ kind: 'create' })} />} /> : null}
     {ready && (libraryState.shows.length > 1 || search) ? <CollectionSearch value={search} onChange={setSearch} label={t('use.library.findShow')} maxLength={searchLimit} resultCount={others.length} totalCount={libraryState.shows.length} onLayout={(event) => { searchOffset.current = event.nativeEvent.layout.y }} /> : null}
     {current && !filtering ? <ShowHero title={current.name} eyebrow={t('refine.currentShow')} subtitle={currentSet ? [...(current.sets.length > 1 ? [t('use.library.activePlaylist', { name: currentSet.name })] : []), countLabel(currentSet.cueOrder.length)] : [countLabel(Object.keys(current.cues).length)]} artworkUri={showArtwork(current)}
       accessory={<IconButton label={t('common.manage') + ' · ' + (identities.get(current.id)?.actionName ?? current.name)} icon="more" disabled={unavailable} onPress={() => setDialog({ kind: 'manage', showId: current.id })} />}
-      action={<View style={styles.heroActions}><PrimaryAction label={t('library.open')} accessibilityLabel={t('library.open') + ' · ' + (identities.get(current.id)?.actionName ?? current.name)} icon="list" disabled={unavailable} onPress={() => openShow(current.id)} /><ActionPair><Button label={t('nav.rehearsal')} fit icon="rehearse" disabled={unavailable || !currentSet?.cueOrder.length} onPress={() => openShow(current.id, '/rehearsal')} /><Button label={t('nav.run')} fit icon="play" disabled={unavailable || !currentSet?.cueOrder.length} onPress={() => openShow(current.id, '/preflight')} /></ActionPair>{!currentSet?.cueOrder.length ? <AppText tone="caption" muted>{t(currentSet ? 'edge.playlistEmpty' : 'edge.noPlaylists')}</AppText> : null}</View>}><ShowIdentityContext identity={identities.get(current.id)} /></ShowHero> : null}
+      action={<View style={styles.heroActions}>{simple && currentSet?.cueOrder.length ? <ActionPair><Button label={t('library.open')} accessibilityLabel={openLabel} fit icon="list" disabled={unavailable} onPress={() => openShow(current.id)} /><Button label={t('simple.run')} fit icon="play" variant="primary" disabled={unavailable} onPress={() => openShow(current.id, '/preflight')} /></ActionPair>
+        : <PrimaryAction label={t('library.open')} accessibilityLabel={openLabel} icon="list" disabled={unavailable} onPress={() => openShow(current.id)} />}{simple ? null : <ActionPair><Button label={t('nav.rehearsal')} fit icon="rehearse" disabled={unavailable || !currentSet?.cueOrder.length} onPress={() => openShow(current.id, '/rehearsal')} /><Button label={t('nav.run')} fit icon="play" disabled={unavailable || !currentSet?.cueOrder.length} onPress={() => openShow(current.id, '/preflight')} /></ActionPair>}{!currentSet?.cueOrder.length ? <AppText tone="caption" muted>{t(currentSet ? 'edge.playlistEmpty' : 'edge.noPlaylists')}</AppText> : null}</View>}><ShowIdentityContext identity={identities.get(current.id)} /></ShowHero> : null}
     {filtering && !others.length ? <StatusBanner title={t('use.library.noShows')} body={t('use.library.searchHelp')}><Button label={t('use.library.clearSearch')} onPress={() => setSearch('')} /></StatusBanner> : null}
   </View>
   const footer = <View style={[uiStyles.gap, { paddingTop: space.lg }]}>
-    {ready && libraryState.shows.length ? <BackgroundReliabilityPanel compact /> : null}
+    {ready && libraryState.shows.length && !simple ? <BackgroundReliabilityPanel compact /> : null}
     <IncludedMusicPanel />
     <Disclosure title={t('settings.backup')} leading={<LeadIcon icon="folder" />}><BackupPanel hosted /></Disclosure>
     {deletedShows.length ? <Disclosure title={t('library.deletedShows')} leading={<LeadIcon icon="trash" />}><Surface>{deletedShows.map((deleted, index) => <CollectionRow key={deleted.id} title={deleted.name} subtitle={t('library.restoreShow')} label={t('library.restoreShow') + ' · ' + (deletedIdentities.get(deleted.id)?.actionName ?? deleted.name)} disabled={unavailable} last={index === deletedShows.length - 1} onPress={() => { void mutate(() => library.restoreDeletedShow(deleted.id)) }}><ShowIdentityContext identity={deletedIdentities.get(deleted.id)} /></CollectionRow>)}</Surface></Disclosure> : null}
@@ -167,12 +171,12 @@ function PlaylistCard({ show, set, selected, onSelected, draftName, onDraftName 
   </View>
 }
 /** Which playlist this is, in one line of its own. Its name opens the others, as a name with an arrow does everywhere. */
-function PlaylistTitle({ show, set, audioMs, disabled, onOpen, children }: { show: Show; set: ShowSet; audioMs: number | null; disabled: boolean; onOpen: () => void; children?: ReactNode }) {
+function PlaylistTitle({ show, set, audioMs, plain = false, disabled, onOpen, children }: { show: Show; set: ShowSet; audioMs: number | null; /** A show with one playlist is known by its own name, and there is nothing to choose. */ plain?: boolean; disabled: boolean; onOpen: () => void; children?: ReactNode }) {
   const { t, isRTL } = useI18n(); const colors = useThemeColors(); const identities = useShowIdentities()
   // The key beside the name is what assistive technology meets; the name itself only makes the same target bigger.
-  return <View style={uiStyles.row}><Pressable accessible={false} focusable={false} disabled={disabled} onPress={onOpen} style={({ pressed }) => [uiStyles.row, uiStyles.grow, styles.title, pressed && { backgroundColor: colors.surfacePressed }]}><CoverTile title={set.name} uri={showArtwork(show)} /><View style={uiStyles.grow}>
-    <AppText tone="eyebrow" muted numberOfLines={1} accessibilityLabel={show.name}>{isolateName(show.name, isRTL)}</AppText><ShowIdentityContext identity={identities.get(show.id)} />
-    <View style={styles.titleName}><AppText tone="heading" accessibilityRole="header" accessibilityLabel={set.name} numberOfLines={2} style={styles.titleWords}>{isolateName(set.name, isRTL)}</AppText><View style={styles.titleKey}><IconButton label={t('library.playlists')} icon="chevron-down" disabled={disabled} onPress={onOpen} /></View></View>
+  return <View style={uiStyles.row}><Pressable accessible={false} focusable={false} disabled={disabled || plain} onPress={onOpen} style={({ pressed }) => [uiStyles.row, uiStyles.grow, styles.title, pressed && { backgroundColor: colors.surfacePressed }]}><CoverTile title={plain ? show.name : set.name} uri={showArtwork(show)} /><View style={uiStyles.grow}>
+    {plain ? null : <AppText tone="eyebrow" muted numberOfLines={1} accessibilityLabel={show.name}>{isolateName(show.name, isRTL)}</AppText>}<ShowIdentityContext identity={identities.get(show.id)} />
+    <View style={styles.titleName}><AppText tone="heading" accessibilityRole="header" accessibilityLabel={plain ? show.name : set.name} numberOfLines={2} style={styles.titleWords}>{isolateName(plain ? show.name : set.name, isRTL)}</AppText>{plain ? null : <View style={styles.titleKey}><IconButton label={t('library.playlists')} icon="chevron-down" disabled={disabled} onPress={onOpen} /></View>}</View>
     {/* An empty playlist says so below, in the words of what to do about it. */}
     {set.cueOrder.length ? <View style={styles.facts}><AppText tone="caption" muted>{t(set.cueOrder.length === 1 ? 'common.cueCountOne' : 'common.cueCount', { count: set.cueOrder.length })}</AppText>{audioMs ? <><AppText tone="caption" accessible={false} importantForAccessibility="no" muted>·</AppText><AppText tone="caption" muted style={uiStyles.figures} accessibilityLabel={`${t('refine.audioPass')}: ${listClock(audioMs)}`}>{listClock(audioMs)}</AppText></> : null}</View> : null}
   </View></Pressable>{children}</View>
@@ -193,7 +197,7 @@ export function BuilderScreen({ promotion }: { promotion?: ReactNode } = {}) {
   return show ? <BuilderContent key={JSON.stringify([show.id, set?.id ?? null])} {...(promotion ? { promotion } : {})} /> : <EmptySelection />
 }
 function BuilderContent({ promotion }: { promotion?: ReactNode }) {
-  const { t, locale } = useI18n(); const router = useRouter(); const { show: saved, set: savedSet, library, busy: working, liveSession, runTask } = useApp(); const rehearse = useRehearse()
+  const { t, locale } = useI18n(); const router = useRouter(); const { show: saved, set: savedSet, library, busy: working, liveSession, runTask } = useApp(); const rehearse = useRehearse(); const simple = useSimpleMode()
   // A song that was just set down stays there while it is saved. The saved show takes over as soon as there is one, or puts it back.
   const [planned, setPlanned] = useState<Show | null>(null)
   const moving = planned !== null && planned.revisionId === saved?.revisionId
@@ -202,7 +206,7 @@ function BuilderContent({ promotion }: { promotion?: ReactNode }) {
   const busy = working && !moving
   // Slider steps can store binary float noise (1.1500000000000001); rows show at most two decimals.
   const rate = useMemo(() => new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }), [locale])
-  const [playlistName, setPlaylistName] = useState(''); const [editingCueId, setEditingCueId] = useState<string | null>(null); const [lastEdited, setLastEdited] = useState<string>(); const [playlistsOpen, setPlaylistsOpen] = useState(false); const [manageTarget, setManageTarget] = useState<{ id: string; asHit: boolean } | null>(null); const [deletingId, setDeletingId] = useState<string | null>(null); const [search, setSearch] = useState(''); const [searching, setSearching] = useState(false)
+  const [playlistName, setPlaylistName] = useState(''); const [editingCueId, setEditingCueId] = useState<string | null>(null); const [editingHit, setEditingHit] = useState(false); const [lastEdited, setLastEdited] = useState<string>(); /** One sheet for the whole playlist: in simple mode it first says what else there is. */ const [sheet, setSheet] = useState<'more' | 'playlists' | null>(null); const [manageTarget, setManageTarget] = useState<{ id: string; asHit: boolean } | null>(null); const [deletingId, setDeletingId] = useState<string | null>(null); const [search, setSearch] = useState(''); const [searching, setSearching] = useState(false)
   const [playlistDrafts, setPlaylistDrafts] = useState<Record<string, string>>({})
   const searchOffset = useRef(0)
   const [transitionFrom, setTransitionFrom] = useState<string | null>(null)
@@ -210,11 +214,15 @@ function BuilderContent({ promotion }: { promotion?: ReactNode }) {
   const [editorSection, setEditorSection] = useState<EditorSection>('audio')
   const mutate = useOneMutation(runTask)
   const importing = useSongImport(show && set ? { showId: show.id, setId: set.id } : null)
+  // "Add songs" on the welcome page means the phone's files, not another page that asks for the same.
+  const importSongs = useRef(importing.start); useEffect(() => { importSongs.current = importing.start })
+  const firstSongs = Boolean(set) && !set?.cueOrder.length; useEffect(() => { if (firstSongs && takeSongsAsk()) importSongs.current() }, [firstSongs])
+  const transitions = useTransitionCopy(show ?? nothing, set ?? nothing)
   const numbered = useMemo(() => numberedFiles((set?.cueOrder ?? []).map((id) => show?.cues[id]?.name)), [show, set])
   const places = useMemo(() => { const placed = (ids: readonly string[] = []) => ids.map((id, index) => ({ id, index })); return { songs: placed(set?.cueOrder), hits: placed(set?.hitCueIds) } }, [set])
   if (!show) return <EmptySelection />
   const editing = editingCueId ? show.cues[editingCueId] : undefined
-  if (set && editing?.type === 'audio' && [...set.cueOrder, ...set.hitCueIds].includes(editing.id)) return <AppShell key={'editor-' + editing.id} current="/builder" scroll={false} hideNavigation><OperationStatus suppressLoading /><SongEditor key={editing.id} cue={editing} show={show} set={set} section={editorSection} onSection={setEditorSection} onOpenSong={setEditingCueId} onClose={() => { setLastEdited(editing.id); setEditingCueId(null); setEditorSection('audio') }} /></AppShell>
+  if (set && editing?.type === 'audio' && [...set.cueOrder, ...set.hitCueIds].includes(editing.id)) return <AppShell key={'editor-' + editing.id} current="/builder" scroll={false} hideNavigation><OperationStatus suppressLoading /><SongEditor key={editing.id} cue={editing} show={show} set={set} section={editorSection} onSection={setEditorSection} onOpenSong={setEditingCueId} onManage={() => { setLastEdited(editing.id); setEditingCueId(null); setDeletingId(null); setManageTarget({ id: editing.id, asHit: editingHit || !set.cueOrder.includes(editing.id) }) }} onClose={() => { setLastEdited(editing.id); setEditingCueId(null); setEditorSection('audio') }} /></AppShell>
   const managed = manageTarget ? show.cues[manageTarget.id] : undefined; const managedOrder = (manageTarget?.asHit ? set?.hitCueIds : set?.cueOrder) ?? []; const managedIndex = managed ? managedOrder.indexOf(managed.id) : -1
   const duplicateLabel = t(manageTarget?.asHit && managed && set?.cueOrder.includes(managed.id) ? 'use.library.duplicateInOrder' : 'common.duplicate')
   const filtering = Boolean(search.trim())
@@ -229,7 +237,9 @@ function BuilderContent({ promotion }: { promotion?: ReactNode }) {
     void mutate(() => library.reorderCues(show.id, set.id, order, asHit), { message: 'playlist.moved', undo: () => library.restoreRevision(show.id, show.revisionId) }).finally(() => setPlanned(null))
     return true
   }
-  const gapBelow = ({ id, index }: { id: string; index: number }, asHit: boolean) => !asHit && !filtering && index < (set?.cueOrder.length ?? 0) - 1
+  // Every song waits for GO, so simple mode only says where one does not. The choice itself is on the song's own page.
+  const byItself = (id: string) => transitions.loops(id) || !['wait', undefined].includes(transitions.after(id)?.kind)
+  const gapBelow = ({ id, index }: { id: string; index: number }, asHit: boolean) => !asHit && !filtering && index < (set?.cueOrder.length ?? 0) - 1 && (!simple || byItself(id))
   const cueRow = ({ id, index }: { id: string; index: number }, visibleIndex: number, count: number, asHit: boolean, hold: HoldRow) => {
     const cue = show.cues[id]; if (!cue || !set) return null
     const artwork = cue.type === 'audio' && cue.artworkAssetId ? show.visualAssets?.[cue.artworkAssetId] : null
@@ -240,7 +250,7 @@ function BuilderContent({ promotion }: { promotion?: ReactNode }) {
     const length = (asHit ? set.hitCueIds : set.cueOrder).length; const orderable = !filtering && !busy
     return <CollectionRow numbered title={songTitle(cue.name, index + 1, asHit ? undefined : numbered)} subtitle={details} leading={<View style={styles.rowLeading}><RowPlace index={index}>{(place) => <AppText tone="caption" muted maxFontSizeMultiplier={font.scale.stageMax} numberOfLines={1} style={styles.rowNumber}>{String(place + 1).padStart(2, '0')}</AppText>}</RowPlace><CoverTile title={cue.name} uri={artwork?.localUri} /></View>} label={t(asHit ? 'use.library.editHit' : cue.type === 'audio' ? 'editor.open' : 'common.manage') + ' · ' + cue.name} last={visibleIndex === count - 1 || gapBelow({ id, index }, asHit)} disabled={busy} onHold={hold}
       onMoveUp={orderable && index > 0 ? () => { move(asHit, index, index - 1) } : undefined} onMoveDown={orderable && index < length - 1 ? () => { move(asHit, index, index + 1) } : undefined}
-      onPress={() => { if (moving) return; if (cue.type === 'audio') setEditingCueId(id); else manage() }} action={<IconButton label={t(asHit ? 'use.library.manageHit' : 'common.manage') + ' · ' + cue.name} icon="more" disabled={busy} onPress={manage} />}>{cue.type === 'audio' ? <SongMetadata cue={cue} asset={show.media[cue.mediaAssetId]} transportMode={set.transportMode} leading={tag} /> : tag}</CollectionRow>
+      onPress={() => { if (moving) return; if (cue.type === 'audio') { setEditingHit(asHit); setEditingCueId(id) } else manage() }} action={simple ? undefined : <IconButton label={t(asHit ? 'use.library.manageHit' : 'common.manage') + ' · ' + cue.name} icon="more" disabled={busy} onPress={manage} />}>{cue.type === 'audio' ? <SongMetadata cue={cue} asset={show.media[cue.mediaAssetId]} transportMode={set.transportMode} leading={tag} /> : tag}</CollectionRow>
   }
   const sections: CollectionSection<{ id: string; index: number }>[] = []
   // The page already says that this is a list of songs. Only a second list, the Hits, makes the first one need a name.
@@ -251,31 +261,40 @@ function BuilderContent({ promotion }: { promotion?: ReactNode }) {
   const overview = set ? playlistOverview(show, set) : null
   // An empty playlist asks for one thing: songs. Rehearsing, running and searching wait until there are some.
   const empty = !set?.cueOrder.length && !set?.hitCueIds.length
-  const songs = (set?.cueOrder.length ?? 0) + (set?.hitCueIds.length ?? 0); const openPlaylists = () => setPlaylistsOpen(true)
+  const songs = (set?.cueOrder.length ?? 0) + (set?.hitCueIds.length ?? 0); const openPlaylists = () => setSheet('playlists')
+  const findMusic = () => router.push({ pathname: '/find-music' as never, params: { showId: show.id, setId: set?.id } })
+  const runnable = Boolean(set?.cueOrder.length); const runKeys = <ActionPair><Button label={t(simple ? 'simple.rehearse' : 'nav.rehearsal')} fit icon="rehearse" disabled={busy} onPress={rehearse} /><Button label={t(simple ? 'simple.run' : 'nav.run')} fit icon="play" variant="primary" disabled={busy} onPress={() => router.push('/preflight')} /></ActionPair>
+  const addKeys = <ActionPair><Button label={t(simple ? 'simple.add' : 'polish.import')} accessibilityLabel={t(simple ? 'simple.add' : 'builder.import')} fit icon="plus" variant={empty ? 'primary' : 'secondary'} disabled={busy} onPress={() => importing.start()} /><Button label={t('polish.find')} accessibilityLabel={t('finder.title')} fit icon="search" disabled={busy} onPress={findMusic} /></ActionPair>
   const header = <View style={styles.page}>
     {set ? <View style={styles.top}>
       <View style={styles.topHalf}>{searching || filtering ? <CollectionSearch value={search} onChange={setSearch} onClose={() => { setSearch(''); setSearching(false) }} label={t('use.library.findCue')} resultCount={visibleCues.length + visibleHits.length} totalCount={songs} onLayout={(event) => { searchOffset.current = event.nativeEvent.layout.y }} />
-        : <PlaylistTitle show={show} set={set} audioMs={overview?.audioMs ?? null} disabled={busy} onOpen={openPlaylists}>{songs > 1 ? <IconButton label={t('use.library.findCue')} icon="search" onPress={() => setSearching(true)} /> : null}</PlaylistTitle>}</View>
-      {set.cueOrder.length ? <View style={styles.topHalf}><ActionPair><Button label={t('nav.rehearsal')} fit icon="rehearse" disabled={busy} onPress={rehearse} /><Button label={t('nav.run')} fit icon="play" variant="primary" disabled={busy} onPress={() => router.push('/preflight')} /></ActionPair></View> : null}
+        : <PlaylistTitle show={show} set={set} audioMs={overview?.audioMs ?? null} plain={simple && show.sets.length === 1} disabled={busy} onOpen={openPlaylists}>{songs > (simple ? searchFrom : 1) ? <IconButton label={t('use.library.findCue')} icon="search" onPress={() => setSearching(true)} /> : null}{simple ? <View style={uiStyles.row}>{empty ? null : <IconButton label={t('simple.add')} icon="plus" emphasis disabled={busy} onPress={() => importing.start()} />}<IconButton label={t('simple.playlistMore')} icon="more" disabled={busy} onPress={() => setSheet('more')} /></View> : null}</PlaylistTitle>}</View>
+      {runnable && !simple ? <View style={styles.topHalf}>{runKeys}</View> : null}
     </View> : <><AppText tone="heading" accessibilityRole="header" accessibilityLabel={show.name} numberOfLines={2}>{show.name}</AppText><EmptyState title={t('edge.noPlaylists')}><Button label={t('library.newPlaylist')} variant="primary" disabled={busy} onPress={openPlaylists} /></EmptyState></>}
-    <OperationStatus suppressLoading={moving || importing.progress !== null && importing.progress.total > 1} /><SongImportStatus task={importing} />
-    {set && empty ? <EmptyState title={t('playlist.empty')} body={t('playlist.emptyHelp', { import: t('polish.import') })} /> : null}
+    <OperationStatus suppressLoading={moving || importing.progress !== null && importing.progress.total > 1} /><SongImportStatus task={importing} /><SimpleNotice />
+    {set && empty ? <EmptyState title={t('playlist.empty')} body={t('playlist.emptyHelp', { import: t(simple ? 'simple.add' : 'polish.import') })} /> : null}
     {filtering && !visibleCues.length && !visibleHits.length ? <StatusBanner title={t('use.library.noCues')} body={t('use.library.searchHelp')}><Button label={t('use.library.clearSearch')} onPress={() => setSearch('')} /></StatusBanner> : null}
   </View>
-  const footer = <View style={[uiStyles.gap, { paddingTop: space.lg }]}>
+  const facts = <>
     {set && !empty ? <Disclosure title={t('refine.overview')} leading={<LeadIcon icon="info" />}><PlaylistSummary show={show} set={set} /></Disclosure> : null}
-    <Disclosure title={t('library.history')} leading={<LeadIcon icon="history" />}><HistoryPanel hosted /></Disclosure>
-  </View>
-  return <AppShell key={'playlist-' + set?.id} current="/builder" scroll={false} footer={promotion} hideActionBarWithKeyboard actionBar={set ? <ActionPair><Button label={t('polish.import')} accessibilityLabel={t('builder.import')} fit icon="plus" variant={empty ? 'primary' : 'secondary'} disabled={busy} onPress={() => importing.start()} /><Button label={t('polish.find')} accessibilityLabel={t('finder.title')} fit icon="search" disabled={busy} onPress={() => router.push({ pathname: '/find-music' as never, params: { showId: show.id, setId: set.id } })} /></ActionPair> : undefined}>
+    <Disclosure title={t('library.history')} leading={<LeadIcon icon="history" />}><HistoryPanel hosted {...(simple ? { inSheet: true, onRestored: () => setSheet(null) } : {})} /></Disclosure>
+  </>
+  const footer = simple && set ? empty || filtering ? <View /> : <AppText tone="caption" muted style={styles.listHint}>{t('simple.listHint')}</AppText> : <View style={[uiStyles.gap, { paddingTop: space.lg }]}>{facts}</View>
+  return <AppShell key={'playlist-' + set?.id} current="/builder" scroll={false} footer={promotion} hideActionBarWithKeyboard actionBar={!set ? undefined : simple && runnable ? runKeys : addKeys}>
     <CollectionViewport sections={sections} header={header} footer={footer} startAt={lastEdited} resetKey={search} scopeKey={show.id + ':' + (set?.id ?? '')} getResetOffset={() => searchOffset.current} keyExtractor={(item) => item.id}
-      movable={!filtering && !working && !moving && !liveSession} onMove={(sectionKey, from, to) => move(sectionKey === 'hits', from, to)} drawnFrom={[show, set, working, moving, filtering, visibleCues.length, visibleHits.length, t, rate]}
+      movable={!filtering && !working && !moving && !liveSession} onMove={(sectionKey, from, to) => move(sectionKey === 'hits', from, to)} drawnFrom={[show, set, working, moving, filtering, visibleCues.length, visibleHits.length, t, rate, simple]}
       renderItem={(item, index, sectionKey, hold) => cueRow(item, index, sectionKey === 'hits' ? visibleHits.length : visibleCues.length, sectionKey === 'hits', hold)}
       renderBelow={(item, _index, sectionKey) => set && gapBelow(item, sectionKey === 'hits') ? <TransitionGap show={show} set={set} cueId={item.id} disabled={busy} onPress={() => setTransitionFrom(item.id)} /> : null} />
-    {playlistsOpen ? <WorkflowDialog title={t('library.playlists')} dismissDisabled={busy} onDismiss={() => { setPlaylistsOpen(false); setPlaylistDrafts({}) }}><ControllerRepairNotice expectedShow={show} onReview={() => setPlaylistsOpen(false)} />{show.sets.map((candidate) => <PlaylistCard key={candidate.id} show={show} set={candidate} selected={candidate.id === set?.id} draftName={playlistDrafts[candidate.id]} onDraftName={(value) => setPlaylistDrafts((current) => { const { [candidate.id]: discarded, ...rest } = current; void discarded; return value === undefined ? rest : { ...rest, [candidate.id]: value } })} onSelected={() => setPlaylistsOpen(false)} />)}<View style={[uiStyles.gap, styles.newPlaylist]}><AppText tone="label" accessibilityRole="header">{t('library.newPlaylist')}</AppText><Field label={t('common.name')} placeholder={t('library.newPlaylistName')} value={playlistName} onChange={setPlaylistName} invalid={!validPlaylistName} {...(validPlaylistName ? {} : { helper: t('use.library.nameLimit') })} maxLength={1000} /><Button label={t('library.newPlaylist')} variant="primary" disabled={busy || !validPlaylistName} onPress={() => { void mutate(() => library.createSet(show.id, checkedName(playlistName.trim() || t('library.newPlaylistName')))).then((ok) => { if (ok) { setPlaylistName(''); setPlaylistsOpen(false) } }) }} /></View></WorkflowDialog> : null}
+    {sheet ? <WorkflowDialog title={t(sheet === 'more' ? 'simple.playlistMore' : 'library.playlists')} dismissDisabled={busy} onDismiss={() => { setSheet(null); setPlaylistDrafts({}) }}>{sheet === 'more' ? <>
+      <TaskRow icon="music" label={t('finder.title')} disabled={busy} onPress={() => { setSheet(null); findMusic() }} />
+      {songs > 1 ? <TaskRow icon="search" label={t('use.library.findCue')} onPress={() => { setSheet(null); setSearching(true) }} /> : null}
+      <TaskRow icon="list" label={t('library.playlists')} disabled={busy} onPress={openPlaylists} />{facts}</> : <><ControllerRepairNotice expectedShow={show} onReview={() => setSheet(null)} />{show.sets.map((candidate) => <PlaylistCard key={candidate.id} show={show} set={candidate} selected={candidate.id === set?.id} draftName={playlistDrafts[candidate.id]} onDraftName={(value) => setPlaylistDrafts((current) => { const { [candidate.id]: discarded, ...rest } = current; void discarded; return value === undefined ? rest : { ...rest, [candidate.id]: value } })} onSelected={() => setSheet(null)} />)}<View style={[uiStyles.gap, styles.newPlaylist]}><AppText tone="label" accessibilityRole="header">{t('library.newPlaylist')}</AppText><Field label={t('common.name')} placeholder={t('library.newPlaylistName')} value={playlistName} onChange={setPlaylistName} invalid={!validPlaylistName} {...(validPlaylistName ? {} : { helper: t('use.library.nameLimit') })} maxLength={1000} /><Button label={t('library.newPlaylist')} variant="primary" disabled={busy || !validPlaylistName} onPress={() => { void mutate(() => library.createSet(show.id, checkedName(playlistName.trim() || t('library.newPlaylistName')))).then((ok) => { if (ok) { setPlaylistName(''); setSheet(null) } }) }} /></View></>}</WorkflowDialog> : null}
     {transitionFrom && set && show.cues[transitionFrom] ? <WorkflowDialog title={t('transition.title', { name: show.cues[transitionFrom]!.name })} dismissDisabled={busy} onDismiss={() => setTransitionFrom(null)}><TransitionPicker show={show} set={set} cueId={transitionFrom} disabled={busy} onChange={(transition) => { void runTask(() => library.setTransition(show.id, set.id, transitionFrom, transition), { silent: true }) }} /></WorkflowDialog> : null}
     {managed && set ? <WorkflowDialog title={managed.name} dismissDisabled={busy} onDismiss={() => setManageTarget(null)}><ControllerRepairNotice expectedShow={show} onReview={() => setManageTarget(null)} />{deletingId === managed.id ? <><AppText>{t('common.confirmDelete')}</AppText><AppText muted>{t('use.library.deleteCueHelp')}</AppText>{alsoRemoved.length ? <AppText>{t('polish.deleteAlsoRemoves', { names: nameList(alsoRemoved.map((cue) => cue.name), locale) })}</AppText> : null}<Button label={t('common.delete')} icon="trash" variant="danger" disabled={busy} onPress={() => { void mutate(() => library.removeCue(show.id, managed.id), { message: 'live.deleted', values: { name: managed.name }, undo: () => library.restoreRevision(show.id, show.revisionId) }).then((ok) => { if (ok) setManageTarget(null) }) }} /><Button label={t('common.cancel')} disabled={busy} onPress={() => setDeletingId(null)} /></> : <>{managed.type === 'audio' ? <ListenRow key={managed.id} showId={show.id} cueId={managed.id} disabled={busy} /> : null}<TaskRow glyph="" icon="copy" label={duplicateLabel} disabled={busy} onPress={() => { void mutate(() => library.duplicateCue(show.id, set.id, managed.id)).then((ok) => { if (ok) setManageTarget(null) }) }} /><TaskRow glyph="" icon="up" label={t('common.moveUp')} disabled={busy || managedIndex <= 0} onPress={() => { void runTask(() => library.reorderCues(show.id, set.id, moved(managedOrder, managed.id, -1), Boolean(manageTarget?.asHit))) }} /><TaskRow glyph="" icon="down" label={t('common.moveDown')} disabled={busy || managedIndex < 0 || managedIndex === managedOrder.length - 1} onPress={() => { void runTask(() => library.reorderCues(show.id, set.id, moved(managedOrder, managed.id, 1), Boolean(manageTarget?.asHit))) }} />{managedOrder.length > 1 ? <AppText tone="caption" muted>{t('playlist.holdHint')}</AppText> : null}<Button label={t('common.delete')} icon="trash" variant="danger" disabled={busy} onPress={() => setDeletingId(managed.id)} /></>}</WorkflowDialog> : null}
   </AppShell>
 }
+
+const nothing = { cues: {}, cueOrder: [] } as const
 
 /** Join cue names the way the app language lists things ("A, B and C"). */
 export function nameList(names: readonly string[], locale: string): string {
@@ -289,7 +308,7 @@ const styles = StyleSheet.create({
   title: { marginStart: -space.xs, paddingStart: space.xs, borderRadius: radius.md, borderCurve: 'continuous' }, titleName: { flexDirection: 'row', alignItems: 'center' }, titleWords: { flexShrink: 1 },
   // A full target around the arrow, without making the line of the name any higher.
   titleKey: { marginVertical: (font.lineHeight.heading - size.control) / 2, marginStart: -space.xs },
-  facts: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xxs },
+  facts: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xxs }, listHint: { textAlign: 'center', paddingVertical: space.lg },
   rowLeading: { flexDirection: 'row', alignItems: 'center', gap: space.xs }, 
   // The column stays 24 dp wide; three digits only borrow a little of the space around it.
   rowNumber: { width: size.segment, marginHorizontal: (size.icon - size.segment) / 2, fontVariant: ['tabular-nums'], textAlign: 'center' },

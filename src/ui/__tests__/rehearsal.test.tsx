@@ -77,7 +77,7 @@ beforeEach(() => {
   jest.clearAllMocks(); mockEngineListeners.clear(); mockEngineAvailable = true; setCriticalSessionActive(false)
   const show = fixture()
   mockSnapshot = { status: 'ready', saving: false, shows: [show], selectedShowId: show.id, selectedSetId: 'set-main', controllerProfiles: sampleControllerProfiles,
-    settings: { ...DEFAULT_LIBRARY_SETTINGS, externalDisplayEnabled: true, onboardingCompleted: true } }
+    settings: { ...DEFAULT_LIBRARY_SETTINGS, simpleMode: false, externalDisplayEnabled: true, onboardingCompleted: true } }
   mockNativeState = { type: 'RUN_STATE', generation: 0, transportMode: 'legacyCueStack', sessionPurpose: 'performance', phase: 'stopped',
     selectedCueId: '', currentCueId: '', nextCueId: '', currentCueIndex: -1, nextCueIndex: 0, activeVoiceCount: 0, countdownRemainingMs: 0 }
   mockStopPreview.mockResolvedValue(undefined); mockVisualPrepare.mockResolvedValue(undefined); mockWaveform.mockResolvedValue([0.1, 0.8, 0.4])
@@ -772,5 +772,41 @@ describe('complete rehearsal UI with the real session provider', () => {
     expect(mockUrgent.mock.calls.map(([command]) => command.type)).toEqual(['STOP_ALL', 'PANIC_FADE'])
     expect(mockDispatch).not.toHaveBeenCalled()
     await act(async () => finish()); await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/builder'))
+  })
+})
+
+describe('rehearsing in simple mode', () => {
+  const en = messages.en; const names = (screen: ReturnType<typeof mount>) => screen.getAllByRole('button').map((key) => String(key.props.accessibilityLabel))
+  const press = (screen: ReturnType<typeof mount>, name: string | RegExp) => act(async () => { fireEvent.press(screen.getByRole('button', { name })) })
+  const start = async () => {
+    mockSnapshot = { ...mockSnapshot, settings: { ...mockSnapshot.settings, simpleMode: true } }; const screen = mount()
+    await waitFor(() => expect(screen.getByRole('button', { name: en['practice.prepare'] })).toBeEnabled()); await press(screen, en['practice.prepare']); await waitFor(() => expect(app.session.phase).toBe('ready')); return screen
+  }
+  it('has the keys of the simple stage in their places, and Exit beside the word that says it is a rehearsal', async () => {
+    const screen = await start(); expect(screen.getByText(en['rehearsal.label'])).toBeTruthy()
+    // This playlist has a Hit, so its key stays on the stage here as it does in the show.
+    expect(names(screen)).toEqual([en['practice.exit'], en['command.PREVIOUS'], fadeAll, `${en['run.go']} · House to stage`, en['run.hits'], en['run.pause'], en['practice.songs'], en['nav.more']])
+  })
+  it('moves through the song, plays it again and stops from the tray, with the clock still in view', async () => {
+    const screen = await start(); await publish({ phase: 'playing', currentCueId: 'opening', currentCueIndex: 0, activeVoiceCount: 1 }); await progress(5000); await press(screen, en['nav.more'])
+    for (const name of [en['rehearsal.back'], en['rehearsal.forward'], en['recovery.replay'], en['recovery.stop']]) expect(screen.getByRole('button', { name })).toBeEnabled()
+    expect(screen.getByRole('adjustable', { name: en['editor.waveform'] })).toBeTruthy(); expect(screen.getByLabelText(en['run.remaining'])).toBeTruthy()
+    await press(screen, en['rehearsal.forward']); await waitFor(() => expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'SEEK_REHEARSAL' })))
+    await press(screen, en['recovery.stop']); await waitFor(() => expect(mockUrgent).toHaveBeenCalledWith(expect.objectContaining({ type: 'STOP_ALL' })))
+    await press(screen, en['nav.more']); expect(screen.queryByRole('button', { name: en['rehearsal.back'] })).toBeNull()
+  })
+  it('leads from a good rehearsal to the page before the show, with the answer given', async () => {
+    const screen = await start(); await publish({ phase: 'stopped', selectedCueId: '', currentCueId: '', nextCueId: '', currentCueIndex: 1, nextCueIndex: 3, activeVoiceCount: 0 })
+    expect(screen.getByText(en['refine.finished'])).toBeTruthy(); await press(screen, en['stage.markRehearsed']); expect(app.rehearsed).toBe(true); await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/preflight'))
+  })
+  it('gets a chosen song ready in silence and goes back to the stage', async () => {
+    const screen = await start(); await press(screen, en['practice.songs']); expect(screen.queryByRole('button', { name: en['use.editor.playback'] })).toBeNull(); await press(screen, /^02 · Tension bed/)
+    await waitFor(() => expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'SELECT', cueId: 'bed' }))); expect(screen.queryByText(en['practice.selectionHelp'])).toBeNull()
+    await publish({ generation: 2, selectedCueId: 'bed', currentCueId: '', nextCueId: '', currentCueIndex: -1, nextCueIndex: 2, phase: 'ready' }); expect(screen.getByRole('button', { name: `${en['run.go']} · Tension bed` })).toBeEnabled()
+    expect(mockDispatch.mock.calls.map(([command]) => command.type)).toEqual(['SELECT'])
+  })
+  it('plays a Hit and stays on the Hits, because one is seldom alone', async () => {
+    const screen = await start(); await press(screen, en['run.hits']); await press(screen, /^01 · Reveal hit/)
+    await waitFor(() => expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'TRIGGER_HIT', cueId: 'reveal' }))); expect(screen.getByRole('button', { name: /^01 · Reveal hit/ })).toBeTruthy()
   })
 })

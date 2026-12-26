@@ -145,6 +145,7 @@ Read these before implementation:
 - [Reliability protocol](docs/reliability-protocol.md): safe failure, operational drills, the physical-device matrix, and evidence language.
 - [DESIGN.md](DESIGN.md): how the app looks, moves and answers a touch.
 - [Design system](docs/design-system.md): what each screen must do and keep safe, native primitives, the fixed Run motor map, accessibility, EN/HE, and RTL.
+- [Simple mode](docs/simple-mode.md): what the screens show from the start, where every other feature is, and the rules that keep it safe.
 - [118 repairs, one by one](docs/hundred-fixes.md): what was seen, how it was confirmed, what changed, and the check that guards it.
 - [UI refinement plan](docs/ui-refinement-plan.md): inspected design references, shared components, per-screen changes, and defaults.
 - [Edge/combinations ledger](docs/refinement-edge-cases.md): 60 examined edges and 10 risky combinations, with fixes and evidence levels.

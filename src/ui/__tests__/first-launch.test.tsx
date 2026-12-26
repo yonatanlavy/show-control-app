@@ -17,12 +17,12 @@ jest.mock('../AppProvider', () => ({ useApp: () => mockApp }))
 const view = () => <SafeAreaInsetsContext.Provider value={{ top: 0, bottom: 0, left: 0, right: 0 }}><I18nProvider><OnboardingScreen /></I18nProvider></SafeAreaInsetsContext.Provider>
 const use = (shows: readonly Show[]) => { mockShows = shows; mockApp.libraryState = { ...mockApp.libraryState, shows } }
 beforeEach(() => { jest.clearAllMocks(); mockLanguage = 'en'; use([]); mockLibrary.createShow.mockImplementation(async () => { mockShows = [sampleShow]; return sampleShow }); mockLibrary.updateSettings.mockResolvedValue(undefined) })
-const en = messages.en; const start = (screen: ReturnType<typeof render>) => screen.getByRole('button', { name: en['onboarding.finish'] })
+const en = messages.en; const start = (screen: ReturnType<typeof render>) => screen.getByRole('button', { name: en['simple.add'] })
 
 describe('the first launch', () => {
   it('goes from the welcome to an empty playlist in one press, with one show however often it is pressed', async () => {
     const screen = render(view()); await act(async () => { fireEvent.press(start(screen)); fireEvent.press(start(screen)) })
-    expect(mockLibrary.createShow.mock.calls).toEqual([[en['library.newShowName'], en['library.newPlaylistName']]]); expect(mockLibrary.updateSettings.mock.calls).toEqual([[{ onboardingCompleted: true }]]); expect(mockReplace.mock.calls).toEqual([['/builder']])
+    expect(mockLibrary.createShow.mock.calls).toEqual([[en['library.newShowName'], en['library.newPlaylistName']]]); expect(mockLibrary.updateSettings.mock.calls).toEqual([[{ onboardingCompleted: true, simpleModeSeen: true }]]); expect(mockReplace.mock.calls).toEqual([['/builder']])
   })
   it('makes no extra show for someone who already has shows', async () => {
     use([sampleShow]); const screen = render(view()); expect(screen.queryByRole('button', { name: en['playlist.haveBackup'] })).toBeNull(); await act(async () => { fireEvent.press(start(screen)) })
@@ -30,7 +30,7 @@ describe('the first launch', () => {
   })
   it('makes no show for someone who comes with a backup', async () => {
     const screen = render(view()); await act(async () => { fireEvent.press(screen.getByRole('button', { name: en['playlist.haveBackup'] })) })
-    expect(mockLibrary.createShow).not.toHaveBeenCalled(); expect(mockLibrary.updateSettings).toHaveBeenCalledWith({ onboardingCompleted: true }); expect(mockReplace.mock.calls).toEqual([['/']])
+    expect(mockLibrary.createShow).not.toHaveBeenCalled(); expect(mockLibrary.updateSettings).toHaveBeenCalledWith({ onboardingCompleted: true, simpleModeSeen: true }); expect(mockReplace.mock.calls).toEqual([['/']])
   })
   it('does not leave when saving fails, and a retry never makes a second show', async () => {
     mockLibrary.updateSettings.mockRejectedValueOnce(new Error('disk full')); const screen = render(view()); await act(async () => { fireEvent.press(start(screen)) }); expect(mockReplace).not.toHaveBeenCalled()

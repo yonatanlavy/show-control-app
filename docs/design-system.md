@@ -40,6 +40,8 @@ The system provides canvas/surface/border/text roles; restrained accent plus suc
 
 ## Routes and layout
 
+The app opens in simple mode, which shows less of the same screens. [Simple mode](simple-mode.md) says where every control of the sections below is then. The sections describe the full screens, and their rules for safety, geometry and access hold in both.
+
 Primary bottom navigation returns to an existing target or replaces the current screen when absent. It must not accumulate duplicate primary screens through repeated tab use. Child-page Back keeps its own history; the highlighted primary item can return from a child page. Focused song drafts continue to hide primary navigation. [Navigation reliability evidence](native-robustness-2026-10-24.md) records real-router and installed checks; Run's motor map is unaffected.
 
 The bar has four items: Shows, Playlist, Run and More. Rehearse opens from the playlist, from a show card and from More, and keeps Playlist highlighted. More groups its tools into Show tools and Music, with Settings and Help last.
@@ -242,3 +244,10 @@ All of this is automated evidence only; installed and physical-device verificati
 - **Heard at once:** volume and speed go to the audition while the finger moves (`setPreviewLevels`). Where the native module cannot do that, the audition starts again in place, at most four times a second, always ending on the last value. A name or a colour never restarts it.
 - **Saves itself:** a slider writes once when it settles, words and times when typing ends, on another tab or on the way out. Back waits for a running save. A failed save keeps the words, shows the saved level again, and offers Retry; leaving then asks. A cut still stops the audition before it is written.
 - **Running place:** `previewPosition` moves ten times a second for the picture alone. `previewState` changes only when the audition starts, pauses, stops or changes song. Do not read a running time from it.
+
+## Simple mode, 26 December
+
+- **A mode, not a second app:** one switch, on from the start, off for whoever wants every key in sight. See [Simple mode](simple-mode.md) for its rules and for the place of every feature.
+- **A second tap is never an answer.** Where a press opens a page or a question, the key that would do harm does not stand under the finger: GO takes no press for 1.2 s after the stage opened (until something has been heard), the two keys on Before the show wait 0.6 s, and End show answers with "Keep playing" in its place.
+- **Words before numbers:** the volume of a song is said as "Normal", "A little louder" and so on, compared with a new song (`SONG_DEFAULTS`).
+- **Cut keys live with their row:** Start here, End here and the fine steps are under the picture while "Start and end" is open, and the page moves the picture into view when it opens.
