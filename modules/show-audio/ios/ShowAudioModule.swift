@@ -2478,6 +2478,7 @@ public final class ShowAudioModule: Module {
     if !previewMode { NotificationCenter.default.post(name: NSNotification.Name("ShowControlRunState"), object: nil, userInfo: ["event": ["type": "SHUTDOWN", "generation": runGeneration, "monotonicMs": monotonicNow * 1_000]]) }
     prepared = false
     preparedSnapshotJson = nil
+    forgetOpenedAhead()
     resumePoint = nil
     safetyState = .faulted
     stopAll(emitState: false, cancelScheduled: true)

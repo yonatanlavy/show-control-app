@@ -1,7 +1,8 @@
-import { useEffect } from 'react'
+import { useContext, useEffect } from 'react'
 import { AppState } from 'react-native'
 import { isCriticalSessionActive } from '../runtime/critical-session-gate'
 import { useApp } from './AppProvider'
+import { InSightContext } from './in-sight'
 
 /** Long enough that opening a page, scrolling and typing are over. */
 const QUIET_MS = 1500
@@ -15,7 +16,8 @@ const unreadable = new Set<string>()
  */
 export function useWavesAhead(uris: readonly string[]) {
   const { library, busy, liveSession, previewState } = useApp()
-  const quiet = !busy && !liveSession && previewState === null; const list = uris.join('\n')
+  // A page that another one covers no longer hears of a task or a song someone listens to, so it waits.
+  const inSight = useContext(InSightContext); const quiet = inSight && !busy && !liveSession && previewState === null; const list = uris.join('\n')
   useEffect(() => {
     if (!quiet || !list) return undefined
     const songs = list.split('\n'); let at = 0; let timer: ReturnType<typeof setTimeout> | undefined

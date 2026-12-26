@@ -42,22 +42,27 @@ export async function retryLibraryRead<T>(read: () => Promise<T>): Promise<T> {
     }
   }
 }
-/**
- * What the app cannot open without. Years of earlier versions stand in tables of their own, and reading every page of
- * those before the first screen would make the app slower to open with every edit ever made. SQLite still says when it
- * meets a damaged page there, at the moment that version is read.
- */
+const FULL_CHECK = 'PRAGMA quick_check';
+/** What the first page is drawn from. */
 const OPENING_TABLES = ['shows', 'library_settings', 'media_assets', 'controller_profiles', 'migration_ledger'] as const;
-/** True when the file is whole. Before an update changes the file, everything in it is read. */
-export async function libraryIsWhole(db: Pick<SQLiteDatabase, 'getFirstAsync'>): Promise<boolean> {
-  const version = (await retryLibraryRead(() => db.getFirstAsync<{ user_version: number }>('PRAGMA user_version')))?.user_version;
-  const checks = version === LIBRARY_DATABASE_VERSION ? OPENING_TABLES.map((table) => `PRAGMA quick_check('${table}')`) : ['PRAGMA quick_check'];
+const ofThisVersion = async (db: Pick<SQLiteDatabase, 'getFirstAsync'>) => (await retryLibraryRead(() => db.getFirstAsync<{ user_version: number }>('PRAGMA user_version')))?.user_version === LIBRARY_DATABASE_VERSION;
+async function answersOk(db: Pick<SQLiteDatabase, 'getFirstAsync'>, checks: readonly string[]): Promise<boolean> {
   for (const check of checks) {
     const answer = Object.values(await retryLibraryRead(() => db.getFirstAsync<Record<string, string>>(check)) ?? {});
     if (answer.length !== 1 || answer[0] !== 'ok') return false;
   }
   return true;
 }
+/**
+ * Whether the library can be opened. Every version ever saved stands in it too, and reading all of those first would
+ * make the app slower to open with every edit. So the first page waits only for what it shows, and the first change
+ * waits for everything (`wholeLibrary`). Before an update changes the file, everything in it is read here.
+ */
+export async function openingIsWhole(db: Pick<SQLiteDatabase, 'getFirstAsync'>): Promise<boolean> {
+  return answersOk(db, await ofThisVersion(db) ? OPENING_TABLES.map((table) => `PRAGMA quick_check('${table}')`) : [FULL_CHECK]);
+}
+/** Whether every page of the file is sound and belongs to one table only. A change written into a file that is not could destroy a good show. */
+export async function wholeLibrary(db: Pick<SQLiteDatabase, 'getFirstAsync'>): Promise<boolean> { return answersOk(db, [FULL_CHECK]); }
 const executor = (db: SQLConnection): SqliteExecutor => ({
   execute: async (sql, parameters = []) => { if (parameters.length) await db.runAsync(sql, [...parameters]); else await db.execAsync(sql); },
   first: <T extends SqlValueMap>(sql: string, parameters: readonly (string | number | null)[] = []) => db.getFirstAsync<T>(sql, [...parameters]),

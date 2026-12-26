@@ -21,6 +21,7 @@ import { MusicDownloads } from '../music/downloads'
 import { SessionStopwatchProvider } from './SessionStopwatch'
 import { CoverChoiceContext, neighbourCovers } from './cover-choice'
 import { SimpleModeContext, useScreenMode } from './simple-mode'
+import { InSightContext } from './in-sight'
 import { useCriticalScreenAwake } from './use-critical-screen-awake'
 
 interface AppValue {
@@ -537,6 +538,6 @@ export function StillWhileHidden({ children }: PropsWithChildren) {
   const app = useContext(AppContext); const task = useContext(FeedbackContext); const inSight = useIsFocused()
   const [known, setKnown] = useState({ app, task })
   if (inSight && (known.app !== app || known.task !== task)) setKnown({ app, task })
-  return <AppContext.Provider value={inSight ? app : known.app}><FeedbackContext.Provider value={inSight ? task : known.task}>{children}</FeedbackContext.Provider></AppContext.Provider>
+  return <InSightContext.Provider value={inSight}><AppContext.Provider value={inSight ? app : known.app}><FeedbackContext.Provider value={inSight ? task : known.task}>{children}</FeedbackContext.Provider></AppContext.Provider></InSightContext.Provider>
 }
 export function useApp() { const value = useContext(AppContext); if (!value) throw new Error('useApp must be used inside AppProvider'); return value }

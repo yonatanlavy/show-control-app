@@ -266,7 +266,7 @@ function BuilderContent({ promotion }: { promotion?: ReactNode }) {
   }
   const rowParts = ({ id, index }: { id: string; index: number }, visibleIndex: number, asHit: boolean) => {
     const cue = show.cues[id]; const audio = cue?.type === 'audio' ? cue : null; const gap = gapBelow({ id, index }, asHit)
-    return [cue, audio && show.media[audio.mediaAssetId], audio?.artworkAssetId ? show.visualAssets?.[audio.artworkAssetId] : null, cue && songTitle(cue.name, index + 1, asHit ? undefined : numbered), set?.transportMode,
+    return [cue, audio && show.media[audio.mediaAssetId], audio?.artworkAssetId ? show.visualAssets?.[audio.artworkAssetId] : null, cue && songTitle(cue.name, index + 1, asHit ? undefined : numbered), set?.transportMode, index,
       visibleIndex === (asHit ? visibleHits : visibleCues).length - 1, index === ((asHit ? set?.hitCueIds : set?.cueOrder)?.length ?? 0) - 1, gap, gap && transitions.after(id)?.kind, gap && transitions.ending(id), busy, moving, filtering, simple, t, rate]
   }
   const sections: CollectionSection<{ id: string; index: number }>[] = []

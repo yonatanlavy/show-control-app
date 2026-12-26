@@ -1,4 +1,6 @@
 import { act, renderHook } from '@testing-library/react-native'
+import type { PropsWithChildren } from 'react'
+import { InSightContext } from '../in-sight'
 import { useWavesAhead } from '../waves-ahead'
 
 const mockKept = new Set<string>(); let mockRoom = true; let mockCritical = false; const mockEnds: (() => void)[] = []
@@ -21,6 +23,11 @@ it.each(['busy', 'liveSession', 'previewState'] as const)('stops at once for %s,
   const hook = renderHook(() => useWavesAhead(['broken-' + reason, 'a', 'b'])); await pass(1600); await finish(); await pass(100)
   Object.assign(mockApp, { [reason]: reason === 'previewState' ? {} : true }); hook.rerender({}); await pass(10_000); expect(asked()).toEqual(['broken-' + reason])
   Object.assign(mockApp, { [reason]: reason === 'previewState' ? null : false }); hook.rerender({}); await pass(1600); expect(asked()).toEqual(['broken-' + reason, 'a'])
+})
+it('waits while another page covers this one, which may play a song itself', async () => {
+  let inSight = false; const wrapper = ({ children }: PropsWithChildren) => <InSightContext.Provider value={inSight}>{children}</InSightContext.Provider>
+  const page = renderHook(() => useWavesAhead(['a']), { wrapper }); await pass(10_000); expect(asked()).toEqual([])
+  inSight = true; page.rerender({}); await pass(1600); expect(asked()).toEqual(['a'])
 })
 it('leaves the phone alone during a show, without room, and once the page is closed', async () => {
   mockCritical = true; const show = renderHook(() => useWavesAhead(['a'])); await pass(5000); show.unmount(); mockCritical = false

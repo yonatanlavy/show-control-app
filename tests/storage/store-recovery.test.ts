@@ -6,7 +6,7 @@ import * as SQLite from 'expo-sqlite';
 import { sampleShow, sampleControllerProfiles } from '../../src/domain';
 import { createLibraryStore } from '../../src/library/store';
 import { ensureLibraryDirectories } from '../../src/storage/media-files';
-import { libraryIsWhole, migrateLibrary, readSetting, replaceLibrary, retryLibraryRead, SqliteShowRepository, writeSetting } from '../../src/storage/sqlite';
+import { openingIsWhole, migrateLibrary, readSetting, replaceLibrary, retryLibraryRead, SqliteShowRepository, writeSetting } from '../../src/storage/sqlite';
 import { setCriticalSessionActive } from '../../src/runtime/critical-session-gate';
 import { importLibraryBackup } from '../../src/storage/backup';
 import { checkedName, copiedLibraryName, importedSongName } from '../../src/library/names';
@@ -460,8 +460,8 @@ describe('production library retry and queued mutation boundaries', () => {
       return handle;
     });
     const library = createLibraryStore(); await library.initialize();
-    // Two refusals, then one answer for each of the five tables the app opens with.
-    expect(checks).toBe(7); expect(timeoutConfigured).toBe(true); expect(opened).toHaveBeenCalledTimes(1);
+    // Two refusals, one answer for each of the five tables the app opens with, and one for the whole file behind the first page.
+    expect(checks).toBe(8); expect(timeoutConfigured).toBe(true); expect(opened).toHaveBeenCalledTimes(1);
     expect(library.getSnapshot()).toMatchObject({ status: 'ready', selectedShowId: sampleShow.id });
   });
   it('deliberately re-establishes WAL when a current-schema database has another journal mode', async () => {
@@ -483,7 +483,7 @@ describe('production library retry and queued mutation boundaries', () => {
     const library = createLibraryStore(); const before = exclusiveTransactions;
     await expect(library.initialize()).rejects.toThrow('SQLITE_BUSY'); expect(checks).toBe(3); expect(exclusiveTransactions).toBe(before);
     expect(library.getSnapshot().status).toBe('error'); locked = false; await library.initialize();
-    expect(checks).toBe(8); expect(opened).toHaveBeenCalledTimes(2); expect(library.getSnapshot().shows).toHaveLength(1);
+    expect(checks).toBe(9); expect(opened).toHaveBeenCalledTimes(2); expect(library.getSnapshot().shows).toHaveLength(1);
   });
   it('reads what it opens with before the first page, not every earlier version, and the whole file before an update changes it', async () => {
     const asked: string[] = []
@@ -493,10 +493,10 @@ describe('production library retry and queued mutation boundaries', () => {
       return handle;
     });
     listen(); await createLibraryStore().initialize();
-    expect(asked).toEqual(['shows', 'library_settings', 'media_assets', 'controller_profiles', 'migration_ledger'].map((table) => `PRAGMA quick_check('${table}')`));
+    expect(asked).toEqual(['shows', 'library_settings', 'media_assets', 'controller_profiles', 'migration_ledger'].map((table) => `PRAGMA quick_check('${table}')`).concat('PRAGMA quick_check'));
     const older = connection(); await older.db.execAsync('PRAGMA user_version = 2'); const read = older.db.getFirstAsync.bind(older.db); asked.length = 0;
     older.db.getFirstAsync = (async (sql: string) => { if (sql.startsWith('PRAGMA quick_check')) asked.push(sql); return read(sql); }) as SQLite.SQLiteDatabase['getFirstAsync'];
-    expect(await libraryIsWhole(older.db)).toBe(true); expect(asked).toEqual(['PRAGMA quick_check']); older.close();
+    expect(await openingIsWhole(older.db)).toBe(true); expect(asked).toEqual(['PRAGMA quick_check']); older.close();
   });
   it('never retries corruption, unknown migration history or a busy settings mutation', async () => {
     const library = createLibraryStore(); await library.initialize(); const before = library.getSnapshot().settings;

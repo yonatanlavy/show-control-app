@@ -34,6 +34,7 @@ export function interruptionHint(error: string): MessageKey {
 }
 export function operationErrorKey(error: string): MessageKey {
   if (isCommittedRestoreReloadRequired(error)) return 'backup.reopenHelp'
+  if (/^LIBRARY_DAMAGED\b/.test(error)) return 'error.libraryDamaged'
   if (/TRANSITION_REFUSED|RECOVERABLE_REFUSAL/.test(error)) return 'practice.transitionRefused'
   if (/TRANSPORT_FAILED/.test(error)) return 'background.transportFailed'
   if (/SYSTEM_AUDIO_SUPPRESSED|system_media_muted|dnd_filter_changed/.test(error)) return 'use.audio.suppressed'

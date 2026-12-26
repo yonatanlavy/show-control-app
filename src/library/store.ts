@@ -11,7 +11,7 @@ import { committedRestoreReloadError, isCommittedRestoreReloadRequired, type Bac
 import { importCancelled, MediaImportTransaction, type PickedMedia } from '../storage/contracts';
 import { inspectStagedFile } from '../storage/staged-inspection';
 import { cleanupAbandonedStaging, ensureLibraryDirectories, ExpoMediaFiles, libraryDatabaseBytes, libraryDirectory, pickMedia, pickMediaFiles, releasePickedCopy, requireFreeSpace, sweepPickedCopies } from '../storage/media-files';
-import { configureLibraryBusyTimeout, fileInUse, libraryIsWhole, listProfiles, migrateLibrary, portableSettings, readSetting, retryLibraryRead, saveTogether, SqliteMediaRepository, SqlitePromptRepository, SqliteShowRepository, writeSetting } from '../storage/sqlite';
+import { configureLibraryBusyTimeout, fileInUse, listProfiles, migrateLibrary, openingIsWhole, portableSettings, readSetting, retryLibraryRead, saveTogether, SqliteMediaRepository, SqlitePromptRepository, SqliteShowRepository, wholeLibrary, writeSetting } from '../storage/sqlite';
 import { checkedName, copyDocument, duplicateSetDocument, duplicateShowDocument, editSet, exactOrder, fittingFades, keepUnchanged, newAudioCue, newShow, removeCueCascade, revised } from './operations';
 import { DEFAULT_LIBRARY_SETTINGS, type AssistantPromptInput, type AssistantPromptRecord, type LibrarySettings, type LibrarySnapshot, type LibraryStore, type RevisionHistoryCursor, type RevisionHistoryPage, type SongImportFailure, type SongImportOptions, type SongImportResult, type SongsImportOptions } from './types';
 import { validateLocalShow } from './validate';
@@ -25,6 +25,7 @@ import { validateProfile } from '../controllers/normalize';
 const now = () => new Date().toISOString();
 /** Finer than the widest screen shows, and the same for every page, so each wave is drawn once. */
 const WAVE_BUCKETS = 1024;
+const DAMAGED = 'LIBRARY_DAMAGED: The library database integrity could not be verified. Nothing more is written to it.';
 // Object key order is not profile meaning. Binding order and every canonical
 // identity/command field are meaningful, including unrelated newer mappings.
 const profileIdentity = (profile: ControllerProfile): string => JSON.stringify([profile.id, profile.name, profile.bindings.map((binding) => [
@@ -55,6 +56,8 @@ class PersistentLibraryStore implements LibraryStore {
   private db: SQLite.SQLiteDatabase | null = null;
   private initialization: Promise<void> | undefined;
   private queue: Promise<unknown> = Promise.resolve();
+  /** Settles with whether every page of the library file is sound. */
+  private whole: Promise<boolean> = Promise.resolve(true);
   getSnapshot = (): LibrarySnapshot => this.snapshot;
   subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   private publish(value: LibrarySnapshot): void { this.snapshot = freeze(value); this.listeners.forEach((listener) => listener()); }
@@ -84,7 +87,7 @@ class PersistentLibraryStore implements LibraryStore {
       try {
         // A failed close is retained for a later deliberate retry; never open a
         // second connection over a handle whose cleanup did not finish.
-        if (this.db) { await this.db.closeAsync(); this.db = null; }
+        await this.whole; if (this.db) { await this.db.closeAsync(); this.db = null; }
         ensureLibraryDirectories();
         const directory = libraryDirectory(); setLibraryHome(directory.uri); copies = new Directory(directory, 'recovery').uri;
         // This store owns its handle. Expo's fast-refresh cache can retain a
@@ -93,7 +96,7 @@ class PersistentLibraryStore implements LibraryStore {
         db = await SQLite.openDatabaseAsync('library.db', { useNewConnection: true }, directory.uri); this.db = db;
         const connection = db;
         await configureLibraryBusyTimeout(db); await db.execAsync('PRAGMA foreign_keys = ON');
-        if (!await libraryIsWhole(connection)) throw new Error('The library database integrity could not be verified. Its original file has been preserved.');
+        if (!await openingIsWhole(connection)) throw new Error('The library database integrity could not be verified. Its original file has been preserved.');
         await migrateLibrary(db, async () => {
           requireFreeSpace(Math.max(32_000_000, libraryDatabaseBytes()));
           recovery = await SQLite.openDatabaseAsync(copyName, {}, copies);
@@ -106,6 +109,7 @@ class PersistentLibraryStore implements LibraryStore {
         if (recovery) { await (recovery as SQLite.SQLiteDatabase).closeAsync(); recovery = null; }
         this.publish({ status: 'ready', saving: false, shows, controllerProfiles: profiles, settings: portableSettings(preferences), selectedShowId: selected?.id ?? null,
           selectedSetId: selected?.sets.find((set) => set.id === selection.setId)?.id ?? selected?.sets[0]?.id ?? null });
+        this.whole = this.checkEverything(connection);
       } catch (error) {
         let failure = savingError(error);
         if (recovery) {
@@ -137,11 +141,23 @@ class PersistentLibraryStore implements LibraryStore {
     this.publish({ ...this.snapshot, shows, controllerProfiles: profiles, settings: portableSettings(preferences), selectedShowId: selected?.id ?? null,
       selectedSetId: selected?.sets.find((set) => set.id === this.snapshot.selectedSetId)?.id ?? selected?.sets[0]?.id ?? null });
   }
-  private serial<T>(work: () => Promise<T>): Promise<T> {
+  /**
+   * The shows on the first page are sound; this looks at everything else in the file, behind them. If something is
+   * broken there, the shows can still be opened, played and backed up, and every change is refused with the reason:
+   * it could destroy a good show. It says so at once, but never on stage.
+   */
+  private async checkEverything(db: SQLite.SQLiteDatabase): Promise<boolean> {
+    try { if (await wholeLibrary(db)) return true; }
+    // A file that is only busy says nothing about its pages, and SQLite itself still refuses a broken one.
+    catch (error) { if (!/malformed|corrupt|not a database/i.test(error instanceof Error ? error.message : '')) return true; }
+    if (this.db === db && !isCriticalSessionActive()) this.publish({ ...this.snapshot, error: DAMAGED });
+    return false;
+  }
+  private serial<T>(work: () => Promise<T>, onlyReads = false): Promise<T> {
     if (isCriticalSessionActive()) return Promise.reject(new Error('library.armed'));
     const pending = this.queue.then(async () => {
       requireIdleLibrary(); this.database(); const { error: _error, ...current } = this.snapshot; this.publish({ ...current, saving: true });
-      try { await this.catchUp(); const result = await work(); const { error: _savedError, ...saved } = this.snapshot; this.publish({ ...saved, saving: false }); return result; }
+      try { if (!onlyReads && !await this.whole) throw new Error(DAMAGED); await this.catchUp(); const result = await work(); const { error: _savedError, ...saved } = this.snapshot; this.publish({ ...saved, saving: false }); return result; }
       catch (reason) {
         const error = savingError(reason);
         if (error instanceof Error && error.name === 'AbortError') { const { error: _error, ...previous } = this.snapshot; this.publish({ ...previous, saving: false }); }
@@ -355,8 +371,8 @@ class PersistentLibraryStore implements LibraryStore {
       this.publish({ ...this.snapshot, controllerProfiles: profiles, shows });
     });
   };
-  exportBackup = (options?: BackupExportOptions): Promise<string> => this.serial(() => exportLibraryBackup(this.snapshot, options));
-  shareBackup = (uri: string, options?: BackupOptions): Promise<void> => this.serial(() => shareLibraryBackup(uri, options));
+  exportBackup = (options?: BackupExportOptions): Promise<string> => this.serial(() => exportLibraryBackup(this.snapshot, options), true);
+  shareBackup = (uri: string, options?: BackupOptions): Promise<void> => this.serial(() => shareLibraryBackup(uri, options), true);
   importBackup = (picked?: PickedMedia, options?: BackupOptions): Promise<number | null> => this.serial(async () => {
     const count = await importLibraryBackup(this.database(), picked, requireIdleLibrary, options);
     if (count === null) return null;
