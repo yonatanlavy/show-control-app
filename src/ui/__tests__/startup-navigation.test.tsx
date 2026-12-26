@@ -10,8 +10,8 @@ let mockFontsReady = false; let mockNavigationReady = false; let mockLive = fals
 let mockFontError: Error | null = null
 let mockPurpose = 'performance'
 let mockPathname = '/'; let mockNativePending = false; let mockPhase = 'idle'; let mockSnapshot: object | null = null
-let mockRouteCount = 1
-const mockReplace = jest.fn(); const mockListeners = new Set<() => void>()
+let mockRouteCount = 1; let mockRouteName = 'index'
+const mockReplace = jest.fn(); const mockDismissAll = jest.fn(); let mockCanDismiss = false; const mockStill = jest.fn(); const mockListeners = new Set<() => void>()
 const mockRouteAction = jest.fn(); const mockRouteMount = jest.fn()
 function MockDraftRoute() {
   const [name, setName] = useState('')
@@ -25,21 +25,21 @@ jest.mock('expo-status-bar', () => ({ StatusBar: () => null }))
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default)
 jest.mock('expo-router', () => {
   const { View } = jest.requireActual<typeof import('react-native')>('react-native')
-  const Stack = Object.assign(({ children, screenLayout: layout }: { children: React.ReactNode; screenLayout?: (props: React.PropsWithChildren) => React.ReactNode }) => {
+  const Stack = Object.assign(({ children, screenLayout: layout }: { children: React.ReactNode; screenLayout?: (props: React.PropsWithChildren<{ route: { name: string } }>) => React.ReactNode }) => {
     const Route = mockRouteComponent
     return <View testID="root-navigator">{Array.from({ length: mockRouteCount }, (_, index) => {
       const content = <><Route />{children}</>
       // Expo Router's useDescriptors invokes screenLayout directly for each route.
-      return <View key={index}>{layout ? layout({ children: content }) : content}</View>
+      return <View key={index}>{layout ? layout({ route: { name: mockRouteName }, children: content }) : content}</View>
     })}</View>
   }, { Screen: () => null })
-  return { Stack, usePathname: () => mockPathname, useRouter: () => ({ replace: mockReplace }), useNavigationContainerRef: () => mockNavigation }
+  return { Stack, usePathname: () => mockPathname, useRouter: () => ({ replace: mockReplace, dismissAll: mockDismissAll, canDismiss: () => mockCanDismiss }), useNavigationContainerRef: () => mockNavigation }
 })
-jest.mock('../../ui', () => ({ AppProvider: ({ children }: { children: React.ReactNode }) => children, useApp: () => ({ liveSession: mockLive, session: { sessionPurpose: mockPurpose, nativeSessionPending: mockNativePending, phase: mockPhase, snapshot: mockSnapshot }, libraryState: { status: 'ready', settings: { onboardingCompleted: true } } }) }))
+jest.mock('../../ui', () => ({ AppProvider: ({ children }: { children: React.ReactNode }) => children, StillWhileHidden: ({ children }: { children: React.ReactNode }) => { mockStill(); return children }, useApp: () => ({ liveSession: mockLive, session: { sessionPurpose: mockPurpose, nativeSessionPending: mockNativePending, phase: mockPhase, snapshot: mockSnapshot }, libraryState: { status: 'ready', settings: { onboardingCompleted: true } } }) }))
 jest.mock('../AppProvider', () => ({ useApp: () => ({ liveSession: mockLive }) }))
 
 describe('startup navigation and font readiness', () => {
-  beforeEach(() => { jest.useFakeTimers(); mockFontsReady = false; mockFontError = null; mockNavigationReady = false; mockLive = false; mockPurpose = 'performance'; mockPathname = '/'; mockNativePending = false; mockPhase = 'idle'; mockSnapshot = null; mockRouteCount = 1; mockReplace.mockClear(); mockRouteAction.mockClear(); mockRouteMount.mockClear(); mockListeners.clear() })
+  beforeEach(() => { jest.useFakeTimers(); mockFontsReady = false; mockFontError = null; mockNavigationReady = false; mockLive = false; mockPurpose = 'performance'; mockPathname = '/'; mockNativePending = false; mockPhase = 'idle'; mockSnapshot = null; mockRouteCount = 1; mockCanDismiss = false; mockRouteName = 'index'; mockDismissAll.mockClear(); mockStill.mockClear(); mockReplace.mockClear(); mockRouteAction.mockClear(); mockRouteMount.mockClear(); mockListeners.clear() })
   afterEach(async () => { await cleanupAsync(); jest.useRealTimers() })
   it('mounts the navigator while fonts load and reveals the interface only after both are ready', () => {
     const screen = render(<RootLayout />)
@@ -139,7 +139,18 @@ describe('startup navigation and font readiness', () => {
     mockLive = true; const screen = render(<RootLayout />)
     expect(mockReplace).not.toHaveBeenCalled(); expect(screen.queryByRole('progressbar')).toBeNull()
     act(() => { mockNavigationReady = true; mockListeners.forEach((notify) => notify()) })
-    expect(mockReplace).toHaveBeenCalledWith('/run')
+    expect(mockReplace).toHaveBeenCalledWith('/run'); expect(mockDismissAll).not.toHaveBeenCalled()
+  })
+  it('leaves no page to draw below the stage, and keeps them below a rehearsal, which goes back to them', () => {
+    mockLive = true; mockNavigationReady = true; mockCanDismiss = true; mockPathname = '/preflight'
+    render(<RootLayout />); expect(mockDismissAll).toHaveBeenCalledTimes(1)
+    expect(mockDismissAll.mock.invocationCallOrder[0]).toBeLessThan(mockReplace.mock.invocationCallOrder[0]!); expect(mockReplace).toHaveBeenCalledWith('/run')
+    mockDismissAll.mockClear(); mockPurpose = 'rehearsal'; render(<RootLayout />)
+    expect(mockReplace).toHaveBeenLastCalledWith('/rehearsal'); expect(mockDismissAll).not.toHaveBeenCalled()
+  })
+  it.each([['index', true], ['show/[id]', true], ['settings', true], ['run', false], ['rehearsal', false], ['recovery', false]])('lets the covered page %s stand still: %s', (name, still) => {
+    mockNavigationReady = true; mockFontsReady = true; mockRouteName = name; render(<RootLayout />)
+    expect(mockStill.mock.calls.length > 0).toBe(still)
   })
   it('returns a prepared rehearsal to its own controls without covering safety actions', () => {
     mockLive = true; mockPurpose = 'rehearsal'; mockNavigationReady = true

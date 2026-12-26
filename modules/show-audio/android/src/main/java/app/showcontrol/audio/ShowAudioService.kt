@@ -265,7 +265,8 @@ class ShowAudioService : MediaSessionService() {
       observeSystemAudioPolicy()
       refreshBackgroundNotification()
       // The phone's own output switcher can move the sound without any device coming or going.
-      if (observeOutputRoute()) emitRunState()
+      // What stands ready has its first sound in the old output already, and would lose it on the way: it opens again.
+      if (observeOutputRoute()) { dropStandby(); dropHits(); emitRunState() }
       scheduleSystemAudioCheck()
     }
   }
@@ -2505,8 +2506,9 @@ class ShowAudioService : MediaSessionService() {
     }
     voices.clear()
     processors.clear()
-    // What nobody has heard is closed last: silence first.
-    dropStandby(); dropHits(); flushRetired(); standbyRefused.clear()
+    // What nobody has heard is closed last: silence first. Only the end of the service waits until all of it is closed.
+    dropStandby(); dropHits(); standbyRefused.clear()
+    if (destroyed || shutdownRequested) flushRetired()
     updateActiveSignal()
     updateTransportPlayback()
     abandonAudioFocus()

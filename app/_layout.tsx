@@ -10,7 +10,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { color, motion } from '../src/design'
 import { FontProvider } from '../src/design/FontProvider'
 import { I18nProvider, useI18n } from '../src/i18n'
-import { AppProvider, useApp } from '../src/ui'
+import { AppProvider, StillWhileHidden, useApp } from '../src/ui'
 import { useReducedMotion } from '../src/ui/motion'
 import { useRootNavigationReady } from '../src/ui/navigation'
 import { TypographyGate, useStartupFontReadiness } from '../src/ui/TypographyGate'
@@ -24,15 +24,18 @@ function SessionFontPolicy({ loaded, children }: PropsWithChildren<{ loaded: boo
   if (!liveSession && renderBundledFonts !== loaded) setRenderBundledFonts(loaded)
   return <FontProvider loaded={renderBundledFonts}>{children}</FontProvider>
 }
-function ScreenTypographyLayout({ children }: PropsWithChildren) {
+// The pages that hold a running show always know the present moment, also behind Recovery.
+const livePages = ['run', 'rehearsal', 'recovery']
+interface ScreenLayout { readonly route: { readonly name: string } }
+function ScreenTypographyLayout({ live, children }: PropsWithChildren<{ live: boolean }>) {
   const fontsReady = useContext(FontsReadyContext)
   const navigationReady = useRootNavigationReady()
-  return <TypographyGate fontsReady={fontsReady} navigationReady={navigationReady}>{children}</TypographyGate>
+  return <TypographyGate fontsReady={fontsReady} navigationReady={navigationReady}>{live ? children : <StillWhileHidden>{children}</StillWhileHidden>}</TypographyGate>
 }
 // React Navigation invokes screenLayout once per descriptor as a plain callback.
 // Hooks belong to the stable component it returns, not to that route loop.
-function renderScreenTypographyLayout({ children }: PropsWithChildren) {
-  return <ScreenTypographyLayout>{children}</ScreenTypographyLayout>
+function renderScreenTypographyLayout({ route, children }: PropsWithChildren<ScreenLayout>) {
+  return <ScreenTypographyLayout live={livePages.includes(route.name)}>{children}</ScreenTypographyLayout>
 }
 
 function LiveRouteGuard() {
@@ -68,7 +71,11 @@ function LiveRouteGuard() {
       }
       // A failed read stays in Recovery. A later deliberate Exit owns its route.
     }
-    if (liveSession && pathname !== sessionRoute && pathname !== '/recovery') router.replace(sessionRoute)
+    if (liveSession && pathname !== sessionRoute && pathname !== '/recovery') {
+      // The stage stands alone, whoever opens it first: nothing below it to draw, and no way back into it by accident.
+      if (sessionRoute === '/run' && router.canDismiss()) router.dismissAll()
+      router.replace(sessionRoute)
+    }
     else if (!liveSession && libraryState.status === 'ready' && !libraryState.settings.onboardingCompleted && pathname !== '/onboarding') router.replace('/onboarding')
   }, [libraryState.status, libraryState.settings.onboardingCompleted, liveSession, session.sessionPurpose, session.phase, inspectingNativeOwner, hasNativeSnapshot, navigationReady, pathname, router])
 

@@ -17,6 +17,7 @@ export interface CollectionSection<Item> {
 /** Starts carrying this row. Undefined while it has to stay where it is. */
 export type HoldRow = ((event: GestureResponderEvent) => void) | undefined
 type RenderRow<Item> = (item: Item, index: number, sectionKey: string, hold: HoldRow) => ReactElement | null
+type DrawnFrom<Item> = (item: Item, index: number, sectionKey: string) => readonly unknown[]
 type RenderBelow<Item> = (item: Item, index: number, sectionKey: string) => ReactElement | null
 
 /** A row this close to the top is in sight already. */
@@ -32,13 +33,16 @@ export function RowPlace({ index, children }: { index: number; children: (index:
  * `onMove` lets a held row be carried to another place in its own section. It is asked once, when the finger lifts
  * over a new place, and answers whether the list takes that order over at once; anything else puts the row back.
  */
-export function CollectionViewport<Item>({ sections, renderItem: drawItem, renderBelow: drawBelow, drawnFrom, onMove, movable = true, keyExtractor, header, footer, resetKey, scopeKey, getResetOffset, startAt, stickyHeaders = false, compactHeadings = false }: {
+export function CollectionViewport<Item>({ sections, renderItem, renderBelow, drawnFrom, onMove, movable = true, keyExtractor, header, footer, resetKey, scopeKey, getResetOffset, startAt, follow, stickyHeaders = false, compactHeadings = false }: {
   sections: readonly CollectionSection<Item>[]
   renderItem: RenderRow<Item>
   /** The line between this row and the next. It reaches up into the row's own padding, so it stays a full target in little room. */
   renderBelow?: RenderBelow<Item>
-  /** All that the rows are drawn from. While none of it changes, a row stays as it is, whatever else happens on the page. */
-  drawnFrom?: readonly unknown[]
+  /**
+   * All that one row is drawn from. While none of it changes, that row stays as it is, whatever else happens on the page
+   * or to the other rows. So what a row does when it is pressed must not depend on anything that is not named here.
+   */
+  drawnFrom?: DrawnFrom<Item>
   onMove?: (sectionKey: string, from: number, to: number) => boolean
   movable?: boolean
   keyExtractor: (item: Item, index: number) => string
@@ -49,6 +53,8 @@ export function CollectionViewport<Item>({ sections, renderItem: drawItem, rende
   getResetOffset?: () => number
   /** The key of the row of the first section that the list opens on, with the rows before it in sight. */
   startAt?: string | undefined
+  /** The key of a row of the first section that the open list goes to whenever this names another one. For a list that is covered at that moment. */
+  follow?: string | undefined
   stickyHeaders?: boolean
   compactHeadings?: boolean
 }) {
@@ -60,10 +66,6 @@ export function CollectionViewport<Item>({ sections, renderItem: drawItem, rende
   const colors = useThemeColors()
   const drag = useRowDrag(); const reducedMotion = useReducedMotion(); const held = useHeldRow(drag)
   const carries = onMove !== undefined
-  const [kept, setKept] = useState({ drawnFrom, renderItem: drawItem, renderBelow: drawBelow })
-  const same = drawnFrom !== undefined && kept.drawnFrom?.length === drawnFrom.length && drawnFrom.every((part, index) => Object.is(part, kept.drawnFrom![index]))
-  if (drawnFrom && !same) setKept({ drawnFrom, renderItem: drawItem, renderBelow: drawBelow })
-  const { renderItem, renderBelow } = same ? kept : { renderItem: drawItem, renderBelow: drawBelow }
   // Decided once: a list that is already open never jumps because another row became the current one.
   const [opening] = useState(() => startAt === undefined ? -1 : sections[0]?.data.findIndex((item, index) => keyExtractor(item, index) === startAt) ?? -1)
   const opened = useRef(opening < openingRows)
@@ -73,6 +75,12 @@ export function CollectionViewport<Item>({ sections, renderItem: drawItem, rende
     // The heading takes the first place of the section, so a row stands one further.
     list.current?.scrollToLocation({ sectionIndex: 0, itemIndex: opening + 1, viewPosition: 0.35, animated: false })
   }
+  const followed = useRef(follow)
+  useEffect(() => {
+    if (followed.current === follow) return
+    followed.current = follow; const index = follow === undefined ? -1 : sections[0]?.data.findIndex((item, at) => keyExtractor(item, at) === follow) ?? -1
+    if (index >= 0) list.current?.scrollToLocation({ sectionIndex: 0, itemIndex: index + 1, viewPosition: 0.35, animated: false })
+  }, [follow, sections, keyExtractor])
   const scroll = useCallback((requested: number) => {
     const y = Number.isFinite(requested) ? Math.max(0, requested) : 0
     list.current?.getScrollResponder()?.scrollTo({ x: 0, y, animated: false })
@@ -108,7 +116,7 @@ export function CollectionViewport<Item>({ sections, renderItem: drawItem, rende
     contentContainerStyle={styles.content} ListHeaderComponent={header} ListFooterComponent={footer}
     renderSectionHeader={({ section }) => section.heading ? <View style={[styles.heading, (compactHeadings || section.compact) && styles.compactHeading, stickyHeaders && { backgroundColor: colors.canvas }]}>{section.heading}</View> : null}
     renderItem={({ item, index, section }) => carries
-      ? <MovableRow item={item} index={index} section={section.key} id={keyExtractor(item, index)} hidden={held === heldKey(section.key, keyExtractor(item, index))} movable={movable && section.data.length > 1} renderItem={renderItem as RenderRow<unknown>} renderBelow={renderBelow as RenderBelow<unknown> | undefined} />
+      ? <MovableRow item={item} index={index} section={section.key} id={keyExtractor(item, index)} hidden={held === heldKey(section.key, keyExtractor(item, index))} movable={movable && section.data.length > 1} parts={drawnFrom?.(item, index, section.key)} renderItem={renderItem as RenderRow<unknown>} renderBelow={renderBelow as RenderBelow<unknown> | undefined} />
       : <View style={{ backgroundColor: colors.canvas }}>{renderItem(item, index, section.key, undefined)}</View>}
   />
   return <KeyboardAvoidingView enabled={!keyboardManagedByShell} style={styles.viewport} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={insets?.top ?? 0} {...(carries ? drag.handlers : {})}>
@@ -123,8 +131,13 @@ function ListCellView({ children, item: _item, cellKey: _cellKey, index: _index,
   return <ListCellContext.Provider value={cell}><View {...props} {...(onFocusCapture ? { onFocusCapture } : {})} onLayout={(event) => { cell.current.top = event.nativeEvent.layout.y; onLayout?.(event) }}>{children}</View></ListCellContext.Provider>
 }
 
-/** Memoised: while one row is carried, the others only move. */
-const MovableRow = memo(function MovableRow({ item, index, section, id, hidden, movable, renderItem, renderBelow }: { item: unknown; index: number; section: string; id: string; hidden: boolean; movable: boolean; renderItem: RenderRow<unknown>; renderBelow: RenderBelow<unknown> | undefined }) {
+interface MovableRowProps { item: unknown; index: number; section: string; id: string; hidden: boolean; movable: boolean; /** What the row is drawn from, when the page says so. */ parts: readonly unknown[] | undefined; renderItem: RenderRow<unknown>; renderBelow: RenderBelow<unknown> | undefined }
+/** The same row, drawn from the same things. The page makes its drawing functions anew every time, which alone changes nothing. */
+const sameRow = (before: MovableRowProps, after: MovableRowProps) => before.index === after.index && before.section === after.section && before.id === after.id && before.hidden === after.hidden && before.movable === after.movable
+  && (before.parts && after.parts ? before.parts.length === after.parts.length && before.parts.every((part, index) => Object.is(part, after.parts![index]))
+    : before.item === after.item && before.renderItem === after.renderItem && before.renderBelow === after.renderBelow)
+/** Memoised: while one row is carried, the others only move, and a change to one song draws one row. */
+const MovableRow = memo(function MovableRow({ item, index, section, id, hidden, movable, renderItem, renderBelow }: MovableRowProps) {
   const colors = useThemeColors(); const drag = useContext(RowDragContext)!; const cell = useContext(ListCellContext)
   const hold = useCallback((event: GestureResponderEvent) => drag.lift(section, id, cell, event), [cell, drag, id, section])
   const row = useMemo(() => ({ section, copy: false }), [section])
@@ -133,7 +146,7 @@ const MovableRow = memo(function MovableRow({ item, index, section, id, hidden, 
     <View onLayout={(event) => drag.measure(section, id, { height: event.nativeEvent.layout.height, ...(below ? {} : { gap: 0 }) })}>{renderItem(item, index, section, movable ? hold : undefined)}</View>
     {below ? <Animated.View onLayout={(event) => drag.measure(section, id, { gap: event.nativeEvent.layout.height - space.md })} style={[styles.below, { opacity: drag.lines }]}>{below}</Animated.View> : null}
   </Animated.View></RowContext.Provider>
-})
+}, sameRow)
 
 /** The row in the air: the same row, filled like a pressed one, above the list and out of reach for touch and speech. */
 function CarriedRow({ drag, section, children }: { drag: RowDrag; section: string; children: ReactNode }) {

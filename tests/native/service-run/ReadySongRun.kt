@@ -1,6 +1,7 @@
 package app.showcontrol.audio
 
 import android.content.Context
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.TestClock
 import androidx.media3.exoplayer.ExoPlayer
@@ -38,6 +39,17 @@ fun main(arguments: Array<String>) = onStage(arguments, "the next song and the f
   Stage(song("a"), song("b"), others = listOf(song("hit", 3))).fresh {
     press("GO"); wait("a"); play(3.0); same(open(), 3, "two songs and one effect"); service!!.onLowMemory(); TestClock.settle(); play(3.0); same(open(), 2, "two songs"); same(sound.keys, setOf("a"), "still playing")
     press("TRIGGER_HIT", "cueId" to "hit"); check(wait("hit") >= 300) { "opened on the press" }
+  }
+  // The phone sends its sound somewhere else: what waited for the old output opens again for the new one, unheard, and the song goes on.
+  Stage(song("a"), song("b"), others = listOf(song("hit", 3))).fresh {
+    press("GO"); wait("a"); play(3.0); same(listOf(opened("b"), opened("hit")), listOf(1, 1), "waiting")
+    Context.audio.routed = listOf(AudioDeviceInfo(8)); play(4.0)
+    same(listOf(opened("b"), opened("hit")), listOf(2, 2), "opened for the new output"); same(sound.keys, setOf("a"), "one song sounds"); same(open(), 3, "nothing is left of the old ones")
+    press("GO"); play(1.0); check(wait("b") <= 40) { "NEXT on the new output" }; Context.audio.routed = null; same(faults.size, 0, "no fault")
+  }
+  // A stop is silent at once and closes everything a moment later.
+  Stage(song("a"), song("b"), others = (1..4).map { song("hit$it", 3) }).fresh {
+    press("GO"); wait("a"); play(4.0); press("STOP_ALL"); same(sound.size, 0, "silent"); play(3.0); val left = open(); press("GO"); check(wait("a") <= 400) { "GO after a stop" }; check(left <= 6) { "$left open while it waits" }
   }
   // A sound that cannot be opened says nothing until it is asked for, and is not tried over and over.
   Stage(song("a"), song("gone"), others = listOf(song("lost", 3))).fresh {

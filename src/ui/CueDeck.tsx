@@ -5,7 +5,8 @@ import { playbackReadout, type PlaybackReadout } from '../runtime/playback-reado
 import type { ShowSessionState } from '../runtime/show-session'
 import { useApp } from './AppProvider'
 import { CueTitle } from './CueTitle'
-import { AppText, CoverTile, Progress, uiStyles } from './primitives'
+import { AppText, Progress, uiStyles } from './primitives'
+import { StageCover } from './StageCover'
 import { useOutlookLine, useRunCopy } from './run-copy'
 import { useSessionClock } from './use-session-clock'
 
@@ -88,8 +89,6 @@ export function CueDeck({ height, width, fontScale = 1, feedback, finished = fal
   const cue = names[currentCueId] ?? names[session.selectedCueId]
   // The whole length, so the clock never changes its size as the song runs out.
   const whole = elapsedMs === null || remainingMs === null ? null : formatTime(elapsedMs + remainingMs, 'ceil')
-  const artworkId = cue?.type === 'audio' ? cue.artworkAssetId : undefined
-  const artwork = artworkId ? (runShow?.visualAssets ?? show?.visualAssets)?.[artworkId] : undefined
   const loop = cue?.type === 'audio' && cue.endBehavior === 'loop'
   const copy = useRunCopy(session)
   // The end of the show is one line. The clock and the next song have nothing left to say.
@@ -102,12 +101,11 @@ export function CueDeck({ height, width, fontScale = 1, feedback, finished = fal
   const waiting = !currentCueId && isWaiting(session)
   const deckLabel = t(!waiting ? 'run.now' : ordinal === 1 && !session.resumePoint ? 'live.upFirst' : 'live.readyNow')
   const displayedOrdinal = ordinal || Math.max(cueIndex + 1, 0)
-  const artworkUri = artwork?.kind === 'image' ? artwork.localUri : undefined
   const figures = whole ? whole.length - 1 : 4; const clock = stageClock({ height, width, fontScale, figures }); const line = clock === 'time'
   // A tall screen has room for a long name in full. The room is the same for a short one, so nothing moves between songs.
   const tall = clock === 'clock' && stageClock({ height: height - font.lineHeight.title, width, fontScale, figures }) === 'clock'
   return <View style={[styles.deck, { gap: clock === 'clock' ? space.sm : line ? space.xxs : space.xs }]}>
-    <View style={[uiStyles.row, tall && styles.nowTall]}><CoverTile title={cue?.name ?? title} uri={artworkUri} small={line} /><View style={uiStyles.grow}>
+    <View style={[uiStyles.row, tall && styles.nowTall]}><StageCover id={cue?.id} nextId={nextCueId} cues={names} order={order} assets={runShow?.visualAssets ?? show?.visualAssets} title={title} small={line} /><View style={uiStyles.grow}>
       <View style={uiStyles.row}><AppText tone="eyebrow" {...small} style={{ color: !waiting ? colors.accent : colors.textMuted }}>{deckLabel}</AppText><AppText tone="caption" {...small} muted accessibilityLabel={`${displayedOrdinal} / ${order.length}`} style={uiStyles.figures}>{`\u2066${displayedOrdinal} / ${order.length}\u2069`}</AppText></View>
       <CueTitle name={title} compact={!tall} style={tall ? styles.nowNameTall : styles.nowName} />
     </View></View>
