@@ -12,14 +12,13 @@ import { useMounted } from './navigation'
 import { AppShell, AppText, Badge, Button, Disclosure, SectionHeader, StatusBanner, Surface, uiStyles } from './primitives'
 import { canGetReadyAgain, getReadyLabel, stoppedPlace } from './resume-place'
 import { useRunCopy } from './run-copy'
-import { finishedRun, useBlockLiveBack } from './run-screen'
+import { searchFrom, useSimpleMode } from './simple-mode'
+import { confirmMs, finishedRun, useBlockLiveBack } from './run-screen'
 import { playableDuration } from './song-metadata'
 import { listClock } from './timing'
 import { VoiceCapacity } from './VoiceCapacity'
 import { CollectionRow } from './workflow-components'
 
-/** A second tap within this time ends the show. Later the key asks again. */
-const confirmMs = 4000
 type Exit = 'silent' | 'exit'
 
 /**
@@ -31,7 +30,7 @@ type Exit = 'silent' | 'exit'
 export function RecoveryScreen() {
   useBlockLiveBack()
   const router = useRouter(); const mounted = useMounted(); const { t } = useI18n(); const { replay, skip, selectCue, panic, stopAll, exitShow, session, voiceStatus, disarmVoice, runTask, recoverShow, error } = useApp()
-  const { snapshot, phase } = session; const copy = useRunCopy(session)
+  const { snapshot, phase } = session; const copy = useRunCopy(session); const simple = useSimpleMode()
   const viewport = useWindowDimensions(); const landscape = viewport.width > viewport.height
   const [typing, setTyping] = useState(() => Keyboard.isVisible() === true)
   useEffect(() => {
@@ -128,8 +127,8 @@ export function RecoveryScreen() {
   const dock = recoveryRequired ? null : <View style={[styles.dock, landscape && uiStyles.grow]}>{marked
     ? <Button variant="primary" stageSafe label={t('stage.getReady', { number: copy.number(marked) })} detail={playing ? t('stage.fadesFirst', { number: copy.number(playing) }) : copy.bareTitle(marked)} accessibilityLabel={[t('stage.getReady', { number: copy.number(marked) }), snapshot!.cues[marked]!.name].join(' · ')} accessibilityHint={t('practice.selectionHelp')} disabled={playbackDisabled || pending} onPress={markedReady} />
     : <AppText tone="caption" muted numberOfLines={2} adjustsFontSizeToFit maxFontSizeMultiplier={font.scale.stageMax} style={styles.help}>{t('stage.songsHelp')}</AppText>}</View>
-  return <AppShell current="/more" scroll={false} hideNavigation allowCriticalKeyboard footer={<View style={[styles.footer, landscape && styles.footerRow, typing && { paddingVertical: 0 }]}>{dock}<View style={[styles.safety, landscape && uiStyles.grow]}><View style={uiStyles.grow}><Button stageSafe label={t('recovery.stop')} icon="stop" onPress={stopAll} /></View><View style={uiStyles.grow}><Button stageSafe label={t('run.fade', { seconds: copy.duration(snapshot?.panicFadeMs ?? 2000) })} variant="danger" onPress={panic} /></View></View></View>}>
-    <View style={typing ? { gap: 0 } : uiStyles.gap}>{typing ? null : landscape ? <View style={uiStyles.row}><AppText tone="label" accessibilityRole="header" style={uiStyles.grow}>{title}</AppText><Badge label={t(`state.${phase}` as MessageKey)} tone={recoveryRequired ? 'warning' : 'neutral'} />{back}</View> : <SectionHeader title={title} action={back ?? <Badge label={t(`state.${phase}` as MessageKey)} tone="warning" />} />}<CollectionSearch compact={typing || landscape} value={query} onChange={(value) => setFilter({ scope, query: value })} label={t('finder.search')} resultCount={matches.length} totalCount={order.length} /></View>
+  return <AppShell current="/more" scroll={false} hideNavigation allowCriticalKeyboard footer={<View style={[styles.footer, landscape && styles.footerRow, typing && { paddingVertical: 0 }]}>{dock}<View style={[styles.safety, landscape && uiStyles.grow]}><View style={uiStyles.grow}><Button stageSafe label={t('recovery.stop')} icon="stop" onPress={stopAll} /></View><View style={uiStyles.grow}><Button stageSafe label={t(simple ? 'simple.fade' : 'run.fade', { seconds: copy.duration(snapshot?.panicFadeMs ?? 2000) })} accessibilityLabel={t('run.fade', { seconds: copy.duration(snapshot?.panicFadeMs ?? 2000) })} variant="danger" onPress={panic} /></View></View></View>}>
+    <View style={typing ? { gap: 0 } : uiStyles.gap}>{typing ? null : landscape ? <View style={uiStyles.row}><AppText tone="label" accessibilityRole="header" style={uiStyles.grow}>{title}</AppText><Badge label={t(`state.${phase}` as MessageKey)} tone={recoveryRequired ? 'warning' : 'neutral'} />{back}</View> : <SectionHeader title={title} action={back ?? <Badge label={t(`state.${phase}` as MessageKey)} tone="warning" />} />}{simple && order.length <= searchFrom && !query ? null : <CollectionSearch compact={typing || landscape} value={query} onChange={(value) => setFilter({ scope, query: value })} label={t('finder.search')} resultCount={matches.length} totalCount={order.length} />}</View>
     <View style={[uiStyles.grow, keyboardOnly && { display: 'none' }]} accessibilityElementsHidden={keyboardOnly} importantForAccessibility={keyboardOnly ? 'no-hide-descendants' : 'auto'}>
     <CollectionViewport sections={[{ key: 'recovery', data: matches, heading: !matches.length && query.trim() ? <View style={uiStyles.gap}><AppText muted>{t('use.library.noCues')}</AppText><AppText tone="caption" muted>{t('use.library.searchHelp')}</AppText></View> : null }]} resetKey={`${query}:${typing}`} scopeKey={scope} getResetOffset={() => query.trim() ? recoveryHeaderHeight.current : 0} header={header} footer={tools}
       startAt={recoveryRequired || finished ? undefined : playing || session.selectedCueId || undefined}

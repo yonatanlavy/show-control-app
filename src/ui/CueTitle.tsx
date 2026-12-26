@@ -10,10 +10,10 @@ export const isolateName = (name: string, rtl: boolean) => rtl ? `⁨${name}⁩`
  * In Hebrew/Arabic the paragraph is forced RTL; without isolation iOS reorders
  * Latin names ("Lovely Day (Remix)" would read "(Lovely Day (Remix").
  */
-export function CueTitle({ name, compact = false, tone = 'title', style }: {
-  name: string; compact?: boolean; tone?: 'title' | 'label'; style?: StyleProp<TextStyle>
+export function CueTitle({ name, compact = false, tone = 'title', maxFontSizeMultiplier, style }: {
+  name: string; compact?: boolean; tone?: 'title' | 'label'; /** For a name in a box of fixed height. */ maxFontSizeMultiplier?: number; style?: StyleProp<TextStyle>
 }) {
   const { isRTL } = useI18n()
   return <AppText tone={tone} accessibilityLabel={name} numberOfLines={compact ? 1 : 2}
-    adjustsFontSizeToFit={compact} textBreakStrategy="balanced" ellipsizeMode="tail" style={style}>{isolateName(name, isRTL)}</AppText>
+    adjustsFontSizeToFit={compact} textBreakStrategy="balanced" ellipsizeMode="tail" {...(maxFontSizeMultiplier ? { maxFontSizeMultiplier } : {})} style={style}>{isolateName(name, isRTL)}</AppText>
 }

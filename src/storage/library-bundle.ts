@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { ControllerProfile, MediaAsset, Show, VisualAsset } from '../domain';
 import { validateControllerProfileDefinitions, validateShowDocument } from '../domain/validate-show';
 import { copyDocument } from '../library/operations';
-import type { LibrarySettings } from '../library/types';
+import type { DevicePreference, LibrarySettings } from '../library/types';
 import { portableSettings } from './sqlite';
 import { safeArchivePath, ZIP_LIMITS, type StoredZipEntry } from './zip';
 
@@ -86,9 +86,9 @@ export function unboundControllerProfiles(profiles: readonly ControllerProfile[]
   return portableControllerProfiles(profiles).map((profile) => ({ ...profile, bindings: profile.bindings.map((binding) => ({ ...binding, adapterId: 'unbound' })) }));
 }
 /** Device-only preferences stay out, so earlier app versions can still read new backups. */
-export type PortableLibrarySettings = Omit<LibrarySettings, 'quietMode'>;
+export type PortableLibrarySettings = Omit<LibrarySettings, DevicePreference>;
 function exportedSettings(value: unknown): PortableLibrarySettings {
-  const { quietMode: _deviceOnly, ...settings } = portableSettings(value);
+  const { quietMode: _quiet, simpleMode: _simple, simpleModeSeen: _seen, ...settings } = portableSettings(value);
   return settings;
 }
 export function makeLibraryManifest(shows: readonly Show[], profiles: readonly ControllerProfile[], settings: PortableLibrarySettings, selectedShowId: string | null, selectedSetId: string | null, exportId: string): LibraryBundleManifest {

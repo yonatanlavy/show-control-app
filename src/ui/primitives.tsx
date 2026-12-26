@@ -7,11 +7,12 @@ import { useBundledFontsLoaded } from '../design/FontProvider'
 import { useI18n, type MessageKey } from '../i18n'
 import { isCriticalSessionActive } from '../runtime'
 import { controllerReviewRoute, isControllerRepairError, operationErrorKey, taskRetryKey, type TaskFailure, useTaskFeedback } from './feedback'
-import { coverAssets } from './cover-assets'
+import { CoverChoiceContext, coverOf } from './cover-choice'
 import { haptics } from './haptics'
 import { AppIcon, type IconName } from './icons'
 import { KeyboardAvoidanceContext } from './keyboard-avoidance'
 import { useAppear, usePressScale } from './motion'
+import { useSimpleMode } from './simple-mode'
 import { useTouchDown, type TouchDownAct } from './touch-down'
 
 type Tone = 'body' | 'micro' | 'caption' | 'label' | 'heading' | 'title' | 'display' | 'time' | 'eyebrow'
@@ -89,21 +90,17 @@ export function SectionCard({ title, caption, children, icon }: PropsWithChildre
 }
 
 /** One of the drawn covers, always the same one for the same name. */
-export function coverFor(title: string) {
-  let hash = 7
-  for (const letter of title.trim().toLocaleLowerCase()) hash = (hash * 31 + letter.codePointAt(0)!) % 1_000_003
-  return coverAssets[hash % coverAssets.length]!
-}
+export const coverFor = (title: string) => coverOf(title)
 /** The picture of a song, playlist or show: its own artwork, or the drawn cover its name finds. `band` fills the width it is given. */
-export function CoverTile({ title, uri, small = false, large = false, band = false }: { title: string; uri?: string | undefined; small?: boolean; large?: boolean; band?: boolean }) {
+export function CoverTile({ title, uri, small = false, large = false, band = false, extent: given }: { title: string; uri?: string | undefined; small?: boolean; large?: boolean; band?: boolean; /** The room it is given, on a stage that measures itself. */ extent?: number }) {
   const colors = useThemeColors()
-  const [failedUri, setFailedUri] = useState<string | undefined>()
+  const [failedUri, setFailedUri] = useState<string | undefined>(); const chosen = useContext(CoverChoiceContext)
   const own = uri && uri !== failedUri ? uri : undefined
   // A short screen gives its room to the songs, not to the cover above them.
   const short = useWindowDimensions().height < size.contentMax
-  const extent = large ? short ? size.coverMedium : size.coverLarge : small ? size.coverStage : size.coverRow
-  const corner = band ? 0 : large ? radius.lg : radius.sm
-  return <View accessible={false} importantForAccessibility="no-hide-descendants" style={[styles.coverTile, { borderRadius: corner, backgroundColor: colors.surfaceRaised }, band ? [styles.coverBand, short && styles.coverBandShort] : { width: extent, height: extent }]}><Image source={own ? { uri: own } : coverFor(title)} resizeMode="cover" fadeDuration={0} style={styles.coverImage} {...(own ? { onError: () => setFailedUri(own) } : {})} />{band ? null : <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.coverEdge, { borderRadius: corner, borderColor: colors.coverEdge }]} />}</View>
+  const extent = given ?? (large ? short ? size.coverMedium : size.coverLarge : small ? size.coverStage : size.coverRow)
+  const corner = band ? 0 : large || extent >= size.coverMedium ? radius.lg : radius.sm
+  return <View accessible={false} importantForAccessibility="no-hide-descendants" style={[styles.coverTile, { borderRadius: corner, backgroundColor: colors.surfaceRaised }, band ? [styles.coverBand, short && styles.coverBandShort] : { width: extent, height: extent }]}><Image source={own ? { uri: own } : coverOf(title, chosen)} resizeMode="cover" fadeDuration={0} style={styles.coverImage} {...(own ? { onError: () => setFailedUri(own) } : {})} />{band ? null : <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.coverEdge, { borderRadius: corner, borderColor: colors.coverEdge }]} />}</View>
 }
 /** Visible keyboard/switch focus without changing layout (outline is drawn outside the box). */
 export function useFocusRing() {
@@ -116,11 +113,11 @@ export function TaskRow({ label, body, glyph = '›', icon, onPress, disabled = 
 }
 /** Opens at its full height; only its ink fades in, so nothing slides away from under a finger. */
 function Revealed({ children }: { children: ReactNode }) { return <Animated.View style={[uiStyles.gap, useAppear()]}>{children}</Animated.View> }
-export function Disclosure({ title, children, initiallyOpen = false, summary, leading }: PropsWithChildren<{ title: string; initiallyOpen?: boolean; summary?: string; leading?: ReactNode }>) {
+export function Disclosure({ title, children, initiallyOpen = false, summary, leading, onToggle }: PropsWithChildren<{ title: string; initiallyOpen?: boolean; summary?: string; leading?: ReactNode; /** For a page that shows more elsewhere while this is open. */ onToggle?: (open: boolean) => void }>) {
   const [open, setOpen] = useState(initiallyOpen); const nested = useContext(NestedSurface)
   const colors = useThemeColors(); const { focused, focusHandlers } = useFocusRing()
   // On the page it is a row under a hairline, like any other list; inside a group it is a plain row.
-  return <View style={[styles.disclosureGroup, !nested && [styles.disclosurePage, { borderTopColor: colors.borderSubtle }]]}><Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityHint={!open && summary ? summary : undefined} accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} {...focusHandlers} style={({ pressed }) => [styles.disclosure, styles.pressRow, pressed && { backgroundColor: colors.surfacePressed }, focused && styles.focused]}>{leading}<View style={[uiStyles.grow, styles.rowCopy]}><AppText tone="label">{title}</AppText>{!open && summary ? <AppText tone="caption" muted>{summary}</AppText> : null}</View><View style={open ? styles.turned : undefined}><AppIcon name="chevron-down" small tint={colors.textSubtle} /></View></Pressable>{open ? initiallyOpen ? children : <Revealed>{children}</Revealed> : null}</View>
+  return <View style={[styles.disclosureGroup, !nested && [styles.disclosurePage, { borderTopColor: colors.borderSubtle }]]}><Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityHint={!open && summary ? summary : undefined} accessibilityState={{ expanded: open }} onPress={() => { setOpen(!open); onToggle?.(!open) }} {...focusHandlers} style={({ pressed }) => [styles.disclosure, styles.pressRow, pressed && { backgroundColor: colors.surfacePressed }, focused && styles.focused]}>{leading}<View style={[uiStyles.grow, styles.rowCopy]}><AppText tone="label">{title}</AppText>{!open && summary ? <AppText tone="caption" muted>{summary}</AppText> : null}</View><View style={open ? styles.turned : undefined}><AppIcon name="chevron-down" small tint={colors.textSubtle} /></View></Pressable>{open ? initiallyOpen ? children : <Revealed>{children}</Revealed> : null}</View>
 }
 // A line may legitimately end at whitespace or a break-friendly mark; anything else split a word.
 const breakFriendlyEnd = /[\s­\-‐-—/·]$/u
@@ -200,8 +197,8 @@ export function WorkflowStep({ number, title, detail, complete = false, children
 
 type ButtonVariant = 'tool' | 'primary' | 'secondary' | 'danger' | 'go' | 'ghost'
 type AsyncState = 'idle' | 'loading' | 'error' | 'confirmed'
-export function Button({ label, onPress, onTouchDown, onLongPress, onAccessibilityActivate, variant = 'secondary', disabled, state = 'idle', accessibilityHint, accessibilityLabel, stageSafe = false, compact = false, dimmed = false, icon, stacked = false, fit = false, expanded, detail }:
-  { label: string; /** A short second line, for example a clock. */ detail?: string | undefined; expanded?: boolean; onPress?: (() => void) | undefined; /** GO only: acts as the finger lands, and its release then does nothing. `onPress` still serves screen readers and switches. */ onTouchDown?: TouchDownAct | undefined; onLongPress?: (() => void) | undefined; onAccessibilityActivate?: (() => void) | undefined; variant?: ButtonVariant; disabled?: boolean; state?: AsyncState; accessibilityHint?: string | undefined; accessibilityLabel?: string; stageSafe?: boolean; compact?: boolean; dimmed?: boolean; icon?: IconName; stacked?: boolean; fit?: boolean }) {
+export function Button({ label, onPress, onTouchDown, onLongPress, onAccessibilityActivate, variant = 'secondary', disabled, state = 'idle', accessibilityHint, accessibilityLabel, stageSafe = false, compact = false, dimmed = false, tall = false, icon, stacked = false, fit = false, expanded, detail }:
+  { label: string; /** A short second line, for example a clock. */ detail?: string | undefined; expanded?: boolean; onPress?: (() => void) | undefined; /** GO only: acts as the finger lands, and its release then does nothing. `onPress` still serves screen readers and switches. */ onTouchDown?: TouchDownAct | undefined; onLongPress?: (() => void) | undefined; onAccessibilityActivate?: (() => void) | undefined; variant?: ButtonVariant; disabled?: boolean; state?: AsyncState; accessibilityHint?: string | undefined; accessibilityLabel?: string; stageSafe?: boolean; compact?: boolean; dimmed?: boolean; /** GO only: the height it has in simple mode, where fewer keys stand around it. */ tall?: boolean; icon?: IconName; stacked?: boolean; fit?: boolean }) {
   const [focused, setFocused] = useState(false)
   const colors = useThemeColors(); const { fontScale } = useWindowDimensions(); const paired = useContext(Paired); const { pressStyle, onPressIn, onPressOut } = usePressScale()
   const press = useTouchDown(onPress, onTouchDown)
@@ -226,7 +223,7 @@ export function Button({ label, onPress, onTouchDown, onLongPress, onAccessibili
     accessibilityActions={onLongPress ? [{ name: 'activate', label: accessibilityHint ?? label }] : undefined}
     onAccessibilityAction={onLongPress ? (event) => { if (!disabled && state !== 'loading' && event.nativeEvent.actionName === 'activate') (onAccessibilityActivate ?? onLongPress)() } : undefined}
     onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} {...press} onLongPress={onLongPress} {...(stage ? {} : { onPressIn, onPressOut })}
-    style={({ pressed }) => [styles.button, (variant === 'primary' || paired) && styles.buttonMain, Boolean(icon) && (stacked && !compact ? styles.buttonStacked : styles.buttonWithIcon), fit && styles.buttonFit, buttonVariants[variant], variant === 'secondary' && { backgroundColor: colors.control }, variant === 'tool' && { backgroundColor: colors.surface }, stageSafe && styles.stageSafe, stageSafe && stacked && styles.stageStacked, stageSafe && Boolean(detail) && styles.stageLines, compact && stageSafe && styles.stageCompact, compact && variant === 'go' && { minHeight: size.goCompact, height: size.goCompact }, dimmed && styles.dimmed,
+    style={({ pressed }) => [styles.button, (variant === 'primary' || paired) && styles.buttonMain, Boolean(icon) && (stacked && !compact ? styles.buttonStacked : styles.buttonWithIcon), fit && styles.buttonFit, buttonVariants[variant], variant === 'secondary' && { backgroundColor: colors.control }, variant === 'tool' && { backgroundColor: colors.surface }, stageSafe && styles.stageSafe, stageSafe && stacked && styles.stageStacked, stageSafe && Boolean(detail) && styles.stageLines, compact && stageSafe && styles.stageCompact, compact && variant === 'go' && { minHeight: size.goCompact, height: size.goCompact }, tall && variant === 'go' && (compact ? { minHeight: size.go, height: size.go } : { minHeight: size.goTall, height: size.goTall }), dimmed && styles.dimmed,
       pressed && (dimmed ? styles.dimmedPressed : light ? styles.lightPressed : variant === 'danger' ? styles.pressed : { backgroundColor: colors.surfacePressed }), focused && styles.focused, unlit ? { backgroundColor: colors.control, borderColor: colors.control } : state === 'loading' ? styles.pressed : disabled && styles.disabled, stateFill && (state === 'error' ? styles.error : styles.confirmed)]}
   >{icon && state === 'idle' && !(stacked && compact) ? <AppIcon name={icon} small tint={ink} /> : null}{detail && split < 0 ? <View style={styles.buttonLines}>{caption}<AppText tone="caption" maxFontSizeMultiplier={font.scale.stageMax} numberOfLines={1} style={[styles.buttonLabel, light && styles.goInk, unlit && { color: colors.textSubtle }, dimmed && styles.dimmedInk]}>{detail}</AppText></View> : caption}{split >= 0 ? <AppText tone="label" maxFontSizeMultiplier={font.scale.goCueMax} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} style={[styles.buttonLabel, styles.goInk, unlit && { color: colors.textSubtle }, stateFill && styles.stateInk, dimmed && styles.dimmedInk]}>{visibleLabel.slice(split + 3)}</AppText> : null}</Pressable>
   // Stage keys answer with their fill at once and never move.
@@ -254,15 +251,15 @@ export function SwitchRow({ title, body, value, onValueChange, disabled }: { tit
   return <Pressable accessible={false} focusable={false} disabled={disabled} onPress={() => { onValueChange(!value); haptics.selection() }} style={styles.switchRow}><View testID="switch-row-copy" style={[styles.grow, disabled && styles.disabled]}><AppText tone="label">{title}</AppText>{body ? <AppText tone="caption" muted>{body}</AppText> : null}</View><View style={styles.switchSlot}><Switch accessibilityRole="switch" accessibilityLabel={title} accessibilityHint={body} accessibilityState={{ disabled: Boolean(disabled), checked: value }} value={value} onValueChange={onValueChange} disabled={disabled} trackColor={{ false: colors.border, true: colors.accent }} ios_backgroundColor={colors.border} thumbColor={Platform.OS === 'ios' ? colors.go : value ? colors.accentInk : colors.textMuted} /></View></Pressable>
 }
 
-/** The path to a show: pick it, arrange its songs, run it. Rehearse opens from the playlist, everything else from More. */
+/** The path to a show: pick it, arrange its songs, run it. Rehearse opens from the playlist, everything else from More. In simple mode Run opens from the playlist too. */
 const nav: readonly { key: MessageKey; route: string; icon: IconName }[] = [
   { key: 'nav.library', route: '/', icon: 'library' }, { key: 'nav.builder', route: '/builder', icon: 'list' },
   { key: 'nav.run', route: '/preflight', icon: 'play' }, { key: 'nav.more', route: '/more', icon: 'more' },
 ]
 
 export function NavBar({ current, navigationRoute = current }: { current: string; navigationRoute?: string }) {
-  const router = useRouter(); const colors = useThemeColors()
-  return <View style={[styles.nav, { backgroundColor: colors.canvas, borderTopColor: colors.borderSubtle }]}>{nav.map((item) => <NavItem key={item.route} item={item} active={current === item.route} onPress={() => { if (navigationRoute !== item.route) { router.dismissTo(item.route as never); haptics.selection() } }} />)}</View>
+  const router = useRouter(); const colors = useThemeColors(); const simple = useSimpleMode()
+  return <View style={[styles.nav, { backgroundColor: colors.canvas, borderTopColor: colors.borderSubtle }]}>{nav.filter(({ route }) => !simple || route !== '/preflight').map((item) => <NavItem key={item.route} item={item} active={current === item.route} onPress={() => { if (navigationRoute !== item.route) { router.dismissTo(item.route as never); haptics.selection() } }} />)}</View>
 }
 function NavItem({ item, active, onPress }: { item: typeof nav[number]; active: boolean; onPress: () => void }) {
   const { t } = useI18n(); const colors = useThemeColors(); const { focused, focusHandlers } = useFocusRing()
@@ -321,7 +318,7 @@ function FeedbackToast({ maxHeight }: { maxHeight: number }) {
   if (!visible) return null
   if (failure) return <FailureNotice key={failure.detail} failure={failure} style={toastStyle} />
   if (!feedback) return null
-  return <Notice key={feedback.message + JSON.stringify(feedback.values ?? null)} style={toastStyle}><ScrollView style={styles.feedbackScroll} contentContainerStyle={styles.feedbackContent} keyboardShouldPersistTaps="handled"><View style={[uiStyles.row, styles.toastRow]}><View style={[uiStyles.row, styles.toastWords]}><AppIcon name="check" small tint={colors.success} /><AppText style={styles.toastText} accessibilityLiveRegion="polite">{t(feedback.message, feedback.values)}</AppText></View><View style={[uiStyles.row, styles.toastKeys]}>{feedback.undo ? <Button label={t('live.undo')} onPress={undo} /> : null}<Pressable accessibilityRole="button" accessibilityLabel={t('common.dismiss')} onPress={dismiss} {...focusHandlers} style={({ pressed }) => [styles.toastDismiss, pressed && { opacity: opacity.muted }, focused && styles.focused]}><AppIcon name="close" small /></Pressable></View></View></ScrollView></Notice>
+  return <Notice key={feedback.message + JSON.stringify(feedback.values ?? null)} style={toastStyle}><ScrollView style={styles.feedbackScroll} contentContainerStyle={styles.feedbackContent} keyboardShouldPersistTaps="handled"><View style={[uiStyles.row, styles.toastRow, !feedback.undo && styles.toastAlone]}><View style={[uiStyles.row, styles.toastWords]}><AppIcon name="check" small tint={colors.success} /><AppText style={styles.toastText} accessibilityLiveRegion="polite">{t(feedback.message, feedback.values)}</AppText></View><View style={[uiStyles.row, styles.toastKeys]}>{feedback.undo ? <Button label={t('live.undo')} onPress={undo} /> : null}<Pressable accessibilityRole="button" accessibilityLabel={t('common.dismiss')} onPress={dismiss} {...focusHandlers} style={({ pressed }) => [styles.toastDismiss, pressed && { opacity: opacity.muted }, focused && styles.focused]}><AppIcon name="close" small /></Pressable></View></View></ScrollView></Notice>
 }
 function Notice({ children, style }: { children: ReactNode; style: StyleProp<ViewStyle> }) { return <Animated.View testID="app-feedback-notice" style={[style, useAppear(space.xs)]}>{children}</Animated.View> }
 
@@ -347,7 +344,7 @@ export type SliderScale = { toShare: (value: number) => number; toValue: (share:
  * Source-time slider; it never schedules playback or derives engine progress. `onChange` is the choice, once, when the
  * finger lets go. `onSlide` is what the finger is passing right now, and the saved value again if the slide turns into a scroll.
  */
-export function ValueSlider({ label, value, min, max, step = 1, adjustmentStep, interactionRange, onChange, onSlide, onPreview, peaks, continuous = false, disabled = false, formatValue, previewLabel, waveformRange, scale, note, entry, hideLabel = false, status }: { label: string; value: number; min: number; max: number; step?: number; adjustmentStep?: number; interactionRange?: { min: number; max: number }; onChange: (value: number) => void; onPreview?: (() => void) | undefined; peaks?: readonly number[] | undefined; continuous?: boolean; disabled?: boolean; formatValue?: (value: number) => string; previewLabel?: string; waveformRange?: { start: number; end: number }; onSlide?: (value: number) => void; scale?: SliderScale; /** One line of plain words under the track. */ note?: (value: number) => string; /** Takes the place of the value, for example a field to type it. */ entry?: ReactNode; /** The label is only spoken. */ hideLabel?: boolean; /** What a waveform is waiting for, beside its time. */ status?: string | undefined }) {
+export function ValueSlider({ label, value, min, max, step = 1, adjustmentStep, interactionRange, onChange, onSlide, onPreview, peaks, continuous = false, disabled = false, formatValue, previewLabel, waveformRange, scale, note, entry, hideLabel = false, status, coarse = false }: { label: string; value: number; min: number; max: number; step?: number; adjustmentStep?: number; interactionRange?: { min: number; max: number }; onChange: (value: number) => void; onPreview?: (() => void) | undefined; peaks?: readonly number[] | undefined; continuous?: boolean; disabled?: boolean; formatValue?: (value: number) => string; previewLabel?: string; waveformRange?: { start: number; end: number }; onSlide?: (value: number) => void; scale?: SliderScale; /** One line of plain words under the track. */ note?: (value: number) => string; /** Takes the place of the value, for example a field to type it. */ entry?: ReactNode; /** The label is only spoken. */ hideLabel?: boolean; /** What a waveform is waiting for, beside its time. */ status?: string | undefined; /** Without the two fine keys under a waveform: a finger on the picture is enough to look for a place. */ coarse?: boolean }) {
   const { t } = useI18n(); const colors = useThemeColors(); const [width, setWidth] = useState(0); const { focused, focusHandlers } = useFocusRing()
   const [dragValue, setDragValue] = useState<number | null>(null); const lastCommitRef = useRef<number | null>(null); const lastScrubRef = useRef(0); const latestValue = useRef(value); const touchOrigin = useRef<{ x: number; y: number } | null>(null); const cancelledTouch = useRef(false); const slid = useRef<number | null>(null)
   // The waveform retains the entire source, while interactions stay inside its playable trim.
@@ -381,7 +378,7 @@ export function ValueSlider({ label, value, min, max, step = 1, adjustmentStep, 
       {wave && waveformRange && max > min ? <View pointerEvents="none" style={[styles.waveRange, { left: `${share(waveformRange.start) * 100}%`, width: `${Math.max(0, share(waveformRange.end) - share(waveformRange.start)) * 100}%`, borderColor: colors.accent }]} /> : null}
     </Pressable></View>
   // Without a visible label the picture comes first and its time and fine keys sit right under it.
-  if (wave && hideLabel) return <View style={interactionDisabled && styles.disabled}><View style={styles.unmirrored}>{track}</View><View style={[uiStyles.row, styles.unmirrored]}><AppText tone="label" maxFontSizeMultiplier={font.scale.stageMax} style={uiStyles.figures}>{spoken}</AppText><View style={uiStyles.grow}>{status ? <AppText tone="caption" muted numberOfLines={1} accessibilityLiveRegion="polite">{status}</AppText> : null}</View><View style={[uiStyles.row, styles.waveKeys]}>{less}{more}</View></View></View>
+  if (wave && hideLabel) return <View style={interactionDisabled && styles.disabled}><View style={styles.unmirrored}>{track}</View><View style={[uiStyles.row, styles.unmirrored, coarse && { paddingTop: space.xs }]}><AppText tone="label" maxFontSizeMultiplier={font.scale.stageMax} style={uiStyles.figures}>{spoken}</AppText><View style={uiStyles.grow}>{status ? <AppText tone="caption" muted numberOfLines={1} accessibilityLiveRegion="polite">{status}</AppText> : null}</View>{coarse ? null : <View style={[uiStyles.row, styles.waveKeys]}>{less}{more}</View>}</View></View>
   return <View style={[uiStyles.gap, (wave || note) && styles.waveGroup, interactionDisabled && styles.disabled]}><View style={[uiStyles.row, styles.sliderHeader]}><AppText tone="label" style={styles.sliderLabel}>{label}</AppText>{wave ? null : spokenValue}{onPreview ? <IconButton label={previewLabel ?? t('common.preview') + ' · ' + label} icon="play" disabled={interactionDisabled} onPress={onPreview} /> : null}{wave ? <View style={[uiStyles.row, styles.waveKeys]}>{less}{spokenValue}{more}</View> : null}</View>
     <View style={[uiStyles.row, styles.unmirrored]}>{wave ? null : less}{track}{wave ? null : more}</View>{note ? <AppText tone="caption" muted>{note(displayed)}</AppText> : null}
   </View>
@@ -476,8 +473,8 @@ const styles = StyleSheet.create({
   toast: { flexShrink: 0, minHeight: 0, marginHorizontal: space.sm, marginBottom: space.xs, paddingHorizontal: space.md, borderRadius: radius.lg, borderCurve: 'continuous' },
   feedbackScroll: { flexGrow: 0, flexShrink: 1 },
   feedbackContent: { paddingVertical: space.xs, gap: space.xs },
-  // Undo sits beside its sentence, so a notice covers one line of the list. A longer sentence keeps the whole line, and both keys take the next one.
-  toastRow: { flexWrap: 'wrap', justifyContent: 'flex-end', rowGap: 0 }, toastWords: { flexGrow: 1, flexShrink: 1 }, toastText: { flexShrink: 1 }, toastKeys: { gap: 0 },
+  // Undo sits beside its sentence, so a notice covers one line of the list. A longer sentence keeps the whole line, and both keys take the next one. The close mark alone stays beside it.
+  toastRow: { flexWrap: 'wrap', justifyContent: 'flex-end', rowGap: 0 }, toastAlone: { flexWrap: 'nowrap' }, toastWords: { flexGrow: 1, flexShrink: 1 }, toastText: { flexShrink: 1 }, toastKeys: { gap: 0 },
   toastDismiss: { width: size.control, height: size.control, alignItems: 'center', justifyContent: 'center' },
   // Content-sized basis: actions share one line when their labels fit and wrap
   // (then stretch) when a long translation would otherwise truncate.

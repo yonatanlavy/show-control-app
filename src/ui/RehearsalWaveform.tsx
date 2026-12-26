@@ -3,12 +3,12 @@ import type { ResolvedCue } from '../domain'
 import type { LibraryStore } from '../library'
 import { useI18n } from '../i18n'
 import { AppText, Button, StatusBanner, ValueSlider } from './primitives'
-import { sourceClock } from './timing'
+import { sourceClock, tenthClock } from './timing'
 
 /** Mounted only while seeking tools are open; native transport remains the owner. */
-export function RehearsalWaveform({ audio, library, sourcePositionMs, disabled, retryDisabled, onSeek }: {
+export function RehearsalWaveform({ audio, library, sourcePositionMs, plain = false, disabled, retryDisabled, onSeek }: {
   audio: Extract<ResolvedCue, { type: 'audio' }>; library: LibraryStore
-  sourcePositionMs: number; disabled: boolean; retryDisabled: boolean; onSeek: (positionMs: number) => void
+  sourcePositionMs: number; /** Among a few named keys the picture needs no title of its own. */ plain?: boolean; disabled: boolean; retryDisabled: boolean; onSeek: (positionMs: number) => void
 }) {
   const { t } = useI18n()
   const [version, setVersion] = useState(0)
@@ -26,7 +26,7 @@ export function RehearsalWaveform({ audio, library, sourcePositionMs, disabled, 
   }, [library, uri, key])
   return <>
     {uri && !observed ? <AppText tone="caption" muted accessibilityLiveRegion="polite">{t('editor.waveform')} · {t('common.loading')}</AppText> : null}
-    <ValueSlider label={t('editor.waveform')} value={Math.min(trimEnd - 1, Math.max(audio.trimInMs, sourcePositionMs)) / 1000} min={audio.trimInMs / 1000} max={Math.max(audio.trimInMs, trimEnd - 1) / 1000} step={0.001} adjustmentStep={1} peaks={trimmedPeaks} disabled={disabled} formatValue={(value) => sourceClock(value * 1000)} onChange={(value) => onSeek(Math.round(value * 1000))} />
+    <ValueSlider hideLabel={plain} label={t('editor.waveform')} value={Math.min(trimEnd - 1, Math.max(audio.trimInMs, sourcePositionMs)) / 1000} min={audio.trimInMs / 1000} max={Math.max(audio.trimInMs, trimEnd - 1) / 1000} step={0.001} adjustmentStep={1} peaks={trimmedPeaks} disabled={disabled} formatValue={(value) => (plain ? tenthClock : sourceClock)(value * 1000)} onChange={(value) => onSeek(Math.round(value * 1000))} />
     {observed?.failed ? <StatusBanner title={t('editor.waveform')} body={t('studio.waveformError')} tone="warning"><Button label={t('common.retry')} disabled={retryDisabled} onPress={() => setVersion((version) => version + 1)} /></StatusBanner> : null}
   </>
 }

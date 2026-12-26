@@ -36,7 +36,7 @@ export function useRunCopy(session: ShowSessionState) {
   const sameSong = target !== null && clock === null && target.cueId === (session.currentCueId || session.selectedCueId)
   const backLabel = target ? t('live.backTo', { number: number(target.cueId) }) : t('command.PREVIOUS')
   const back = {
-    label: backLabel,
+    label: backLabel, sameSong, clock, restart: target ? t('simple.restart', { number: number(target.cueId) }) : backLabel,
     /** Where in that song, on its own line, so neither the number nor the clock is ever cut short. */
     detail: target ? clock ?? listClock(0) : undefined,
     accessibilityLabel: target ? [sameSong ? t('live.fromTop', { number: number(target.cueId) }) : backLabel, ...(clock ? [clock] : []), nameOf(target.cueId)].join(' · ') : backLabel,
@@ -88,12 +88,12 @@ export function useRunCopy(session: ShowSessionState) {
 }
 
 /** What the end of this song does. It counts down while the song plays, so only the line that shows it reads this. */
-export function useOutlookLine(run: ShowSessionState): { text: string; automatic: boolean } {
+export function useOutlookLine(run: ShowSessionState): { text: string; automatic: boolean; loops: boolean } {
   const { t } = useI18n(); const outlook = songOutlook(run)
-  if (!outlook) return { text: '', automatic: false }
-  if (outlook.kind !== 'crossfades' && outlook.kind !== 'follows') return { text: t(outlook.kind === 'waits' ? 'live.endWaits' : outlook.kind === 'loops' ? 'live.endLoops' : 'live.endLast'), automatic: false }
+  if (!outlook) return { text: '', automatic: false, loops: false }
+  if (outlook.kind !== 'crossfades' && outlook.kind !== 'follows') return { text: t(outlook.kind === 'waits' ? 'live.endWaits' : outlook.kind === 'loops' ? 'live.endLoops' : 'live.endLast'), automatic: false, loops: outlook.kind === 'loops' }
   const number = songNumber(run.snapshot?.cueOrder ?? [], outlook.nextCueId); const fades = outlook.kind === 'crossfades'
   // The next song starts by itself, so the line that says so is worth the accent.
-  return { automatic: true, text: outlook.inMs === null ? t(fades ? 'live.endCrossfade' : 'live.endFollow', { number })
+  return { automatic: true, loops: false, text: outlook.inMs === null ? t(fades ? 'live.endCrossfade' : 'live.endFollow', { number })
     : t(fades ? 'live.endCrossfadeIn' : 'live.endFollowIn', { number, time: listClock(Math.ceil(outlook.inMs / 1000) * 1000) }) }
 }
