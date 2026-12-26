@@ -25,14 +25,20 @@ export interface LibrarySettings {
   readonly externalDisplayEnabled: boolean;
   /** Device preference: silence calls and notifications while a performance is armed. Never exported. */
   readonly quietMode: boolean;
+  /** Only what a show needs is on the screen; everything else is one tap further. This phone's own choice. Never exported. */
+  readonly simpleMode: boolean;
+  /** The performer has seen, before a show, what simple mode moved. New installs start with it and have nothing to be told. */
+  readonly simpleModeSeen: boolean;
   readonly voiceModel: 'base' | 'small';
   readonly assistantProvider: 'openai' | 'anthropic';
   readonly assistantModel: string;
   readonly artworkModel: string;
   readonly musicModel: string;
 }
+/** Kept on this phone: a backup neither carries nor changes them, so earlier versions still read a new one. */
+export type DevicePreference = 'quietMode' | 'simpleMode' | 'simpleModeSeen';
 export const DEFAULT_LIBRARY_SETTINGS: LibrarySettings = {
-  locale: 'en', theme: 'darkBlue', onboardingCompleted: false, externalDisplayEnabled: false, quietMode: true,
+  locale: 'en', theme: 'darkBlue', onboardingCompleted: false, externalDisplayEnabled: false, quietMode: true, simpleMode: true, simpleModeSeen: false,
   voiceModel: 'base', assistantProvider: 'openai', assistantModel: 'gpt-5.6-terra',
   artworkModel: 'gpt-image-2.5-flare', musicModel: 'music_v2_5',
 };
@@ -104,6 +110,10 @@ export interface LibraryStore {
   copyLibrarySong(sourceShowId: string, cueId: string, showId: string, setId: string, category?: MusicCategory): Promise<Show>;
   importVisual(showId: string, picked?: PickedMedia, signal?: AbortSignal, imageOnly?: boolean): Promise<VisualAsset | null>;
   waveform(mediaUri: string, buckets?: number): Promise<readonly number[]>;
+  /** Whether the wave of this recording is on the phone already, so that showing it needs no decoding. */
+  waveKept(mediaUri: string): boolean;
+  /** Whether waves may still be drawn ahead of time. The phone keeps a limited number of them. */
+  roomForWaves(): boolean;
   history(showId: string, cursor?: RevisionHistoryCursor): Promise<RevisionHistoryPage>;
   restoreRevision(showId: string, revisionId: string): Promise<Show>;
   recordPrompt(showId: string, entry: AssistantPromptInput): Promise<void>;

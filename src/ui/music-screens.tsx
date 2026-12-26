@@ -101,7 +101,7 @@ export function DownloadsPanel({ standalone = false }: { standalone?: boolean } 
         {active ? <Button label={t('common.cancel')} accessibilityLabel={actionLabel('common.cancel')} disabled={locked || Boolean(action)} state={action === 'cancel' ? 'loading' : 'idle'} onPress={() => jobTask(job, 'cancel', async () => { MusicDownloads.cancel(job); return null })} /> : null}
         {ready && show && set ? <Button label={t('download.attachHere')} accessibilityLabel={actionLabel('download.attachHere')} disabled={unavailable} state={action === 'attach' ? 'loading' : 'idle'} onPress={() => attachHere(job)} /> : null}
         {ready && job.uri ? <Button label={t('finder.share')} accessibilityLabel={actionLabel('finder.share')} disabled={unavailable} state={action === 'share' ? 'loading' : 'idle'} onPress={() => jobTask(job, 'share', () => Sharing.shareAsync(job.uri!, { mimeType: 'audio/mpeg', UTI: 'public.mp3' }))} /> : null}
-        {['error', 'interrupted', 'cancelled'].includes(job.stage) && retryTarget ? <Button label={t('common.retry')} accessibilityLabel={actionLabel('common.retry')} disabled={unavailable} state={action === 'retry' ? 'loading' : 'idle'} onPress={() => jobTask(job, 'retry', async () => { const result = await MusicDownloads.download(library, { url: job.url, title: job.title, uploader: '', durationSeconds: null }, retryTarget); if (mounted.current) setMissingTarget(result === 'retained'); return result === 'attached' ? result : null }, { message: 'download.attached' })} /> : null}
+        {['error', 'interrupted', 'cancelled'].includes(job.stage) && retryTarget ? <Button label={t('common.retry')} accessibilityLabel={actionLabel('common.retry')} disabled={unavailable} state={action === 'retry' ? 'loading' : 'idle'} onPress={() => jobTask(job, 'retry', async () => { const result = await MusicDownloads.download(library, { url: job.url, title: job.title, uploader: '', durationSeconds: null }, retryTarget); if (mounted.current) setMissingTarget(result === 'retained'); return result === 'attached' ? result : null }, { message: 'download.attached', background: true })} /> : null}
       </View>}
     </Surface>
   })}{jobs.length > limit ? <Button label={t('finder.more')} onPress={() => setLimit((value) => value + 10)} /> : null}</>
@@ -125,7 +125,7 @@ function MusicFinderContent() {
   const [query, setQuery] = useState(''); const [filter, setFilter] = useState(false); const [limit, setLimit] = useState(20)
   const [routine, setRoutine] = useState(targetSet?.routineText ?? ''); const [downloadQuery, setDownloadQuery] = useState('')
   const [suggestions, setSuggestions] = useState<MusicRecommendation | null>(null); const [sources, setSources] = useState<readonly DownloadSource[] | null>(null)
-  const [working, setWorking] = useState(false); const [progress, setProgress] = useState<DownloadJob | null>(null); const [notice, setNotice] = useState<MessageKey | null>(null)
+  const [job, setJob] = useState<'ai' | 'search' | 'download' | 'import' | null>(null); const working = job !== null; const [progress, setProgress] = useState<DownloadJob | null>(null); const [notice, setNotice] = useState<MessageKey | null>(null)
   const [importProgress, setImportProgress] = useState<SongImportProgress | null>(null); const [importFailures, setImportFailures] = useState<readonly SongImportFailure[]>([])
   const [roleOpen, setRoleOpen] = useState(false); const [detailId, setDetailId] = useState<string | null>(null); const [auditioned, setAuditioned] = useState<string | null>(null); const [added, setAdded] = useState<ReadonlySet<string>>(new Set())
   const task = useRef<AbortController | null>(null); const taskKind = useRef<'ai' | 'search' | 'download' | 'import' | null>(null)
@@ -148,9 +148,9 @@ function MusicFinderContent() {
     await runTask(async () => {
       if (!mounted.current) throw new DOMException('Cancelled', 'AbortError')
       if (task.current) return null
-      const controller = new AbortController(); task.current = controller; taskKind.current = kind; setWorking(true); setNotice(null); setProgress(null)
+      const controller = new AbortController(); task.current = controller; taskKind.current = kind; setJob(kind); setNotice(null); setProgress(null)
       try { return await action(controller.signal) }
-      finally { if (task.current === controller) { task.current = null; taskKind.current = null; if (mounted.current) setWorking(false) } }
+      finally { if (task.current === controller) { task.current = null; taskKind.current = null; if (mounted.current) setJob(null) } }
     }, feedback)
   }
   async function searchSources(value: string) {
@@ -173,10 +173,12 @@ function MusicFinderContent() {
       const result = await MusicDownloads.download(library, source, captured, signal, (job) => { if (mounted.current) setProgress(job) })
       if (mounted.current) setNotice(result === 'attached' ? 'download.attached' : 'download.retained')
       return result === 'attached' ? result : null
-    }, { message: 'download.attached' })
+    }, { message: 'download.attached', background: true })
   }
   if (!targetSet || !targetShow) return <AppShell current="/builder" navigationRoute="/find-music"><SectionHeader title={t('finder.title')} /><OperationStatus /><StatusBanner title={t('common.error')} body={t('finder.targetMissing')} tone="warning" /><DownloadsPanel /><Button label={t('nav.library')} onPress={() => router.replace('/')} /></AppShell>
   const unavailable = busy || working
+  // A download goes on by itself, so nobody has to wait for it on this page.
+  const staying = busy || working && job !== 'download'
   const recommend = (extra?: string) => { const text = extra ? routine + '\n' + extra : routine; void work('ai', async (signal) => {
     await library.setRoutine(targetShow.id, targetSet.id, routine)
     const result = await recommendMusic({ routine: text, category, songs, locale, provider: libraryState.settings.assistantProvider, model: libraryState.settings.assistantModel, signal })
@@ -201,7 +203,7 @@ function MusicFinderContent() {
   // What the song is for is an extra: it filters the list and sets up a new song, and nobody has to touch it.
   const role = <Disclosure title={t('workflow.role')} summary={t(categoryKey(category))}><TaskRow label={t(categoryKey(category))} disabled={unavailable} onPress={() => setRoleOpen(true)} /><AppText tone="caption" muted>{t('finder.presetHelp')}</AppText></Disclosure>
   const findSources = () => { if (unavailable || downloadQuery.trim().length < 2) return; Keyboard.dismiss(); void searchSources(downloadQuery) }
-  return <AppShell current="/builder" navigationRoute="/find-music"><BackLink label={t('workflow.backPlaylist')} disabled={unavailable} onPress={backToPlaylist} /><SectionHeader title={t('finder.title')} subtitle={`${t('finder.target', { section: targetShow.name })} · ${targetSet.name}`} /><OperationStatus />
+  return <AppShell current="/builder" navigationRoute="/find-music"><BackLink label={t('workflow.backPlaylist')} disabled={staying} onPress={backToPlaylist} /><SectionHeader title={t('finder.title')} subtitle={`${t('finder.target', { section: targetShow.name })} · ${targetSet.name}`} /><OperationStatus />
     <Segments options={[{ value: 'local', label: t('use.import.files') }, { value: 'library', label: t('finder.libraryTab') }, { value: 'download', label: t('finder.downloadTab') }, { value: 'ai', label: t('finder.aiTab') }]} selected={tab} onChange={setTab} disabled={working} />
     {working ? <StatusBanner title={progress ? t(stageKey(progress)) : importProgress && importProgress.total > 1 ? t('import.progress', { done: importProgress.done, total: importProgress.total }) : t('common.loading')} {...(progress ? { body: progress.title } : {})} loading><Progress value={progress?.percent === null || progress?.percent === undefined ? null : progress.percent / 100} />{progress?.percent !== null && progress?.percent !== undefined ? <Badge label={percentLabel(locale, progress.percent)} /> : null}<Button label={t('common.cancel')} onPress={() => task.current?.abort()} /></StatusBanner> : null}
     {activeAudition ? <Button label={t('editor.stopPreview')} variant="ghost" onPress={stopAudition} /> : null}
@@ -221,7 +223,7 @@ function MusicFinderContent() {
       {sources?.map((source) => <Surface key={source.url}><View style={uiStyles.row}><CoverTile title={source.title} small /><View style={uiStyles.grow}><AppText tone="label">{source.title}</AppText><AppText tone="caption" muted>{source.uploader}{source.durationSeconds ? ' · ' + duration(source.durationSeconds * 1000) : ''}</AppText></View></View><Disclosure title={t('workflow.sourceDetails')} summary={new URL(source.url).hostname}><AppText tone="caption" selectable>{source.url}</AppText></Disclosure><Button label={t('download.button')} disabled={unavailable} onPress={() => download(source)} /></Surface>)}
       <Disclosure title={t('download.history')}><DownloadsPanel /></Disclosure>
     </> : null}
-    <Button label={t('workflow.backPlaylist')} variant="ghost" disabled={unavailable} onPress={backToPlaylist} />
+    <Button label={t('workflow.backPlaylist')} variant="ghost" disabled={staying} onPress={backToPlaylist} />
     {roleOpen ? <WorkflowDialog title={t('workflow.role')} onDismiss={() => setRoleOpen(false)}><CategoryPicker selected={[category]} single onChange={(values) => { setCategory(values[0]!); setLimit(20); setRoleOpen(false) }} /></WorkflowDialog> : null}
     {detail ? <WorkflowDialog title={detail.name} onDismiss={() => setDetailId(null)}><AppText tone="caption" muted>{[duration(detail.durationMs), ...detail.categories.map((value) => t(categoryKey(value)))].join(' · ')}</AppText><Button label={t(activeAudition === detail.id ? 'editor.stopPreview' : 'common.preview')} disabled={unavailable} onPress={() => audition(detail)} /><Button label={t(added.has(detail.id) ? 'workflow.addAnother' : 'finder.add')} variant="primary" disabled={unavailable} onPress={() => add(detail)} /><Button label={t('finder.share')} variant="ghost" disabled={unavailable} onPress={() => { const uri = libraryState.shows.find((value) => value.id === detail.showId)?.media[detail.cue.mediaAssetId]?.localUri; if (uri) void runTask(() => Sharing.shareAsync(uri, { mimeType: 'audio/mpeg' }), { silent: true }) }} /></WorkflowDialog> : null}
   </AppShell>

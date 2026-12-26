@@ -46,9 +46,10 @@ class ShowControllerService : Service() {
   override fun onCreate() {
     super.onCreate()
     ShowControllerRuntime.setServiceOwnsLifecycle(true)
+    val texts = ShowControllerRuntime.localized(this)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       getSystemService(NotificationManager::class.java).createNotificationChannel(
-        NotificationChannel(CHANNEL_ID, "Show controller connection", NotificationManager.IMPORTANCE_LOW),
+        NotificationChannel(CHANNEL_ID, texts.getString(R.string.show_controller_channel), NotificationManager.IMPORTANCE_LOW),
       )
     }
     val icon = applicationInfo.icon.takeIf { it != 0 } ?: android.R.drawable.stat_notify_sync
@@ -61,8 +62,8 @@ class ShowControllerService : Service() {
       NOTIFICATION_ID,
       builder
         .setSmallIcon(icon)
-        .setContentTitle("Show controller active")
-        .setContentText("Maintaining assigned Bluetooth show-button connections")
+        .setContentTitle("Show Control")
+        .setContentText(texts.getString(R.string.show_controller_active))
         .setOngoing(true)
         .setCategory(Notification.CATEGORY_SERVICE)
         .build(),
@@ -79,10 +80,11 @@ class ShowControllerService : Service() {
       ?.getLongExtra(EXTRA_STALE_MS, 15_000L)
       ?: preferences.getLong(PREF_STALE_MS, 15_000L)
     ShowControllerRuntime.configure(applicationContext, staleMs, background = true)
-    if (ShowControllerRuntime.hasBluetoothPermissions(applicationContext)) {
+    if (ShowControllerRuntime.mayConnect(applicationContext)) {
       ShowControllerRuntime.start(applicationContext)
     }
-    return START_STICKY
+    // The buttons' jobs live in the app. A service that Android brought back alone would only hold the Bluetooth link for a show that is gone.
+    return START_NOT_STICKY
   }
 
   override fun onDestroy() {

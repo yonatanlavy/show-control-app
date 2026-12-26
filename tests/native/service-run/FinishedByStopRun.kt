@@ -45,7 +45,7 @@ fun main(arguments: Array<String>) = onStage(arguments, "a song finished by a fa
     }
     // A song and a Hit stop together, and the song decides.
     Stage(song("a"), song("b"), others = listOf(song("hit"))).run { press("GO").play(3.0).press("TRIGGER_HIT", "cueId" to "hit").play(4.0); stop(); play(4.0); same(listOf(ready, sound.keys), listOf("b", emptySet<String>()), "$name stops both and moves on") }
-    // Paused songs keep the place they were paused at, and the pause itself is not listening. A delay from a voice rule waits for Resume.
+    // Paused songs keep the place they were paused at, and the pause itself is not listening. DelayedVoiceRun.kt plays the delay of a voice rule through a pause.
     if (late == 0.0) Stage(song("a"), song("b")).run { press("GO").play(7.0).press("PAUSE").play(30.0); stop(); play(1.0); same(listOf(phase, ready, back), listOf("ready", "b", "a@7.0"), "$name while paused") }
     if (late == 0.0) Stage(song("a"), song("b")).run { press("GO").play(4.0).press("PAUSE").play(30.0); stop(); play(1.0); same(listOf(phase, ready), listOf("ready", "a"), "Time on pause does not count") }
     // Replay means the song that has just gone.

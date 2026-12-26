@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { ControllerProfile, MediaAsset, Show, VisualAsset } from '../domain';
 import { validateControllerProfileDefinitions, validateShowDocument } from '../domain/validate-show';
 import { copyDocument } from '../library/operations';
-import type { LibrarySettings } from '../library/types';
+import type { DevicePreference, LibrarySettings } from '../library/types';
 import { portableSettings } from './sqlite';
 import { safeArchivePath, ZIP_LIMITS, type StoredZipEntry } from './zip';
 
@@ -86,9 +86,9 @@ export function unboundControllerProfiles(profiles: readonly ControllerProfile[]
   return portableControllerProfiles(profiles).map((profile) => ({ ...profile, bindings: profile.bindings.map((binding) => ({ ...binding, adapterId: 'unbound' })) }));
 }
 /** Device-only preferences stay out, so earlier app versions can still read new backups. */
-export type PortableLibrarySettings = Omit<LibrarySettings, 'quietMode'>;
+export type PortableLibrarySettings = Omit<LibrarySettings, DevicePreference>;
 function exportedSettings(value: unknown): PortableLibrarySettings {
-  const { quietMode: _deviceOnly, ...settings } = portableSettings(value);
+  const { quietMode: _quiet, simpleMode: _simple, simpleModeSeen: _seen, ...settings } = portableSettings(value);
   return settings;
 }
 export function makeLibraryManifest(shows: readonly Show[], profiles: readonly ControllerProfile[], settings: PortableLibrarySettings, selectedShowId: string | null, selectedSetId: string | null, exportId: string): LibraryBundleManifest {
@@ -103,8 +103,12 @@ export function makeLibraryManifest(shows: readonly Show[], profiles: readonly C
       if (previous && (previous.sha256 !== asset.checksumSha256 || previous.bytes !== asset.bytes)) throw new Error('Conflicting content-addressed assets.');
       files.set(path, { path, sha256: asset.checksumSha256, bytes: asset.bytes }); return { ...metadata, bundlePath: path };
     };
-    return { ...copyDocument(value), media: Object.fromEntries(Object.entries(value.media).map(([key, asset]) => [key, mapAsset(asset, 'media')])),
-      visualAssets: Object.fromEntries(Object.entries(value.visualAssets ?? {}).map(([key, asset]) => [key, mapAsset(asset, 'visuals')])) };
+    // A show keeps the file record of a deleted song for its older versions. Those are not in a backup, so neither is
+    // the file: it would only make the archive bigger, and a missing one would stop the whole backup.
+    const songs = Object.values(value.cues).flatMap((cue) => cue.type === 'audio' ? [cue] : []);
+    const used = new Set([value.fallbackVisualAssetId, ...songs.flatMap((cue) => [cue.mediaAssetId, cue.artworkAssetId, cue.visualAssetId])]);
+    const portable = <T extends MediaAsset | VisualAsset>(assets: Readonly<Record<string, T>>, directory: 'media' | 'visuals') => Object.fromEntries(Object.entries(assets).filter(([key]) => used.has(key)).map(([key, asset]) => [key, mapAsset(asset, directory)]));
+    return { ...copyDocument(value), media: portable(value.media, 'media'), visualAssets: portable(value.visualAssets ?? {}, 'visuals') };
   });
   return { format: 'show-control-library', schemaVersion: 2, exportId, createdAt: new Date().toISOString(), shows: portableShows,
     controllerProfiles: portableControllerProfiles(profiles),

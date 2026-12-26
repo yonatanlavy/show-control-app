@@ -58,8 +58,9 @@ private final class Voice {
   var envelopeGeneration = 0
   var envelopeCompletion: DispatchWorkItem?
   var cueFadeOutStarted = false
+  var fadeInMs: Double = 0
   var lastProgressEventAt: TimeInterval = 0
-  /// iOS stops the render clock before reporting an interruption.
+  /// iOS stops the render clock before reporting an interruption, and a paused player has no time of its own.
   var lastPositionMs: Double?
   var startAnnounced = false
   var hasStartTap = false
@@ -108,16 +109,18 @@ private final class PendingAction {
   let mainTransport: Bool
   let rootEpoch: Int?
   let onCancel: (() -> Void)?
+  let runsInPause: Bool
   var deadline: TimeInterval
   var workItem: DispatchWorkItem?
 
-  init(cueId: String?, deadline: TimeInterval, mainTransport: Bool, rootEpoch: Int?, onCancel: (() -> Void)?, block: @escaping () -> Void) {
+  init(cueId: String?, deadline: TimeInterval, mainTransport: Bool, rootEpoch: Int?, onCancel: (() -> Void)?, runsInPause: Bool, block: @escaping () -> Void) {
     self.cueId = cueId
     self.deadline = deadline
     self.block = block
     self.mainTransport = mainTransport
     self.rootEpoch = rootEpoch
     self.onCancel = onCancel
+    self.runsInPause = runsInPause
   }
 }
 
@@ -142,6 +145,26 @@ private struct ValidatedAudioAsset {
   let file: AVAudioFile
   let trimStartFrame: AVAudioFramePosition
   let trimEndFrame: AVAudioFramePosition
+}
+
+/// The part of a cue that decides what is read from the phone. Volume, fades and speed are set when it starts.
+private struct CueRecording: Hashable {
+  let uri: String
+  let trimInMs: Double
+  let trimOutMs: Double?
+}
+
+/// One recording as it was on the phone when it was read. Another file under the same name is another recording.
+private struct RecordingStamp: Hashable {
+  let recording: CueRecording
+  let bytes: Int64
+  let modified: TimeInterval
+}
+
+/// A song or an effect that was opened before anybody asked for it. Used once: a file keeps the place it was read to.
+private struct OpenedAhead {
+  let stamp: RecordingStamp
+  let asset: ValidatedAudioAsset
 }
 
 private struct RootEntry {
@@ -173,7 +196,14 @@ private final class RootAdmission {
 
 public final class ShowAudioModule: Module {
   private let commandQueue = DispatchQueue(label: "app.showcontrol.audio.commands", qos: .userInteractive)
+  /// Drawing the wave of a long song or checking a big file takes seconds. Expo runs the functions of every module one after another on one queue,
+  /// so there every press on the screen, Fade out all too, would wait for it.
+  private let fileQueue = DispatchQueue(label: "app.showcontrol.audio.files", qos: .userInitiated)
+  /// A picture never keeps an import or a check of a file waiting, and the one on the screen never waits for one that is drawn ahead.
+  private let waveQueue = DispatchQueue(label: "app.showcontrol.audio.waves", qos: .userInitiated, attributes: .concurrent)
   private let rootPreparationQueue = DispatchQueue(label: "app.showcontrol.audio.root-preparation", qos: .userInitiated)
+  /// What may be wanted next is opened here, so the song that is wanted now never stands behind it.
+  private let aheadQueue = DispatchQueue(label: "app.showcontrol.audio.ahead", qos: .utility)
   private let emergencyQueue = DispatchQueue(label: "app.showcontrol.audio.emergency", qos: .userInteractive)
   private let admissionLock = NSLock()
   private let emergencyLock = NSRecursiveLock()
@@ -183,6 +213,15 @@ public final class ShowAudioModule: Module {
 
   private var cues: [String: [String: Any]] = [:]
   private var cueOrder: [String] = []
+  private var hitCueIds: [String] = []
+  private var openedAhead: [String: OpenedAhead] = [:]
+  private var openingAhead = false
+  private var aheadEpoch = 0
+  /// What could not be opened ahead. The press opens it as ever and says what is wrong.
+  private var refusedAhead: Set<CueRecording> = []
+  /// The recordings that passed the last preparation. Getting ready again, after a call for example, does not read them all once more.
+  private var passedRecordings: Set<RecordingStamp> = []
+  private let hitsOpenAhead = 4
   private var nextCueIndex = 0
   private var voices: [String: Voice] = [:]
   private var voiceSlots: [VoiceNodeSlot] = []
@@ -199,6 +238,7 @@ public final class ShowAudioModule: Module {
   private var rootAdmission: RootAdmission?
   private var lastRootRefusal: [String: String]?
   private var progressTimer: DispatchSourceTimer?
+  private var lastTickStateAt: TimeInterval = 0
   private var interruptionObserver: NSObjectProtocol?
   private var routeObserver: NSObjectProtocol?
   private var mediaResetObserver: NSObjectProtocol?
@@ -224,7 +264,7 @@ public final class ShowAudioModule: Module {
   private var resumePoint: ResumePoint?
   /// What one Back restores: the state before the current root cue started.
   private var undoTarget: BackTarget?
-  /// The song a fade-out or stop has just finished. Replay means that one, not the one that is ready.
+  /// The song that has just gone: played to its end, faded out or stopped. Replay means that one, not the one that is ready.
   private var leftIndex: Int?
   /// The main song that Fade out all is fading, and every voice in that fade.
   private var panicFadeCueId: String?
@@ -375,9 +415,9 @@ public final class ShowAudioModule: Module {
       guard let command = try self.decodeObject(json) else { throw self.error(2, "Invalid semantic command") }
       try self.commandQueue.sync { try self.admitSemantic(command) }
     }
-    AsyncFunction("probeMedia") { (uri: String) in try self.probeMedia(uri) }
-    AsyncFunction("sha256File") { (uri: String) in try self.hashFile(uri) }
-    AsyncFunction("waveform") { (uri: String, buckets: Int) in try self.waveform(uri, buckets: buckets) }
+    AsyncFunction("probeMedia") { (uri: String) in try self.probeMedia(uri) }.runOnQueue(self.fileQueue)
+    AsyncFunction("sha256File") { (uri: String) in try self.hashFile(uri) }.runOnQueue(self.fileQueue)
+    AsyncFunction("waveform") { (uri: String, buckets: Int) in try self.waveform(uri, buckets: buckets) }.runOnQueue(self.waveQueue)
     AsyncFunction("previewCue") { (json: String, positionMs: Double, initialPaused: Bool) in
       try self.commandQueue.sync {
         guard !self.prepared || self.previewMode else { throw self.error(20, "Disarm before auditioning edits") }
@@ -507,6 +547,8 @@ public final class ShowAudioModule: Module {
     setId = string(root, "setId", default: "")
     revisionId = string(root, "revisionId", default: "")
     cueOrder = parsedCueOrder
+    hitCueIds = root["hitCueIds"] as? [String] ?? []
+    forgetOpenedAhead()
     transportMode = number(root, "schemaVersion").intValue == 2 ? string(root, "transportMode", default: "legacyCueStack") : "legacyCueStack"
     sessionPurpose = purpose
     resumePoint = requestedPlace
@@ -582,6 +624,8 @@ public final class ShowAudioModule: Module {
     case "GO", "PLAY", "PREVIOUS", "SKIP", "SELECT", "START_SELECTED", "REPLAY", "SCHEDULE":
       do { try self.executeSemantic(command); accepted = true } catch { if !isRecoverableRefusal(error) { fault("SEMANTIC_REJECTED", error.localizedDescription) } }
     case "TRIGGER_CUE", "TRIGGER_GROUP", "TRIGGER_HIT":
+      // Pause and a Hit pressed together arrive before the screen can close the Hit's key. The Hit is dropped; a fault would lock the show.
+      if type == "TRIGGER_HIT", transportMode == "oms", safetyState == .normal, paused { return }
       guard safetyState == .normal, !paused, let cueId = command["cueId"] as? String else {
         fault("RECOVERY_REQUIRED", "Playback requires an explicit recovery action.")
         if hardMuted { restoreEmergencyOutputIfSafe() }
@@ -695,9 +739,15 @@ public final class ShowAudioModule: Module {
     if delay > 0, command["type"] as? String != "SCHEDULE" {
       let generation = runGeneration
       let index = selectedIndex
-      schedule(after: delay / 1000, cueId: mainCueId) { [weak self] in
+      let type = command["type"] as? String ?? ""
+      let contextual = transportMode == "oms"
+      // GO said during a pause means Resume. By hand that can come first, and then this must not skip the song.
+      var spoken = command
+      if contextual, paused, type == "GO" { spoken["type"] = "RESUME" }
+      let said = spoken
+      schedule(after: delay / 1000, cueId: mainCueId, runsInPause: contextual && delayRunsInPause(paused: paused, type: type)) { [weak self] in
         guard let self, self.runGeneration == generation, self.selectedIndex == index else { return }
-        do { try self.executeSemantic(command); self.emitRunState() } catch { if !self.isRecoverableRefusal(error) { self.fault("DELAYED_COMMAND_REJECTED", error.localizedDescription) } }
+        do { try self.executeSemantic(said); self.emitRunState() } catch { if !self.isRecoverableRefusal(error) { self.fault("DELAYED_COMMAND_REJECTED", error.localizedDescription) } }
       }
     } else { try executeSemantic(command) }
     nativeSequence += 1
@@ -742,6 +792,7 @@ public final class ShowAudioModule: Module {
       else if paused { _ = resumeAll() } else if mainCueId == nil, !startSelectedOms() { throw recoverableRefusal() }
     case "PAUSE_RESUME": if paused { _ = resumeAll() } else if !voices.isEmpty || !pendingActions.isEmpty || rootAdmission != nil || rootHeldForGo { pauseAll(userInitiated: true) }
     case "TRIGGER_HIT":
+      if transportMode == "oms", paused { throw recoverableRefusal() }
       guard let id = command["cueId"] as? String, trigger(id, allowGroup: true, suppressAutoFollow: true, mainTransport: false) else { throw recoverableRefusal() }
     case "PAUSE":
       if !paused, !voices.isEmpty || !pendingActions.isEmpty || rootAdmission != nil || rootHeldForGo { pauseAll(userInitiated: true) }
@@ -775,7 +826,11 @@ public final class ShowAudioModule: Module {
       undoTarget = undo
       leftIndex = nil
       selectedIndex = target; nextCueIndex = target
-      if type == "REPLAY" || type == "START_SELECTED", !startSelectedOms(undo: undo) { throw recoverableRefusal() }
+      if type == "REPLAY" || type == "START_SELECTED" {
+        // A paused effect keeps the pause alive after its song is gone. A song chosen to start now ends the pause, or it would wait in silence.
+        if transportMode == "oms", paused { resumeAll() }
+        guard startSelectedOms(undo: undo) else { throw recoverableRefusal() }
+      }
     default: throw error(2, "Unsupported semantic command")
     }
   }
@@ -881,7 +936,7 @@ public final class ShowAudioModule: Module {
     // One ended by a stop or fade Hit was not, so Back still leads where it did.
     if advance { undoTarget = nil }
     let finishedIndex = selectedIndex
-    if advance { selectedIndex += 1 }
+    if advance { leftIndex = finishedIndex; selectedIndex += 1 }
     nextCueIndex = selectedIndex
     mainCueId = nil
     mainVoiceId = nil
@@ -940,10 +995,14 @@ public final class ShowAudioModule: Module {
       }
       let gate = RootAdmissionGate(generation: runGeneration, rootEpoch: mainRootEpoch, targetIndex: target, preparedKeys: Set(audioEntries.map(\.key)))
       guard NativeRemoteCoordinator.isCurrentCommand(controllerEpoch), safetyState == .normal, audioSessionGate.permitsPlayback else { return false }
-      let admission = RootAdmission(gate: gate, targetCueId: targetId, entries: entries, assets: [:],
+      var taken: [String: ValidatedAudioAsset] = [:]
+      for entry in audioEntries { taken[entry.key] = takeOpenedAhead(entry.cueId, cue: entry.cue) }
+      let opened = taken
+      let admission = RootAdmission(gate: gate, targetCueId: targetId, entries: entries, assets: opened,
         outgoingVoiceIds: Set(voices.values.filter(\.belongsToMainSequence).map(\.id)), controllerEpoch: controllerEpoch, crossfade: crossfade, startIncoming: startIncoming, undo: undo)
       rootAdmission = admission; transitioning = true; rootHeldForGo = false
-      if audioEntries.isEmpty { maybeBeginRootAdmission(admission) }
+      for key in opened.keys { admission.gate.markReady(key, generation: runGeneration, rootEpoch: mainRootEpoch) }
+      if opened.count == audioEntries.count { maybeBeginRootAdmission(admission) }
       else {
         let timeout = DispatchWorkItem { [weak self, weak admission] in
           guard let self, let admission else { return }
@@ -955,14 +1014,14 @@ public final class ShowAudioModule: Module {
           guard let self, let admission, admission.preparation?.isCancelled != true else { return }
           do {
             var assets: [String: ValidatedAudioAsset] = [:]
-            for entry in audioEntries {
+            for entry in audioEntries where opened[entry.key] == nil {
               guard admission.preparation?.isCancelled != true, NativeRemoteCoordinator.isCurrentCommand(admission.controllerEpoch) else { return }
               assets[entry.key] = try self.validateAudioCue(cueId: entry.cueId, cue: entry.cue, decodeProbe: true)
             }
             let preparedAssets = assets
             self.commandQueue.async { [weak self, weak admission] in
               guard let self, let admission, self.rootAdmissionIsCurrent(admission) else { return }
-              admission.assets = preparedAssets
+              admission.assets.merge(preparedAssets) { _, new in new }
               for key in preparedAssets.keys { admission.gate.markReady(key, generation: self.runGeneration, rootEpoch: self.mainRootEpoch) }
               self.maybeBeginRootAdmission(admission)
             }
@@ -1019,6 +1078,8 @@ public final class ShowAudioModule: Module {
       delay = (outgoing.map(\.fadeOutMs).max() ?? 0) / 1000
       outgoing.forEach { fadeVoices([$0], milliseconds: $0.fadeOutMs, curve: $0.fadeCurve, stopAtEnd: true) }
     }
+    // Without a fade the old song is gone already, and with it this change is done.
+    guard rootAdmission === admission else { return }
     schedule(after: delay, cueId: nil, rootEpoch: mainRootEpoch, onCancel: { [weak self, weak admission] in
       guard let self, let admission, self.rootAdmission === admission else { return }
       self.cancelRootAdmission(); self.transitioning = false; self.rootHeldForGo = self.mainCueId != nil
@@ -1154,6 +1215,70 @@ public final class ShowAudioModule: Module {
     let state = runState()
     sendEvent("onEngineEvent", state)
     NotificationCenter.default.post(name: NSNotification.Name("ShowControlRunState"), object: nil, userInfo: ["event": state])
+    keepOpenedAhead()
+  }
+
+  // MARK: - Open before it is asked for
+
+  private func cueRecording(_ cue: [String: Any]) -> CueRecording? {
+    guard cue["type"] as? String == "audio", let uri = (cue["mediaAsset"] as? [String: Any])?["localUri"] as? String else { return nil }
+    return CueRecording(uri: uri, trimInMs: number(cue, "trimInMs").doubleValue, trimOutMs: (cue["trimOutMs"] as? NSNumber)?.doubleValue)
+  }
+
+  private func recordingStamp(_ recording: CueRecording) -> RecordingStamp? {
+    guard let url = canonicalApprovedMediaURL(recording.uri), let facts = try? FileManager.default.attributesOfItem(atPath: url.path),
+          let bytes = (facts[.size] as? NSNumber)?.int64Value, let modified = (facts[.modificationDate] as? Date)?.timeIntervalSinceReferenceDate else { return nil }
+    return RecordingStamp(recording: recording, bytes: bytes, modified: modified)
+  }
+
+  /// The song GO would start now, then the first effects of the bank as they stand in it.
+  private func wantedAhead() -> [String] {
+    let next = mainCueId == nil ? selectedIndex : selectedIndex + 1
+    let song = next < cueOrder.count ? [cueOrder[next]] : []
+    return song + hitCueIds.filter { cues[$0]?["type"] as? String == "audio" }.prefix(hitsOpenAhead)
+  }
+
+  private func keepOpenedAhead() {
+    guard prepared, transportMode == "oms", !previewMode, safetyState == .normal, rootAdmission == nil, !transitioning, !rootLaunching else { return }
+    let wanted = wantedAhead().compactMap { id in cues[id].flatMap(cueRecording).map { (id: id, recording: $0) } }
+    for (id, opened) in openedAhead where !wanted.contains(where: { $0.id == id && $0.recording == opened.stamp.recording }) { openedAhead[id] = nil }
+    guard !openingAhead, let missing = wanted.first(where: { openedAhead[$0.id] == nil && !refusedAhead.contains($0.recording) }), let cue = cues[missing.id] else { return }
+    openingAhead = true
+    let epoch = aheadEpoch
+    aheadQueue.async { [weak self] in
+      guard let self else { return }
+      let opened = self.openAhead(missing.id, cue: cue, recording: missing.recording)
+      self.commandQueue.async {
+        self.openingAhead = false
+        if epoch == self.aheadEpoch {
+          if let opened { self.openedAhead[missing.id] = opened } else { self.refusedAhead.insert(missing.recording) }
+        }
+        self.keepOpenedAhead()
+      }
+    }
+  }
+
+  private func openAhead(_ cueId: String, cue: [String: Any], recording: CueRecording) -> OpenedAhead? {
+    guard let stamp = recordingStamp(recording), let asset = try? validateAudioCue(cueId: cueId, cue: cue, decodeProbe: true) else { return nil }
+    // The place in the middle of a long song can take time to find. It is found now, not on the press.
+    if asset.trimStartFrame > 0, let buffer = AVAudioPCMBuffer(pcmFormat: asset.file.processingFormat, frameCapacity: 4_096) {
+      asset.file.framePosition = asset.trimStartFrame
+      guard (try? asset.file.read(into: buffer, frameCount: 4_096)) != nil else { return nil }
+      asset.file.framePosition = asset.trimStartFrame
+    }
+    return recordingStamp(recording) == stamp ? OpenedAhead(stamp: stamp, asset: asset) : nil
+  }
+
+  /// Only the same part of the same file. Anything else is opened again.
+  private func takeOpenedAhead(_ cueId: String, cue: [String: Any]) -> ValidatedAudioAsset? {
+    guard let opened = openedAhead.removeValue(forKey: cueId), let recording = cueRecording(cue), opened.stamp == recordingStamp(recording) else { return nil }
+    return opened.asset
+  }
+
+  private func forgetOpenedAhead() {
+    aheadEpoch += 1
+    openedAhead.removeAll()
+    refusedAhead.removeAll()
   }
 
   // MARK: - Keeping the performer's place
@@ -1323,7 +1448,7 @@ public final class ShowAudioModule: Module {
     }
     do {
       let validated: ValidatedAudioAsset
-      if let validatedAsset { validated = validatedAsset }
+      if let ready = validatedAsset ?? takeOpenedAhead(cueId, cue: cue) { validated = ready }
       else { validated = try validateAudioCue(cueId: cueId, cue: cue, decodeProbe: true) }
       let file = validated.file
       let trimStart = validated.trimStartFrame
@@ -1386,19 +1511,8 @@ public final class ShowAudioModule: Module {
         fault("TIMING_INVALID", "The audio cue contains an invalid fade-in duration.")
         return false
       }
-      // A continued cue picks its fade-in up where it was; past it, full level.
-      let fadeElapsedMs = min(rawFadeInMs, startAt / rate)
-      let fadeInMs = rawFadeInMs - fadeElapsedMs
-      if fadeInMs > 0 {
-        scheduleGainEnvelope(
-          voice,
-          milliseconds: fadeInMs,
-          from: Float(fadeElapsedMs / rawFadeInMs),
-          to: 1,
-          curve: voice.fadeCurve,
-          stopAtEnd: false
-        )
-      }
+      voice.fadeInMs = rawFadeInMs
+      startFadeIn(voice, atMs: startAt)
       scheduleAutomaticFadeOutIfNeeded(voice, startingFrame: startFrame)
 
       // A play request precedes rendering. Announce the first actual player render,
@@ -1430,7 +1544,9 @@ public final class ShowAudioModule: Module {
       emitRunState()
       return true
     } catch let validationError as NSError {
-      fault("MEDIA_VALIDATION_FAILED", validationError.localizedDescription)
+      // An effect that cannot be opened stays silent and says which one it was. A fault would lock the show while its song plays on.
+      if transportMode == "oms", !previewMode, !(mainSequence ?? mainTransport) { emit(["type": "TRANSITION_REFUSED", "code": "DECODE_FAILED", "message": validationError.localizedDescription, "cueId": cueId, "mainTransport": false]) }
+      else { fault("MEDIA_VALIDATION_FAILED", validationError.localizedDescription) }
       return false
     }
   }
@@ -1439,6 +1555,7 @@ public final class ShowAudioModule: Module {
     voice.playbackGeneration += 1
     let generation = voice.playbackGeneration
     voice.playbackStartFrame = startFrame
+    voice.lastPositionMs = Double(startFrame - voice.trimStartFrame) / voice.file.processingFormat.sampleRate * 1_000
     voice.cueFadeOutStarted = false
     let remaining = voice.trimEndFrame - startFrame
     guard remaining > 0, remaining <= AVAudioFramePosition(UInt32.max) else {
@@ -1466,6 +1583,20 @@ public final class ShowAudioModule: Module {
 
   }
 
+  /// A cue that begins, continues or is moved into the middle of its fade-in picks it up there; past it, full level.
+  private func startFadeIn(_ voice: Voice, atMs position: Double) {
+    let elapsedMs = min(voice.fadeInMs, position / voice.playbackRate)
+    guard voice.fadeInMs > elapsedMs else { return }
+    scheduleGainEnvelope(
+      voice,
+      milliseconds: voice.fadeInMs - elapsedMs,
+      from: Float(elapsedMs / voice.fadeInMs),
+      to: 1,
+      curve: voice.fadeCurve,
+      stopAtEnd: false
+    )
+  }
+
   private func scheduleAutomaticFadeOutIfNeeded(
     _ voice: Voice,
     startingFrame: AVAudioFramePosition
@@ -1484,7 +1615,9 @@ public final class ShowAudioModule: Module {
     let fadeSeconds = max(0, remainingSeconds - startDelay)
     guard fadeSeconds > 0 else { return }
 
-    let startGain: Float = 1
+    // After a pause, a jump or a new loudness the song can be inside its fade already. It goes on from there, never from full level.
+    let startGain = voice.envelope == nil ? currentEnvelopeGain(voice, at: monotonicNow) : 1
+    if startDelay == 0 { setGainImmediately(voice, linearGain: startGain) }
     voice.cueFadeOutStarted = true
 
     guard scheduleRenderGainCurve(
@@ -1599,14 +1732,16 @@ public final class ShowAudioModule: Module {
       "activeVoices": voices.count,
       "limit": voiceLimit,
     ])
-    emitRootRefusal("CAPACITY_REFUSAL", "The cue was refused because the eight-voice safety limit is active.", cueId: cueId)
+    // One effect too many says only that. The next song was not refused, and "press GO again" would leave the song that plays.
+    if transportMode != "oms" { emitRootRefusal("CAPACITY_REFUSAL", "The cue was refused because the eight-voice safety limit is active.", cueId: cueId) }
   }
 
   // MARK: - Gain, progress, pause, and seek
 
   private func panicFade(hardMuted: Bool = false) {
     let contextual = transportMode == "oms"
-    let fading = contextual && voices.values.contains(where: { $0.belongsToMainSequence }) ? mainCueId : nil
+    // A second press comes when the song has no name of its own any more; it is still the one that fades.
+    let fading = contextual && voices.values.contains(where: { $0.belongsToMainSequence }) ? mainCueId ?? panicFadeCueId : nil
     leaveSongOnStop()
     keepPendingUndo()
     invalidateRootTransport()
@@ -1638,14 +1773,16 @@ public final class ShowAudioModule: Module {
 
     for voice in selected {
       let current = currentEnvelopeGain(voice, at: now)
+      let left = voice.envelope.flatMap { $0.to < $0.from ? $0.startedAt + $0.duration - now : nil }
+      let seconds = fadeOutSeconds(wanted: duration, left: left)
       voice.cueFadeOutStarted = true
-      if duration == 0 {
+      if seconds == 0 {
         cancelGainEnvelope(voice, settingGainTo: 0)
         if stopAtEnd { removeVoice(voice.id, emitEnd: true) }
       } else {
         scheduleGainEnvelope(
           voice,
-          milliseconds: duration * 1_000,
+          milliseconds: seconds * 1_000,
           from: current,
           to: 0,
           curve: curve,
@@ -1761,7 +1898,7 @@ public final class ShowAudioModule: Module {
 
     let totalFrames = Int64(totalFramesRaw.rounded(.up))
     let delayFrames = Int64(delayFramesRaw.rounded(.towardZero))
-    let curveSegments = curve == "linear" ? 1 : min(64, max(8, Int(ceil(duration * 60))))
+    let curveSegments = fadeSteps(seconds: duration)
     let frameSegments = Int(ceil(Double(totalFrames) / Double(UInt32.max)))
     let segmentCount = max(curveSegments, frameSegments)
     guard segmentCount > 0, segmentCount <= 256 else { return false }
@@ -1803,16 +1940,26 @@ public final class ShowAudioModule: Module {
     voice.gainUnit.globalGain = target
   }
 
+  /// The level a song has reached in its own fade-out. That fade is planned once and then only rendered, so the gain unit cannot tell; the place in the song can.
+  private func ownFadeLevel(_ voice: Voice) -> Float {
+    guard voice.endBehavior != "loop", voice.fadeOutMs > 0 else { return 1 }
+    let song = Double(voice.trimEndFrame - voice.trimStartFrame) / voice.file.processingFormat.sampleRate
+    let progress = ownFadeProgress(left: (song - placeMs(voice) / 1_000) / voice.playbackRate, fade: min(voice.fadeOutMs / 1_000, song / voice.playbackRate))
+    return 1 - shapedProgress(progress, curve: voice.fadeCurve, fadingDown: true)
+  }
+
   private func currentEnvelopeGain(_ voice: Voice, at now: TimeInterval) -> Float {
     guard let envelope = voice.envelope else {
       let relativeDb = voice.gainUnit.globalGain - voice.baseGainDb
-      return min(1, max(0, pow(10, relativeDb / 20)))
+      return min(ownFadeLevel(voice), min(1, max(0, pow(10, relativeDb / 20))))
     }
     let rawProgress = envelope.duration == 0 ? 1 : (now - envelope.startedAt) / envelope.duration
     let progress = min(1, max(0, rawProgress))
     let shaped = shapedProgress(progress, curve: envelope.curve, fadingDown: envelope.to < envelope.from)
     return envelope.from + (envelope.to - envelope.from) * shaped
   }
+
+  private func isFadingOut(_ voice: Voice) -> Bool { voice.envelope.map { $0.to < $0.from } ?? false }
 
   private func cancelGainEnvelope(_ voice: Voice, settingGainTo gain: Float? = nil) {
     let preserved = gain ?? currentEnvelopeGain(voice, at: monotonicNow)
@@ -1886,7 +2033,11 @@ public final class ShowAudioModule: Module {
       return
     }
     let now = monotonicNow
-    guard !paused else { return }
+    // Nothing moves in a pause, and a pause can last an hour. Resume starts the clock again.
+    guard !paused else {
+      stopProgressTimer()
+      return
+    }
 
     for voice in Array(voices.values) {
       guard voices[voice.id] != nil, let position = playbackPositionMs(voice) else { continue }
@@ -1896,24 +2047,27 @@ public final class ShowAudioModule: Module {
          let outgoing = cues[voice.cueId], outgoing["crossfadeEnabled"] as? Bool == true,
          let incoming = cues[cueOrder[selectedIndex + 1]], incoming["autoPlay"] as? Bool == true,
          (duration - position) / voice.playbackRate <= number(incoming, "preWaitMs").doubleValue + number(outgoing, "crossfadeMs", default: 2000).doubleValue { advanceOms() }
-      if now - voice.lastProgressEventAt >= 0.1 {
-        voice.lastProgressEventAt = now
-        emit([
-          "type": "PROGRESS",
-          "cueId": voice.cueId,
-          "voiceId": voice.id,
-          "mainTransport": voice.mainTransport,
-          "positionMs": position,
-          "durationMs": duration,
-        ])
-      }
+      if placeIsShown(mainTransport: voice.mainTransport, previewing: previewMode, contextual: transportMode == "oms"), clockIsDue(last: voice.lastProgressEventAt, now: now) { emitProgress(voice, position: position, at: now) }
     }
-    emitRunState()
+    if clockIsDue(last: lastTickStateAt, now: now) { lastTickStateAt = now; emitRunState() }
 
     if voices.isEmpty && pendingActions.isEmpty && suspendedActions.isEmpty {
       stopProgressTimer()
+      emitRunState()
       emitStateAfterVoiceChange()
     }
+  }
+
+  private func emitProgress(_ voice: Voice, position: Double, at now: TimeInterval) {
+    voice.lastProgressEventAt = now
+    emit([
+      "type": "PROGRESS",
+      "cueId": voice.cueId,
+      "voiceId": voice.id,
+      "mainTransport": voice.mainTransport,
+      "positionMs": position,
+      "durationMs": Double(voice.trimEndFrame - voice.trimStartFrame) / voice.file.processingFormat.sampleRate * 1_000,
+    ])
   }
 
   private func shapedProgress(_ progress: Double, curve: String, fadingDown: Bool) -> Float {
@@ -1934,7 +2088,7 @@ public final class ShowAudioModule: Module {
     guard let nodeTime = voice.player.lastRenderTime,
           let playerTime = voice.player.playerTime(forNodeTime: nodeTime) else { return nil }
     let segmentFrames = voice.trimEndFrame - voice.trimStartFrame
-    let relative = AVAudioFramePosition(playerTime.sampleTime)
+    let relative = AVAudioFramePosition(framesPlayed(sampleTime: Double(playerTime.sampleTime), clockRate: playerTime.sampleRate, fileRate: voice.file.processingFormat.sampleRate))
     if voice.endBehavior == "loop", segmentFrames > 0 {
       let initialOffset = voice.playbackStartFrame - voice.trimStartFrame
       let loopOffset = (initialOffset + relative) % segmentFrames
@@ -1943,6 +2097,9 @@ public final class ShowAudioModule: Module {
     let absolute = min(voice.trimEndFrame, voice.playbackStartFrame + relative)
     return Double(max(0, absolute - voice.trimStartFrame)) / voice.file.processingFormat.sampleRate * 1_000
   }
+
+  /// The place in the cue, also while it is paused.
+  private func placeMs(_ voice: Voice) -> Double { playbackPositionMs(voice) ?? voice.lastPositionMs ?? 0 }
 
   private func pauseAll(userInitiated: Bool) {
     let leaving = selectionFadeVoiceIds.union(panicFadeVoiceIds)
@@ -1954,6 +2111,7 @@ public final class ShowAudioModule: Module {
     if !paused {
       voices.values.forEach { voice in
         freezeGainEnvelope(voice)
+        voice.lastPositionMs = placeMs(voice)
         voice.player.pause()
       }
       pauseScheduledActions()
@@ -1988,7 +2146,7 @@ public final class ShowAudioModule: Module {
     }) else { return false }
     voices.values.forEach { voice in
       resumeGainEnvelope(voice)
-      let position = playbackPositionMs(voice) ?? Double(voice.playbackStartFrame - voice.trimStartFrame) / voice.file.processingFormat.sampleRate * 1_000
+      let position = placeMs(voice)
       let currentFrame = min(
         voice.trimEndFrame - 1,
         voice.trimStartFrame + AVAudioFramePosition(
@@ -1998,7 +2156,7 @@ public final class ShowAudioModule: Module {
       scheduleAutomaticFadeOutIfNeeded(voice, startingFrame: currentFrame)
       voice.player.play()
     }
-    if !voices.isEmpty { startProgressTimerIfNeeded() }
+    startProgressTimerIfNeeded()
     resumeScheduledActions()
     if let admission = rootAdmission { maybeBeginRootAdmission(admission) }
     checkRootCompletion()
@@ -2026,7 +2184,8 @@ public final class ShowAudioModule: Module {
     // Audition owns an isolated player; rehearsal owns only the primary main voice.
     let selected = voices.values.filter { $0.cueId == cueId && (previewMode || ($0.mainTransport && $0.id == mainVoiceId)) }
     guard !selected.isEmpty else {
-      fault("SEEK_TARGET_INACTIVE", "The requested rehearsal cue is not active.")
+      // The song ended while the finger was still on its way, for example after the first of two quick jumps near its end. There is nothing left to move.
+      if transportMode != "oms" { fault("SEEK_TARGET_INACTIVE", "The requested rehearsal cue is not active.") }
       return false
     }
     for voice in selected {
@@ -2035,23 +2194,29 @@ public final class ShowAudioModule: Module {
       let target = AVAudioFramePosition(min(requestedMs * sampleRate / 1_000, Double(voice.trimEndFrame - 1)))
       voice.playbackGeneration += 1
       voice.player.stop()
-      cancelGainEnvelope(voice, settingGainTo: 1)
+      // A fade-out by GO, Back or Fade out all goes on over the jump. Without it the song would come back at full level and never leave.
+      let leaving = isFadingOut(voice)
+      if !leaving { cancelGainEnvelope(voice, settingGainTo: 1) }
       scheduleVoice(voice, from: max(voice.trimStartFrame, target))
+      // Nobody knows how often a loop has repeated, and after the first time it has no fade-in any more.
+      if !leaving, voice.endBehavior != "loop" { startFadeIn(voice, atMs: placeMs(voice)) }
       scheduleAutomaticFadeOutIfNeeded(voice, startingFrame: max(voice.trimStartFrame, target))
       if !paused { voice.player.play() }
+      // The clock below reports only while the song runs. A jump in a paused rehearsal has to show where it went by itself.
+      else if !previewMode { emitProgress(voice, position: placeMs(voice), at: monotonicNow) }
     }
     return true
   }
 
   // MARK: - Scheduling and selection
 
-  private func schedule(after delay: TimeInterval, cueId: String?, mainTransport: Bool = true, rootEpoch: Int? = nil, onCancel: (() -> Void)? = nil, block: @escaping () -> Void) {
+  private func schedule(after delay: TimeInterval, cueId: String?, mainTransport: Bool = true, rootEpoch: Int? = nil, onCancel: (() -> Void)? = nil, runsInPause: Bool = false, block: @escaping () -> Void) {
     guard audioSessionGate.permitsPlayback else { onCancel?(); return }
     if delay <= 0, rootEpoch == nil {
       block()
       return
     }
-    let action = PendingAction(cueId: cueId, deadline: monotonicNow + max(0, delay), mainTransport: mainTransport, rootEpoch: rootEpoch, onCancel: onCancel, block: block)
+    let action = PendingAction(cueId: cueId, deadline: monotonicNow + max(0, delay), mainTransport: mainTransport, rootEpoch: rootEpoch, onCancel: onCancel, runsInPause: runsInPause, block: block)
     let item = DispatchWorkItem { [weak self, weak action] in
       guard let self, let action, self.pendingActions.removeValue(forKey: action.id) != nil else { return }
       guard self.audioSessionGate.permitsPlayback, action.rootEpoch == nil || action.rootEpoch == self.mainRootEpoch else { action.onCancel?(); return }
@@ -2060,15 +2225,16 @@ public final class ShowAudioModule: Module {
     }
     action.workItem = item
     pendingActions[action.id] = action
-    if paused { pauseScheduledActions(); return }
+    if paused, !runsInPause { pauseScheduledActions(); return }
     startProgressTimerIfNeeded()
     commandQueue.asyncAfter(deadline: .now() + delay, execute: item)
   }
 
   private func pauseScheduledActions() {
     let now = monotonicNow
-    for action in pendingActions.values {
+    for action in Array(pendingActions.values) where !action.runsInPause {
       action.workItem?.cancel()
+      pendingActions.removeValue(forKey: action.id)
       suspendedActions.append(SuspendedAction(
         cueId: action.cueId,
         remaining: max(0, action.deadline - now),
@@ -2078,7 +2244,6 @@ public final class ShowAudioModule: Module {
         onCancel: action.onCancel
       ))
     }
-    pendingActions.removeAll()
   }
 
   private func resumeScheduledActions() {
@@ -2313,6 +2478,7 @@ public final class ShowAudioModule: Module {
     if !previewMode { NotificationCenter.default.post(name: NSNotification.Name("ShowControlRunState"), object: nil, userInfo: ["event": ["type": "SHUTDOWN", "generation": runGeneration, "monotonicMs": monotonicNow * 1_000]]) }
     prepared = false
     preparedSnapshotJson = nil
+    forgetOpenedAhead()
     resumePoint = nil
     safetyState = .faulted
     stopAll(emitState: false, cancelScheduled: true)
@@ -2610,9 +2776,27 @@ public final class ShowAudioModule: Module {
   private var monotonicNow: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
   private func validateSnapshotAudioMedia(_ parsedCues: [String: [String: Any]]) throws {
+    var passed: Set<RecordingStamp> = []
     for cueId in parsedCues.keys.sorted() {
       guard let cue = parsedCues[cueId], cue["type"] as? String == "audio" else { continue }
-      _ = try validateAudioCue(cueId: cueId, cue: cue, decodeProbe: true)
+      let stamp = cueRecording(cue).flatMap(recordingStamp)
+      if let stamp, passedRecordings.contains(stamp) { try validateCueLevels(cueId: cueId, cue: cue) }
+      else { _ = try validateAudioCue(cueId: cueId, cue: cue, decodeProbe: true) }
+      if let stamp { passed.insert(stamp) }
+    }
+    passedRecordings = passed
+  }
+
+  private func validateCueLevels(cueId: String, cue: [String: Any]) throws {
+    for key in ["preWaitMs", "fadeInMs", "fadeOutMs"] {
+      let value = number(cue, key).doubleValue
+      guard value.isFinite, value >= 0 else {
+        throw error(22, "Audio cue \(cueId) has an invalid \(key) value.")
+      }
+    }
+    let gain = number(cue, "gainDb").doubleValue
+    guard gain.isFinite else {
+      throw error(23, "Audio cue \(cueId) has an invalid gain value.")
     }
   }
 
@@ -2670,16 +2854,7 @@ public final class ShowAudioModule: Module {
       file.framePosition = 0
     }
 
-    for key in ["preWaitMs", "fadeInMs", "fadeOutMs"] {
-      let value = number(cue, key).doubleValue
-      guard value.isFinite, value >= 0 else {
-        throw error(22, "Audio cue \(cueId) has an invalid \(key) value.")
-      }
-    }
-    let gain = number(cue, "gainDb").doubleValue
-    guard gain.isFinite else {
-      throw error(23, "Audio cue \(cueId) has an invalid gain value.")
-    }
+    try validateCueLevels(cueId: cueId, cue: cue)
 
     let trimStartMs = number(cue, "trimInMs").doubleValue
     guard trimStartMs.isFinite, trimStartMs >= 0 else {
@@ -2887,8 +3062,7 @@ public final class ShowAudioModule: Module {
     let trimIn = number(cue, "trimInMs").doubleValue
     let media = cue["mediaAsset"] as? [String: Any] ?? [:]
     let trimOut = number(cue, "trimOutMs", default: number(media, "durationMs")).doubleValue
-    let fallback = voice.map { Double($0.playbackStartFrame - $0.trimStartFrame) / $0.file.processingFormat.sampleRate * 1_000 } ?? 0
-    let position = trimIn + (voice.flatMap { playbackPositionMs($0) } ?? fallback)
+    let position = trimIn + (voice.map { placeMs($0) } ?? 0)
     sendEvent("onEngineEvent", ["type": "PREVIEW_STATE", "generation": runGeneration, "cueId": id,
       "phase": voice == nil ? "stopped" : paused ? "paused" : "playing",
       "positionMs": max(trimIn, min(trimOut, position)), "trimInMs": trimIn, "trimOutMs": trimOut])

@@ -6,7 +6,7 @@ import * as SQLite from 'expo-sqlite';
 import { sampleShow, sampleControllerProfiles } from '../../src/domain';
 import { createLibraryStore } from '../../src/library/store';
 import { ensureLibraryDirectories } from '../../src/storage/media-files';
-import { migrateLibrary, readSetting, replaceLibrary, retryLibraryRead, SqliteShowRepository, writeSetting } from '../../src/storage/sqlite';
+import { openingIsWhole, migrateLibrary, readSetting, replaceLibrary, retryLibraryRead, SqliteShowRepository, writeSetting } from '../../src/storage/sqlite';
 import { setCriticalSessionActive } from '../../src/runtime/critical-session-gate';
 import { importLibraryBackup } from '../../src/storage/backup';
 import { checkedName, copiedLibraryName, importedSongName } from '../../src/library/names';
@@ -18,7 +18,7 @@ jest.mock('../../modules/show-audio', () => ({ __esModule: true, default: {} }))
 const mockVisualProbe = jest.fn(); const mockVisualHash = jest.fn(); const mockStage = jest.fn(); const mockCommit = jest.fn(); const mockRemove = jest.fn(); const mockAudioProbe = jest.fn();
 jest.mock('../../modules/show-visual', () => ({ __esModule: true, default: { probeVisual: (uri: string) => mockVisualProbe(uri) } }));
 jest.mock('../../src/storage/backup', () => ({ exportLibraryBackup: jest.fn(), importLibraryBackup: jest.fn() }));
-jest.mock('../../src/storage/media-files', () => ({ ensureLibraryDirectories: jest.fn(), libraryDirectory: () => ({ uri: 'file:///documents/library' }), requireFreeSpace: jest.fn(), ExpoMediaFiles: class { stage(uri: string) { return mockStage(uri) } probe(uri: string) { return mockAudioProbe(uri) } sha256(uri: string) { return mockVisualHash(uri) } commit(...args: unknown[]) { return mockCommit(...args) } remove(uri: string) { return mockRemove(uri) } }, pickMedia: jest.fn() }));
+jest.mock('../../src/storage/media-files', () => ({ ensureLibraryDirectories: jest.fn(), releasePickedCopy: jest.fn(), sweepPickedCopies: jest.fn(), libraryDirectory: () => ({ uri: 'file:///documents/library' }), requireFreeSpace: jest.fn(), ExpoMediaFiles: class { stage(uri: string) { return mockStage(uri) } probe(uri: string) { return mockAudioProbe(uri) } sha256(uri: string) { return mockVisualHash(uri) } commit(...args: unknown[]) { return mockCommit(...args) } remove(uri: string) { return mockRemove(uri) } async takeBack() { return undefined } }, pickMedia: jest.fn() }));
 
 const opened = jest.mocked(SQLite.openDatabaseAsync);
 const directories = jest.mocked(ensureLibraryDirectories);
@@ -262,7 +262,7 @@ describe('library read ownership', () => {
     let close!: jest.SpyInstance;
     opened.mockImplementationOnce(async () => {
       const db = connection().db; const read = db.getFirstAsync.bind(db); close = jest.spyOn(db, 'closeAsync');
-      db.getFirstAsync = (async (sql: string, ...input: unknown[]) => sql === 'PRAGMA quick_check' ? observation : read(sql, ...(input as SQLite.SQLiteBindValue[]))) as SQLite.SQLiteDatabase['getFirstAsync'];
+      db.getFirstAsync = (async (sql: string, ...input: unknown[]) => sql.startsWith('PRAGMA quick_check') ? observation : read(sql, ...(input as SQLite.SQLiteBindValue[]))) as SQLite.SQLiteDatabase['getFirstAsync'];
       return db;
     });
     const library = createLibraryStore(); const transactions = exclusiveTransactions;
@@ -454,13 +454,14 @@ describe('production library retry and queued mutation boundaries', () => {
       const handle = connection().db; const read = handle.getFirstAsync.bind(handle); const exec = handle.execAsync.bind(handle);
       handle.execAsync = jest.fn(async (sql) => { if (sql === 'PRAGMA busy_timeout = 1000') timeoutConfigured = true; return exec(sql); });
       handle.getFirstAsync = (async (sql: string, ...input: unknown[]) => {
-        if (sql === 'PRAGMA quick_check' && ++checks < 3) throw new Error("Call to function 'NativeStatement.finalizeAsync' has been rejected. Caused by: database is locked");
+        if (sql.startsWith('PRAGMA quick_check') && ++checks < 3) throw new Error("Call to function 'NativeStatement.finalizeAsync' has been rejected. Caused by: database is locked");
         return read(sql, ...(input as SQLite.SQLiteBindValue[]));
       }) as SQLite.SQLiteDatabase['getFirstAsync'];
       return handle;
     });
     const library = createLibraryStore(); await library.initialize();
-    expect(checks).toBe(3); expect(timeoutConfigured).toBe(true); expect(opened).toHaveBeenCalledTimes(1);
+    // Two refusals, one answer for each of the five tables the app opens with, and one for the whole file behind the first page.
+    expect(checks).toBe(8); expect(timeoutConfigured).toBe(true); expect(opened).toHaveBeenCalledTimes(1);
     expect(library.getSnapshot()).toMatchObject({ status: 'ready', selectedShowId: sampleShow.id });
   });
   it('deliberately re-establishes WAL when a current-schema database has another journal mode', async () => {
@@ -474,7 +475,7 @@ describe('production library retry and queued mutation boundaries', () => {
     opened.mockImplementation(async () => {
       const handle = connection().db; const read = handle.getFirstAsync.bind(handle);
       handle.getFirstAsync = (async (sql: string, ...input: unknown[]) => {
-        if (sql === 'PRAGMA quick_check') { checks += 1; if (locked) throw new Error('SQLITE_BUSY: database is locked'); }
+        if (sql.startsWith('PRAGMA quick_check')) { checks += 1; if (locked) throw new Error('SQLITE_BUSY: database is locked'); }
         return read(sql, ...(input as SQLite.SQLiteBindValue[]));
       }) as SQLite.SQLiteDatabase['getFirstAsync'];
       return handle;
@@ -482,7 +483,20 @@ describe('production library retry and queued mutation boundaries', () => {
     const library = createLibraryStore(); const before = exclusiveTransactions;
     await expect(library.initialize()).rejects.toThrow('SQLITE_BUSY'); expect(checks).toBe(3); expect(exclusiveTransactions).toBe(before);
     expect(library.getSnapshot().status).toBe('error'); locked = false; await library.initialize();
-    expect(checks).toBe(4); expect(opened).toHaveBeenCalledTimes(2); expect(library.getSnapshot().shows).toHaveLength(1);
+    expect(checks).toBe(9); expect(opened).toHaveBeenCalledTimes(2); expect(library.getSnapshot().shows).toHaveLength(1);
+  });
+  it('reads what it opens with before the first page, not every earlier version, and the whole file before an update changes it', async () => {
+    const asked: string[] = []
+    const listen = () => opened.mockImplementation(async () => {
+      const handle = connection().db; const read = handle.getFirstAsync.bind(handle);
+      handle.getFirstAsync = (async (sql: string, ...input: unknown[]) => { if (sql.startsWith('PRAGMA quick_check')) asked.push(sql); return read(sql, ...(input as SQLite.SQLiteBindValue[])); }) as SQLite.SQLiteDatabase['getFirstAsync'];
+      return handle;
+    });
+    listen(); await createLibraryStore().initialize();
+    expect(asked).toEqual(['shows', 'library_settings', 'media_assets', 'controller_profiles', 'migration_ledger'].map((table) => `PRAGMA quick_check('${table}')`).concat('PRAGMA quick_check'));
+    const older = connection(); await older.db.execAsync('PRAGMA user_version = 2'); const read = older.db.getFirstAsync.bind(older.db); asked.length = 0;
+    older.db.getFirstAsync = (async (sql: string) => { if (sql.startsWith('PRAGMA quick_check')) asked.push(sql); return read(sql); }) as SQLite.SQLiteDatabase['getFirstAsync'];
+    expect(await openingIsWhole(older.db)).toBe(true); expect(asked).toEqual(['PRAGMA quick_check']); older.close();
   });
   it('never retries corruption, unknown migration history or a busy settings mutation', async () => {
     const library = createLibraryStore(); await library.initialize(); const before = library.getSnapshot().settings;
@@ -495,7 +509,7 @@ describe('production library retry and queued mutation boundaries', () => {
     const damaged = createLibraryStore(); let integrityChecks = 0;
     opened.mockImplementation(async () => {
       const handle = connection().db; const read = handle.getFirstAsync.bind(handle);
-      handle.getFirstAsync = (async (sql: string, ...input: unknown[]) => { if (sql === 'PRAGMA quick_check') { integrityChecks += 1; throw new Error('database disk image is malformed'); } return read(sql, ...(input as SQLite.SQLiteBindValue[])); }) as SQLite.SQLiteDatabase['getFirstAsync'];
+      handle.getFirstAsync = (async (sql: string, ...input: unknown[]) => { if (sql.startsWith('PRAGMA quick_check')) { integrityChecks += 1; throw new Error('database disk image is malformed'); } return read(sql, ...(input as SQLite.SQLiteBindValue[])); }) as SQLite.SQLiteDatabase['getFirstAsync'];
       return handle;
     });
     await expect(damaged.initialize()).rejects.toThrow('malformed'); expect(integrityChecks).toBe(1);

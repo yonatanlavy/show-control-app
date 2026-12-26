@@ -238,7 +238,7 @@ private final class AudienceCanvas: UIView {
       }
     }
   }
-  func showFallback() { blackout(); image.image = UIImage(systemName: "music.note"); image.tintColor = .white }
+  func showFallback() { blackout() }
   func testPattern(_ title: String, caption: String) { blackout(); pattern.text = "\(title)\n\n+\n\n\(caption)"; pattern.layer.borderWidth = 6; pattern.layer.borderColor = UIColor.white.cgColor; pattern.isHidden = false }
   func blackout() { renderRevision &+= 1; images.cancel(); pattern.isHidden = true; itemObservation = nil; player?.pause(); player = nil; layerPlayer.player = nil; image.image = nil }
   deinit { images.close() }

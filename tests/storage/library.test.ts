@@ -260,7 +260,7 @@ describe('SQLite persistence and migration boundaries', () => {
     const media: Record<string, MediaAsset> = {};
     for (let index = 0; index < 600; index++) {
       const checksumSha256 = index.toString(16).padStart(64, '0');
-      media[`asset-${index}`] = { id: `asset-${index}`, checksumSha256, localUri: `file:///app/${checksumSha256}.wav`, bytes: 1_000_000_001, durationMs: 10_000, codec: 'wav', channels: 2, sampleRate: 48000 };
+      media[`asset-${index}`] = { id: `asset-${index}`, checksumSha256, localUri: `file:///app/${checksumSha256}.wav`, bytes: 4_000_000_001, durationMs: 10_000, codec: 'wav', channels: 2, sampleRate: 48000 };
     }
     const cue = sampleShow.cues.opening!; if (cue.type !== 'audio') throw new Error('Sample changed.');
     const show: Show = { ...sampleShow, media, cues: { first: { ...cue, id: 'first', mediaAssetId: 'asset-0', trimOutMs: 10_000 } },
@@ -319,7 +319,7 @@ describe('streamed ZIP validation and complete portable manifests', () => {
     ]) { const changed = bytes.slice(); mutate(new DataView(changed.buffer)); await expect(inspectStoredZip(reader(changed))).rejects.toThrow(); }
   });
   it('exports every visual/rule/settings field but excludes secrets and source-device identities, then validates domain references', () => {
-    const show: Show = { ...sampleShow, schemaVersion: 2, visualAssets: { cover: { id: 'cover', kind: 'image', bytes: 4, checksumSha256: '3'.repeat(64), localUri: 'file:///app/cover.png', mimeType: 'image/png', width: 10, height: 20 } },
+    const show: Show = { ...sampleShow, schemaVersion: 2, fallbackVisualAssetId: 'cover', visualAssets: { cover: { id: 'cover', kind: 'image', bytes: 4, checksumSha256: '3'.repeat(64), localUri: 'file:///app/cover.png', mimeType: 'image/png', width: 10, height: 20 } },
       voiceRules: [{ id: 'rule', phrases: ['banana'], locale: 'he', enabled: true, action: { type: 'GO' }, delayMs: 0 }] };
     const profiles = sampleControllerProfiles.map((profile) => ({ ...profile, bindings: profile.bindings.map((binding) => ({ ...binding, adapterId: 'flic', deviceId: 'private-device' })) }));
     const manifest = makeLibraryManifest([show], profiles, { ...DEFAULT_LIBRARY_SETTINGS, secretKey: 'private-key' } as typeof DEFAULT_LIBRARY_SETTINGS, show.id, 'set-main', 'export');

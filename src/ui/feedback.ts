@@ -9,7 +9,9 @@ export interface TaskFeedback extends TaskMessage { readonly id: number; /** Whe
  * A notice covers part of the screen, so a task shows one only when it says something the screen does not:
  * pass `message`, or `describe` when the words depend on the result. Without either it finishes quietly.
  */
-export interface FeedbackOptions { readonly message?: MessageKey; readonly values?: TranslationValues; readonly describe?: (result: unknown) => TaskMessage | null; readonly undo?: (() => Promise<unknown>) | undefined; readonly silent?: boolean }
+export interface FeedbackOptions { readonly message?: MessageKey; readonly values?: TranslationValues; readonly describe?: (result: unknown) => TaskMessage | null; readonly undo?: (() => Promise<unknown>) | undefined; readonly silent?: boolean
+  /** Work that only waits, for example for a download. It never closes a key or keeps a show from starting. */
+  readonly background?: boolean }
 export interface TaskFailure { readonly detail: string; readonly busy: boolean; readonly retry: () => void; readonly dismiss?: (() => void) | undefined }
 export const FeedbackContext = createContext<{ feedback: TaskFeedback | null; dismiss: () => void; undo: () => void; failure?: TaskFailure | null }>({ feedback: null, dismiss: () => undefined, undo: () => undefined })
 export const useTaskFeedback = () => useContext(FeedbackContext)
@@ -26,10 +28,13 @@ export function taskRetryKey(error: string): MessageKey {
 }
 /** Short stage wording: a call or muted media ends by itself; anything else needs Recovery. */
 export function interruptionHint(error: string): MessageKey {
-  return ['use.audio.interrupted', 'use.audio.suppressed'].includes(operationErrorKey(error)) ? 'interrupt.waiting' : 'interrupt.failed'
+  if (['use.audio.interrupted', 'use.audio.suppressed'].includes(operationErrorKey(error))) return 'interrupt.waiting'
+  // These two come from the phone, before anyone tried anything. Only a refused attempt is called one.
+  return /^ROUTE_CHANGE\b/.test(error) ? 'run.routeWarning' : /^PLAYBACK_FAULT\b/.test(error) ? 'run.playbackWarning' : 'interrupt.failed'
 }
 export function operationErrorKey(error: string): MessageKey {
   if (isCommittedRestoreReloadRequired(error)) return 'backup.reopenHelp'
+  if (/^LIBRARY_DAMAGED\b/.test(error)) return 'error.libraryDamaged'
   if (/TRANSITION_REFUSED|RECOVERABLE_REFUSAL/.test(error)) return 'practice.transitionRefused'
   if (/TRANSPORT_FAILED/.test(error)) return 'background.transportFailed'
   if (/SYSTEM_AUDIO_SUPPRESSED|system_media_muted|dnd_filter_changed/.test(error)) return 'use.audio.suppressed'
@@ -51,9 +56,9 @@ export function operationErrorKey(error: string): MessageKey {
   if (/DOWNLOAD_INTERRUPTED/.test(error)) return 'error.downloadInterrupted'
   if (/DOWNLOAD_TARGET_MISSING/.test(error)) return 'finder.targetMissing'
   if (/DOWNLOAD_/.test(error)) return 'error.downloadFailed'
-  if (/MUSIC_AI_KEY/.test(error)) return 'error.musicKey'
-  if (/MUSIC_AI_QUOTA/.test(error)) return 'error.musicQuota'
-  if (/MUSIC_AI_OFFLINE/.test(error)) return 'error.musicOffline'
+  if (/MUSIC_AI_KEY|^Configure your \w+ API key|^\w+ key or account access failed/.test(error)) return 'error.musicKey'
+  if (/MUSIC_AI_QUOTA|^\w+ quota or rate limit failed/.test(error)) return 'error.musicQuota'
+  if (/MUSIC_AI_OFFLINE|^Offline: \w+ could not be reached/.test(error)) return 'error.musicOffline'
   if (/MUSIC_(AI_INVALID|AI_FAILED|ROUTINE_INVALID)/.test(error)) return 'error.musicInvalid'
   if (/CAPACITY_REFUSAL/.test(error)) return 'run.capacityWarning'
   if (/ROUTE_CHANGE/.test(error)) return 'run.routeWarning'

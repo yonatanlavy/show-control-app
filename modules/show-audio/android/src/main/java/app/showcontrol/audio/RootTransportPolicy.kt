@@ -53,8 +53,9 @@ internal fun rootFutureCapacity(independentVoices: Int, independentReservations:
 
 internal enum class RootAdmissionPhase { PREPARING, READY, FADING, COMMITTED, REFUSED, CANCELLED }
 
+/** A crossfade starts the next song on its own time. Otherwise it follows as soon as the old one is gone, also when that one ended before its fade did. */
 internal fun rootExitReady(delayElapsed: Boolean, overlapping: Boolean, outgoingVoices: Int): Boolean =
-  outgoingVoices >= 0 && delayElapsed && (overlapping || outgoingVoices == 0)
+  if (overlapping) delayElapsed && outgoingVoices >= 0 else outgoingVoices == 0
 
 /** Pure command-queue policy. The engine owns and releases the actual resources. */
 internal class RootAdmissionGate(

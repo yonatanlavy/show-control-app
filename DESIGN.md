@@ -138,6 +138,7 @@ Two weights: 400 for sentences, 600 for names, headings and keys. There is no bo
 | `coverHero` | 200 | Cover band of the current show |
 | `coverPoster` | 232 | Welcome art |
 | `go` | 104 | GO |
+| `goTall` | 128 | GO in simple mode, where fewer keys stand around it |
 | `goCompact` | 96 | GO on a short or sideways screen |
 | `contentMax` | 720 | Widest column on a tablet |
 <!-- /tokens:size -->
@@ -238,6 +239,7 @@ Use these. If a screen needs something they cannot do, extend the component, not
 | Short work under way | `QuietProgress` | primitives |
 | What happens between two songs | `TransitionGap`, `TransitionPicker` | SongTransition |
 | A song, playlist or show picture | `CoverTile` | primitives |
+| Less on a screen, nothing gone | `useSimpleMode` | simple-mode |
 
 ### Keys
 
@@ -248,7 +250,7 @@ Use these. If a screen needs something they cannot do, extend the component, not
 | Words only (`ghost`) | none | `text` | 48 | pill |
 | Stop or delete (`danger`) | `dangerSurface` | `danger` | 48 | pill |
 | Stage tool (`tool`) | `surface` | `text` | 56 | pill |
-| GO (`go`) | `go` | `goInk` | 104, never under 96 | 36 |
+| GO (`go`) | `go` | `goInk` | 104, 128 in simple mode, never under 96 | 36 |
 
 States, the same for every key:
 
@@ -264,9 +266,13 @@ A song row is number, cover (56), name in `label`, facts in `caption`, and one r
 
 A song has one number. Where its place is shown, a file number that says the same is left out of the name (`songTitle`): "01 Walk-in" in place 1 reads "Walk-in". A number that differs from the place stays, and speech always gets the saved name.
 
+In simple mode the whole row is the only key: number, cover, name, length, chevron. There is a line between two songs only where the next one starts by itself or a song loops, because waiting for GO is what every song does.
+
 A held song can be carried to another place (`CollectionViewport` with `onMove`). The same move is in the song's menu and in its spoken actions, and it can be undone.
 
 A row that opens something ends in a chevron. A row that is chosen ends in a check in the accent color. A row never has both.
+
+A closed row says what it holds, so nobody has to open it to know ("The whole song, 1:00", "Hits, audience screen, voice, color"). It never hides a warning: what is wrong inside is said on the row.
 
 ### Groups, notices and badges
 
@@ -296,7 +302,7 @@ A `surface` from the bottom edge, 28 dp top corners, a small handle, a `heading`
 
 ### The bar at the bottom
 
-Shows, Playlist, Run, More. The current one is `text`, the others `textSubtle`, with no pill behind them. A hairline separates the bar from the page. A screen's fixed keys sit directly above it.
+Shows, Playlist, Run, More. The current one is `text`, the others `textSubtle`, with no pill behind them. A hairline separates the bar from the page. A screen's fixed keys sit directly above it. Simple mode has Shows, Playlist and More, because a show starts from its playlist.
 
 ## 9. The stage
 
@@ -324,6 +330,17 @@ Run is the reason for everything else. It has its own rules, and they win.
 - Clocks and progress run left to right in every language.
 - **Rehearsal is the same stage.** `StageKeys` lays out both, so Back, Fade out all, GO and Pause have one place each. Rehearsal puts −10 s and +10 s where Run has Touch guard and Blackout.
 - **Songs** is the list during a show. A tap marks a song and changes nothing, one key gets it ready and returns to the stage. Stop all and Fade all never scroll. Ending a running show asks twice. After a call or a fault the same page is called Recovery and leads with the way back.
+
+### The simple stage
+
+The app opens in simple mode (`docs/simple-mode.md`). Its stage is the same room with fewer things in it, and the same rules hold.
+
+- **One picture, one name, one clock, one light.** The cover is the size the free room allows (`stageCover`), the name and the clock sit under it in the middle, and GO grows to `goTall`. On a short or sideways screen the cover steps beside the name.
+- **House lights:** the cover and the clock are at full light only while a song plays. Before GO, in a pause and after Fade out all they wait at `opacity.disabled` and in `textMuted`, so one look from the side tells whether the room should hear something. The change is immediate, with no fade.
+- **Each fact is said once.** The next song is named on GO. Under the clock there is one line for what will happen by itself and one for a warning, in a place that is always kept.
+- **More** opens four keys over the cover, which goes to half light under them. The name, the clock and every key stay where they are. End show turns that row into its question, with the way on under the finger and the way out on the other side.
+- **The end** is three of the show's own covers and one light key.
+- Neighbouring songs never wear the same drawn cover (`neighbourCovers`), so the picture changes when the song does.
 
 ## 10. Hebrew, Arabic and other languages
 

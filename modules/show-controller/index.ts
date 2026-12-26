@@ -149,7 +149,8 @@ export default {
     const stale = options.staleQueueMaxAgeMs
     return required().configure(stale !== undefined && Number.isFinite(stale) ? stale : 15_000, options.background ?? true)
   },
-  configureProfile: (profile: ControllerProfile) => required().configureProfile(JSON.stringify(profile)),
+  /** `locale` is the language of the app, for the notification Android shows while the remote is in use. */
+  configureProfile: (profile: ControllerProfile, locale?: string) => required().configureProfile(JSON.stringify(locale ? { ...profile, locale } : profile)),
   start: () => required().start(),
   stop: () => required().stop(),
   health: () => required().health(),

@@ -13,6 +13,9 @@ export type PlaybackReadout = {
 
 const unknown: PlaybackReadout = Object.freeze({ kind: 'unknown', positionMs: null, durationMs: null, elapsedMs: null, remainingMs: null, fraction: null })
 
+/** Time left is the whole minus what was played, so the two always add up to one length. Dividing each by the speed makes a whole second flicker. */
+const realTime = (positionMs: number, durationMs: number, rate: number) => { const elapsedMs = positionMs / rate; return { elapsedMs, remainingMs: Math.max(0, durationMs / rate - elapsedMs) } }
+
 /** A read-only projection: metadata can describe a prepared pass, never audible position. */
 export function playbackReadout(state: ShowSessionState): PlaybackReadout {
   if (state.nativeSessionPending || !state.snapshot || !['ready', 'stopped', 'running', 'paused', 'fading'].includes(state.phase)) return unknown
@@ -28,7 +31,7 @@ export function playbackReadout(state: ShowSessionState): PlaybackReadout {
   if (['running', 'paused', 'fading'].includes(state.phase) && state.mainSequenceVoiceCount !== 0 && state.activeVoiceCount > 0 && state.currentCueId === cueId && state.progressCueId === cueId &&
       position !== null && duration !== null && Number.isFinite(position) && Number.isFinite(duration) && position >= 0 && duration > 0) {
     const bounded = Math.min(position, duration)
-    return { kind: 'measured', positionMs: bounded, durationMs: duration, elapsedMs: bounded / rate, remainingMs: (duration - bounded) / rate, fraction: bounded / duration }
+    return { kind: 'measured', positionMs: bounded, durationMs: duration, ...realTime(bounded, duration, rate), fraction: bounded / duration }
   }
 
   // A retained legacy current cue may have finished. Do not invent its final
@@ -44,5 +47,5 @@ export function playbackReadout(state: ShowSessionState): PlaybackReadout {
   // After an interruption GO continues inside this cue, so the clocks start there too.
   const resume = state.resumePoint?.cueId === cueId ? state.resumePoint.positionMs : null
   const start = resume !== null && resume > 0 && resume < playable ? resume : 0
-  return { kind: 'prepared', positionMs: start, durationMs: playable, elapsedMs: start / rate, remainingMs: (playable - start) / rate, fraction: start / playable }
+  return { kind: 'prepared', positionMs: start, durationMs: playable, ...realTime(start, playable, rate), fraction: start / playable }
 }

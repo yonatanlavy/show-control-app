@@ -45,7 +45,8 @@ jest.mock('../BackgroundReliabilityPanel', () => ({ BackgroundReliabilityPanel: 
 jest.mock('../QuietModeControl', () => ({ QuietModeControl: () => null }))
 function LocaleSelection({ locale }: { locale: Locale }) { const { setLocale } = useI18n(); useEffect(() => setLocale(locale), [locale, setLocale]); return null }
 function view(child: React.ReactNode, locale: Locale = 'en') { return <SafeAreaInsetsContext.Provider value={{ top: 0, bottom: 0, left: 0, right: 0 }}><I18nProvider><LocaleSelection locale={locale} />{child}</I18nProvider></SafeAreaInsetsContext.Provider> }
-function actionName(binding: ControllerBinding, locale: Locale = 'en') { const action = messages[locale][`command.${binding.command.type}`]; return 'cueId' in binding.command ? messages[locale]['remote.actionTarget'].replace('{action}', action).replace('{name}', sampleShow.cues[binding.command.cueId]?.name ?? binding.command.cueId) : action }
+const ownOrder = (name: string, locale: Locale) => locale === 'he' || locale === 'ar' ? `\u2068${name}\u2069` : name
+function actionName(binding: ControllerBinding, locale: Locale = 'en') { const action = messages[locale][`command.${binding.command.type}`]; return 'cueId' in binding.command ? messages[locale]['remote.actionTarget'].replace('{action}', action).replace('{name}', ownOrder(sampleShow.cues[binding.command.cueId]?.name ?? binding.command.cueId, locale)) : action }
 function removeName(binding: ControllerBinding, locale: Locale = 'en') {
   const button = messages[locale]['remote.button'].replace('{key}', `\u2066${binding.inputKey}\u2069`)
   const source = messages[locale]['remote.bindingSource'].replace('{adapter}', binding.adapterId === undefined ? messages[locale]['remote.anyAdapter'] : `\u2066${binding.adapterId}\u2069`).replace('{device}', binding.deviceId === undefined ? messages[locale]['remote.anyDevice'] : `\u2066${binding.deviceId}\u2069`)

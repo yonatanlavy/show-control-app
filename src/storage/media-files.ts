@@ -4,7 +4,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import ShowAudio from '../../modules/show-audio';
 import type { MediaAsset } from '../domain';
 import type { MediaCommitResult, MediaImportPort, PickedMedia, ProbedMedia } from './contracts';
-import type { ZipReader, ZipWriter } from './zip';
+import { ZIP_LIMITS, type ZipReader, type ZipWriter } from './zip';
 import { compareFileNames } from '../library/names';
 
 let activeFileJobs = 0;
@@ -22,10 +22,12 @@ export function beginFileJob(): () => void {
   return () => { if (!finished) { finished = true; activeFileJobs -= 1; } };
 }
 const uuid = '[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}';
-/** Only old, source-owned temporary paths. Canonical media, recovery and ZIPs are never swept. */
-export function cleanupAbandonedStaging(now = Date.now(), canClean: () => boolean = () => true): number {
+/** Temporary files from before this moment belong to a run of the app that ended in the middle of its work. */
+const openedAt = Date.now();
+/** Only source-owned temporary paths of an earlier run. Canonical media, recovery and ZIPs are never swept. */
+export function cleanupAbandonedStaging(cutoff = openedAt, canClean: () => boolean = () => true): number {
   if (activeFileJobs || activeStaging.size || !canClean()) return 0;
-  let removed = 0; const cutoff = now - 24 * 60 * 60 * 1000;
+  let removed = 0;
   const old = (entry: File | Directory) => { const modified = entry.info().modificationTime; return typeof modified === 'number' && Number.isFinite(modified) && modified > 0 && modified < cutoff; };
   for (const name of ['staging', 'backups']) {
     const directory = new Directory(libraryDirectory(), name);
@@ -44,13 +46,13 @@ export function cleanupAbandonedStaging(now = Date.now(), canClean: () => boolea
   return removed;
 }
 function abandonedBackupTree(directory: Directory, old: (entry: File | Directory) => boolean): boolean {
-  let count = 0;
+  let count = 0; const most = ZIP_LIMITS.maxFiles + 2;
   for (const entry of directory.list()) {
-    if (++count > 503 || !old(entry)) return false;
+    if (++count > most || !old(entry)) return false;
     if (entry instanceof File) { if (entry.name !== 'archive.zip') return false; }
     else {
       if (!['media', 'visuals'].includes(entry.name)) return false;
-      for (const payload of entry.list()) if (++count > 503 || !(payload instanceof File) || !/^[a-f0-9]{64}\.[a-z0-9]{1,8}$/.test(payload.name) || !old(payload)) return false;
+      for (const payload of entry.list()) if (++count > most || !(payload instanceof File) || !/^[a-f0-9]{64}\.[a-z0-9]{1,8}$/.test(payload.name) || !old(payload)) return false;
     }
   }
   return true;
@@ -60,6 +62,7 @@ export const libraryDirectory = () => new Directory(Paths.document, 'show-contro
 export function ensureLibraryDirectories(): void {
   for (const name of ['', 'media', 'visuals', 'staging', 'backups', 'recovery']) new Directory(libraryDirectory(), name).create({ intermediates: true, idempotent: true });
 }
+export function libraryDatabaseBytes(): number { const file = new File(libraryDirectory(), 'library.db'); return file.exists ? file.size : 0; }
 export function requireFreeSpace(bytes: number): void {
   const free = Paths.availableDiskSpace;
   if (!Number.isSafeInteger(bytes) || bytes < 0 || !Number.isFinite(free) || free < bytes + 32_000_000) throw new Error('Not enough free storage to complete this operation safely.');
@@ -78,12 +81,34 @@ export async function pickMediaFiles(type: string | string[]): Promise<readonly 
   if (!result.assets.length) throw new Error('The picker did not return a file.');
   return result.assets.map(pickedMedia).sort((a, b) => compareFileNames(a.displayName, b.displayName));
 }
+const pickerCopies = () => new Directory(Paths.cache, 'DocumentPicker');
+/** The picker hands over its own full-size copy in the cache. Once the library holds the file, that copy only fills the phone. */
+export function releasePickedCopy(uri: string): void {
+  try {
+    const prefix = pickerCopies().uri.replace(/\/$/, '') + '/';
+    if (!uri.startsWith(prefix) || !/^[^/]+$/.test(uri.slice(prefix.length))) return;
+    const copy = new File(uri); if (copy.exists) copy.delete();
+  } catch { /* The phone clears its cache itself when it runs low. */ }
+}
+let pickerCopiesSwept = false;
+/** Copies from an earlier run: nothing can ask for them any more. */
+export function sweepPickedCopies(): void {
+  if (pickerCopiesSwept) return;
+  pickerCopiesSwept = true; const directory = pickerCopies();
+  if (directory.exists) for (const entry of directory.list()) releasePickedCopy(entry.uri);
+}
 function pickedMedia(asset: DocumentPicker.DocumentPickerAsset): PickedMedia {
   // Providers report an unknown size as null or 0. That declares nothing; the staged copy is still measured.
   const size: unknown = asset.size; const mimeType: unknown = asset.mimeType;
   return { sourceUri: asset.uri, displayName: asset.name, ...(typeof size === 'number' && Number.isSafeInteger(size) && size > 0 ? { declaredBytes: size } : {}), ...(typeof mimeType === 'string' && mimeType ? { mimeType } : {}) };
 }
+/** How often each library file was handed to a job since the app opened: one that another job also got is never taken back. */
+const handedOut = new Map<string, number>();
 export class ExpoMediaFiles implements MediaImportPort {
+  /** Files that were not in the library before this job. */
+  private readonly added = new Map<string, string>();
+  /** Checksums this job already took of its own temporary files. Reading a long recording again takes seconds. */
+  private readonly measured = new Map<string, string>();
   constructor(private readonly commitGuard?: () => void) {}
   async stage(sourceUri: string): Promise<{ uri: string; bytes: number }> {
     if (!/^(file|content):\/\//.test(sourceUri)) throw new Error('Only local file selections can be imported.');
@@ -111,14 +136,18 @@ export class ExpoMediaFiles implements MediaImportPort {
     }
   }
   probe(uri: string): Promise<ProbedMedia> { return ShowAudio.probeMedia(uri); }
-  sha256(uri: string): Promise<string> { return ShowAudio.sha256File(uri); }
+  async sha256(uri: string): Promise<string> {
+    const checksum = await ShowAudio.sha256File(uri);
+    if (uri.startsWith(new Directory(libraryDirectory(), 'staging').uri)) this.measured.set(uri, checksum);
+    return checksum;
+  }
   async reuseExisting(asset: MediaAsset, stagedUri: string): Promise<MediaAsset> {
     const prefix = libraryDirectory().uri.replace(/\/$/, '') + '/';
     const managedName = asset.localUri.startsWith(prefix) ? asset.localUri.slice(prefix.length) : '';
     if (!/^media\/[a-f0-9]{64}\.[a-z0-9]{1,8}$/.test(managedName) ||
         managedName.split('/')[1]?.split('.')[0] !== asset.checksumSha256) throw new Error('Shared media location is invalid.');
     const file = new File(asset.localUri);
-    if (file.exists && file.size === asset.bytes && await this.sha256(file.uri) === asset.checksumSha256) return asset;
+    if (file.exists && file.size === asset.bytes && await this.sha256(file.uri) === asset.checksumSha256) { this.handOut(asset.localUri); return asset; }
     // Promotion also repairs an interrupted or damaged canonical copy, retaining
     // the original in recovery and leaving picker files untouched.
     const repaired = await this.commit(stagedUri, managedName);
@@ -126,9 +155,23 @@ export class ExpoMediaFiles implements MediaImportPort {
       throw new Error('Shared media repair failed integrity verification.');
     return asset;
   }
+  private handOut(uri: string): void { handedOut.set(uri, (handedOut.get(uri) ?? 0) + 1); }
   async commit(stagedUri: string, managedName: string): Promise<MediaCommitResult> {
+    const committed = await this.promote(stagedUri, managedName);
+    this.handOut(committed.uri); if (committed.created) this.added.set(committed.uri, committed.checksumSha256);
+    return committed;
+  }
+  /** After a failed or cancelled job: remove the files it added that no saved show uses, so they cannot fill the phone unseen. */
+  async takeBack(inUse: (checksum: string) => Promise<boolean>): Promise<void> {
+    for (const [uri, checksum] of this.added) try {
+      if (handedOut.get(uri) !== 1 || await inUse(checksum) || handedOut.get(uri) !== 1) continue;
+      const file = new File(uri); if (file.exists) file.delete(); handedOut.delete(uri);
+    } catch { /* A leftover costs room, never a show. The job's own error is the one to report. */ }
+    this.added.clear();
+  }
+  private async promote(stagedUri: string, managedName: string): Promise<MediaCommitResult> {
     if (!/^(media|visuals)\/[a-f0-9]{64}\.[a-z0-9]{1,8}$/.test(managedName)) throw new Error('Managed file name is invalid.');
-    const source = new File(stagedUri); const bytes = source.size; const checksum = await this.sha256(stagedUri);
+    const source = new File(stagedUri); const bytes = source.size; const checksum = this.measured.get(stagedUri) ?? await this.sha256(stagedUri);
     if (managedName.split('/')[1]?.split('.')[0] !== checksum) throw new Error('Managed file checksum does not match its name.');
     const target = new File(libraryDirectory(), managedName);
     const verified = async () => target.exists && target.size === bytes && await this.sha256(target.uri) === checksum;
@@ -164,21 +207,22 @@ export class ExpoMediaFiles implements MediaImportPort {
           if (damagedUri && !original.exists) await new File(damagedUri).move(original).catch(() => undefined);
           throw error;
         }
+        // The verified copy was only renamed: its bytes cannot have changed since.
         const promoted = new File(libraryDirectory(), managedName);
-        if (promoted.size !== bytes || await this.sha256(promoted.uri) !== checksum) throw new Error('The managed copy failed integrity verification.');
+        if (promoted.size !== bytes) throw new Error('The managed copy failed integrity verification.');
         return { uri: promoted.uri, bytes, checksumSha256: checksum, managedName, created, ownership: 'app-owned' };
       });
     } finally {
       try { const temporary = new File(pendingUri); if (temporary.exists) temporary.delete(); }
       catch { /* A redundant temporary file must not fail completed promotion or mask its error. */ }
-      finally { activeStaging.delete(pendingUri); }
+      finally { activeStaging.delete(pendingUri); this.measured.delete(pendingUri); }
     }
   }
   async remove(uri: string): Promise<void> {
     // Import cleanup cannot remove canonical assets or arbitrary caller paths.
     const stagingPrefix = new Directory(libraryDirectory(), 'staging').uri.replace(/\/$/, '') + '/';
     if (!uri.startsWith(stagingPrefix) || !new RegExp(`^${uuid}\\.stage$`).test(uri.slice(stagingPrefix.length))) throw new Error('Only staged files may be removed by import cleanup.');
-    try { const file = new File(uri); if (file.exists) file.delete(); } finally { activeStaging.delete(uri); }
+    try { const file = new File(uri); if (file.exists) file.delete(); } finally { activeStaging.delete(uri); this.measured.delete(uri); }
   }
 }
 export function fileReader(file: File): ZipReader {

@@ -41,6 +41,30 @@ describe('a press with nothing to do', () => {
     expect(always).toBeGreaterThan(0)
     expect(context.indexOf('throw error(')).toBeGreaterThan(always)
   })
+  it('is a dropped Hit on iPhone when Pause was pressed just before it, from the screen or a remote', () => {
+    const screen = between(ios, 'case "TRIGGER_CUE", "TRIGGER_GROUP", "TRIGGER_HIT":', 'case "PAUSE":')
+    const dropped = screen.indexOf('if type == "TRIGGER_HIT", transportMode == "oms", safetyState == .normal, paused { return }')
+    expect(dropped).toBeGreaterThan(0); expect(screen.indexOf('fault(')).toBeGreaterThan(dropped)
+    const remote = between(between(ios, 'private func executeSemantic(', 'private func validateSemanticContext('), 'case "TRIGGER_HIT":', 'case "PAUSE":')
+    const refused = remote.indexOf('if transportMode == "oms", paused { throw recoverableRefusal() }')
+    expect(refused).toBeGreaterThan(0); expect(remote.indexOf('trigger(id,')).toBeGreaterThan(refused)
+  })
+  it('is a jump in an iPhone rehearsal after the song has ended', () => {
+    const seek = between(ios, 'private func seek(_ command:', '// MARK: - Scheduling and selection')
+    expect(seek).toContain('if transportMode != "oms" { fault("SEEK_TARGET_INACTIVE", "The requested rehearsal cue is not active.") }')
+    expect(seek.split('SEEK_TARGET_INACTIVE')).toHaveLength(2)
+  })
+  it('is one effect too many on iPhone, which never says that the next song was refused', () => {
+    const refusal = between(ios, 'private func capacityRefusal(', '// MARK: - Gain, progress, pause, and seek')
+    expect(refusal).toContain('"type": "CAPACITY_REFUSAL"')
+    expect(refusal).toContain('if transportMode != "oms" { emitRootRefusal("CAPACITY_REFUSAL"'); expect(refusal.split('emitRootRefusal(')).toHaveLength(2)
+  })
+  it('is an effect whose file cannot be opened on iPhone, while its song plays on', () => {
+    const start = between(ios, 'private func startAudio(', 'private func scheduleVoice(')
+    expect(start).toContain('if transportMode == "oms", !previewMode, !(mainSequence ?? mainTransport) { emit(["type": "TRANSITION_REFUSED", "code": "DECODE_FAILED", "message": validationError.localizedDescription, "cueId": cueId, "mainTransport": false]) }')
+    // The refused start is not acknowledged, and a remote gets a refusal instead of a fault.
+    expect(between(between(ios, 'private func executeSemantic(', 'private func validateSemanticContext('), 'case "TRIGGER_HIT":', 'case "PAUSE":')).toContain('trigger(id, allowGroup: true, suppressAutoFollow: true, mainTransport: false) else { throw recoverableRefusal() }')
+  })
   it('never locks an Android show from a remote, speech or the screen', () => {
     expect(between(android, 'private fun startSelectedOms(', 'private fun advanceOms(')).toContain('val id = show.cueOrder.getOrNull(selectedIndex) ?: return')
     expect(between(android, 'internal fun dispatchSemantic(', 'private fun executeSemantic(')).not.toContain('emitFault')

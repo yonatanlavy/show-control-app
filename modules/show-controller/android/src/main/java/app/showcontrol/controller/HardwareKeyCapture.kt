@@ -78,8 +78,8 @@ internal class HardwareKeyCapture {
             return true
           }
           if (!listening || !isExternalDevice(device) || isMediaKey(event.keyCode) || event.action !in setOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) return original.dispatchKeyEvent(event)
-          val key = KeyEvent.keyCodeToString(event.keyCode)
           val deviceId = device?.descriptor ?: return original.dispatchKeyEvent(event)
+          val key = keyName(event, deviceId)
           textEditing = editorFocused(activity.currentFocus)
           val consumed = forwardGenericInput(deviceId, key, if (event.action == KeyEvent.ACTION_DOWN) "down" else "up", event.repeatCount > 0)
           return consumed || original.dispatchKeyEvent(event)
@@ -122,6 +122,17 @@ internal class HardwareKeyCapture {
   /** Bridge callers use the UI-maintained boolean without queueing transport. */
   fun forwardGenericInput(deviceId: String, inputKey: String, phase: String, reportedRepeat: Boolean): Boolean =
     ShowControllerRuntime.forwardGenericInput(deviceId, inputKey, phase, reportedRepeat, !lifetime.isAttached() || window == null || textEditing)
+
+  /**
+   * Android has no name for some keys, like F13 to F24 on many programmable pedals, and calls them all unknown: GO and panic
+   * would be one button. Their scan code tells them apart. One that was saved before that keeps working until it is learned again.
+   */
+  private fun keyName(event: KeyEvent, deviceId: String): String {
+    val name = KeyEvent.keyCodeToString(event.keyCode)
+    if (event.keyCode != KeyEvent.KEYCODE_UNKNOWN || event.scanCode == 0) return name
+    val exact = "${name}_${event.scanCode}"
+    return if (!ShowControllerRuntime.isLearning() && ShowControllerRuntime.hasGenericBinding(deviceId, name) && !ShowControllerRuntime.hasGenericBinding(deviceId, exact)) name else exact
+  }
 
   private fun editorFocused(view: View?): Boolean = try { view?.onCheckIsTextEditor() == true } catch (_: Exception) { true }
 

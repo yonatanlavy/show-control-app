@@ -10,11 +10,25 @@ import android.os.Looper
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 
 /** Expo bridge only. Playback ownership stays in [ShowAudioService]. */
 class ShowAudioModule : Module() {
   @Volatile private var emitterActive = true
   private val engineEmitter: (Map<String, Any?>) -> Unit = ::emit
+  private val files = Executors.newSingleThreadExecutor()
+  /** A picture never keeps an import or a check of a file waiting, and the one on the screen never waits for one that is drawn ahead. */
+  private val waves = Executors.newFixedThreadPool(2)
+
+  /**
+   * Drawing the wave of a long song or checking a big file takes seconds. Expo runs the functions of every module one after another on one queue, so
+   * there every press on the screen, Fade out all too, would wait for it. The words of a failure are the ones Expo gives: the app reads them.
+   */
+  private fun readFile(name: String, promise: Promise, lane: Executor = files, work: (Context) -> Any) = lane.execute {
+    try { promise.resolve(work(requireNotNull(appContext.reactContext).applicationContext)) }
+    catch (error: Throwable) { promise.reject("ERR_AUDIO_FILE", "Call to function 'ShowAudio.$name' has been rejected.\n→ Caused by: ${error.localizedMessage ?: error}", error) }
+  }
 
   override fun definition() = ModuleDefinition {
     Name("ShowAudio")
@@ -23,7 +37,7 @@ class ShowAudioModule : Module() {
       // A previous process may have died while its show kept the phone quiet.
       appContext.reactContext?.applicationContext?.let { context -> Thread({ ShowQuietMode.releaseAbandoned(context) }, "ShowQuietModeCleanup").start() }
     }
-    OnDestroy { emitterActive = false; ShowAudioRuntime.unbindEmitter(engineEmitter) }
+    OnDestroy { emitterActive = false; ShowAudioRuntime.unbindEmitter(engineEmitter); files.shutdown(); waves.shutdown() }
 
     AsyncFunction("prepare") { snapshotJson: String, promise: Promise ->
       val context = appContext.reactContext?.applicationContext
@@ -75,9 +89,9 @@ class ShowAudioModule : Module() {
       ShowAudioRuntime.openBackgroundSettings(appContext.currentActivity, target, { promise.resolve(it) }, { code, message -> promise.reject(code, message, null) })
     }
     AsyncFunction("dispatchSemantic") { json: String, promise: Promise -> ShowAudioRuntime.semantic(json, { promise.resolve(null) }, { code, message -> promise.reject(code, message, null) }) }
-    AsyncFunction("probeMedia") { uri: String -> AudioFileTools.probe(requireNotNull(appContext.reactContext).applicationContext, uri) }
-    AsyncFunction("sha256File") { uri: String -> AudioFileTools.hash(requireNotNull(appContext.reactContext).applicationContext, uri) }
-    AsyncFunction("waveform") { uri: String, buckets: Int -> AudioFileTools.waveform(requireNotNull(appContext.reactContext).applicationContext, uri, buckets) }
+    AsyncFunction("probeMedia") { uri: String, promise: Promise -> readFile("probeMedia", promise) { AudioFileTools.probe(it, uri) } }
+    AsyncFunction("sha256File") { uri: String, promise: Promise -> readFile("sha256File", promise) { AudioFileTools.hash(it, uri) } }
+    AsyncFunction("waveform") { uri: String, buckets: Int, promise: Promise -> readFile("waveform", promise, waves) { AudioFileTools.waveform(it, uri, buckets) } }
     AsyncFunction("previewCue") { json: String, positionMs: Double, initialPaused: Boolean, promise: Promise -> ShowAudioRuntime.preview(requireNotNull(appContext.reactContext).applicationContext, json, positionMs.toLong(), initialPaused, engineEmitter, { promise.resolve(null) }, { code, message -> promise.reject(code, message, null) }) }
     AsyncFunction("seekPreview") { positionMs: Double, promise: Promise -> ShowAudioRuntime.seekPreview(positionMs.toLong(), { promise.resolve(null) }, { code, message -> promise.reject(code, message, null) }) }
     AsyncFunction("pausePreview") { promise: Promise -> ShowAudioRuntime.setPreviewPaused(true, { promise.resolve(null) }, { code, message -> promise.reject(code, message, null) }) }
@@ -113,6 +127,9 @@ object ShowAudioRuntime {
   private var pendingPrepare: PendingPrepare? = null
   private data class PendingPreview(val json: String, val positionMs: Long, val initialPaused: Boolean, val resolve: () -> Unit, val reject: (String, String) -> Unit)
   private var pendingPreview: PendingPreview? = null
+  /** Every press on Listen or Stop makes an earlier Listen old. */
+  private var listenPress = 0L
+  private val waitingListens = mutableListOf<() -> Unit>()
   private var pendingDiagnosticTransport = false
   fun setDiagnosticTransport(context: Context, active: Boolean) {
     val attached = synchronized(lock) {
@@ -194,6 +211,7 @@ object ShowAudioRuntime {
 
   fun shutdown(resolve: () -> Unit, reject: (String, String) -> Unit) {
     val target = synchronized(lock) {
+      listenPress++
       val attached = service; val starting = startingService
       val cancelled = if (attached == null && starting == null) {
         val pending = pendingPrepare to pendingPreview
@@ -246,6 +264,7 @@ object ShowAudioRuntime {
   fun detach(detached: ShowAudioService) {
     val failure = synchronized(lock) {
       if (service === detached) service = null
+      waitingListens.forEach { main.post(it) }; waitingListens.clear()
       if (startingService !== detached) return@synchronized null
       startingService = null
       val failed = startupFailure ?: StartupFailure("SERVICE_START_FAILED", "The native audio service stopped before initialization completed.", pendingPrepare, pendingPreview)
@@ -319,25 +338,37 @@ object ShowAudioRuntime {
   fun semantic(json: String, resolve: () -> Unit, reject: (String, String) -> Unit) { synchronized(lock) { service }?.dispatchSemantic(json, resolve, reject) ?: reject("ENGINE_NOT_PREPARED", "Prepare the run first.") }
   fun preview(context: Context, json: String, positionMs: Long, initialPaused: Boolean, emitter: (Map<String, Any?>) -> Unit, resolve: () -> Unit, reject: (String, String) -> Unit) {
     val request = PendingPreview(json, positionMs, initialPaused, resolve, reject)
-    var refused = false; var shouldStart = false
+    var refused = false; var shouldStart = false; var press = 0L
     val attached = synchronized(lock) {
+      press = ++listenPress
       val current = service
       if (startupFailure != null || current == null && (pendingPrepare != null || pendingPreview != null)) refused = true
       else { this.emitter = emitter; if (current == null) { pendingPreview = request; shouldStart = startingService == null } }
       current
     }
     if (refused) { reject("OWNER_NOT_READY", "Audio preparation or shutdown is already in progress. Try again after it finishes."); return }
-    if (attached != null) attached.previewCue(json, positionMs, initialPaused, resolve, reject)
+    if (attached != null) attached.previewCue(json, positionMs, initialPaused, resolve) { code, message ->
+      if (code == "OWNER_SHUTTING_DOWN") listenAfter(attached, press, reject) { preview(context, json, positionMs, initialPaused, emitter, resolve, reject) } else reject(code, message)
+    }
     else if (shouldStart) try { context.startService(Intent(context, ShowAudioService::class.java)) } catch (error: Exception) {
       val current = synchronized(lock) { if (pendingPreview === request) { pendingPreview = null; true } else false }
       if (current) reject("PREVIEW_START_FAILED", error.message ?: "Could not start preview.")
     }
+  }
+  /** Stop and at once Listen again: the audition before is still closing, and the new one starts as soon as it is gone. */
+  private fun listenAfter(closing: ShowAudioService, press: Long, reject: (String, String) -> Unit, again: () -> Unit) {
+    val wanted = synchronized(lock) {
+      if (service === closing) { waitingListens += { listenAfter(closing, press, reject, again) }; return }
+      press == listenPress
+    }
+    if (wanted) again() else reject("PREVIEW_CANCELLED", "A later press on Listen or Stop took its place.")
   }
   fun seekPreview(positionMs: Long, resolve: () -> Unit, reject: (String, String) -> Unit) { synchronized(lock) { service }?.seekPreview(positionMs, resolve, reject) ?: reject("NO_PREVIEW", "No preview is playing.") }
   fun setPreviewPaused(paused: Boolean, resolve: () -> Unit, reject: (String, String) -> Unit) { synchronized(lock) { service }?.setPreviewPaused(paused, resolve, reject) ?: reject("NO_PREVIEW", "No preview is playing.") }
   fun setPreviewLevels(gainDb: Double, playbackRate: Double, resolve: (Boolean) -> Unit, reject: (String, String) -> Unit) { synchronized(lock) { service }?.setPreviewLevels(gainDb, playbackRate, resolve, reject) ?: resolve(false) }
   fun stopPreview(resolve: () -> Unit) {
     val target = synchronized(lock) {
+      listenPress++
       val attached = service
       val pending = pendingPreview
       val starting = startingService?.takeIf {

@@ -12,8 +12,9 @@ interface Answer { readonly show: string; readonly heard: string; readonly at: n
 const MAX_ANSWERS = 200
 const file = () => new File(Paths.document, 'show-control-rehearsed.json')
 const pendingFile = () => new File(Paths.document, 'show-control-rehearsed.json.tmp')
+// Moving the new answers over the old ones first removes the old file. If the phone stops there, the new file is complete.
 const fileStorage: RehearsalStorage = {
-  read: () => { const saved = file(); return saved.exists ? saved.textSync() : null },
+  read: () => { const saved = file(); if (saved.exists) return saved.textSync(); const pending = pendingFile(); return pending.exists ? pending.textSync() : null },
   write: (value) => { const pending = pendingFile(); pending.write(value); pending.moveSync(file(), { overwrite: true }) },
 }
 

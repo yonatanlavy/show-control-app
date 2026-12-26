@@ -8,6 +8,15 @@ export const copyDocument = <T>(value: T): T => JSON.parse(JSON.stringify(value)
 export function revised(show: Show, id: IdFactory, now: () => string): Show {
   return { ...copyDocument(show), schemaVersion: 2, revisionId: id(), updatedAt: now() };
 }
+/** What a change left alone stays the very same object, so that a page can see at once which of its hundred songs to draw again. */
+export function keepUnchanged(saved: Show | undefined, show: Show): Show {
+  if (!saved) return show;
+  const same = <T>(before: T | undefined, after: T): T => before !== undefined && JSON.stringify(before) === JSON.stringify(after) ? before : after;
+  const each = <T>(before: Readonly<Record<string, T>>, after: Readonly<Record<string, T>>): Readonly<Record<string, T>> =>
+    Object.fromEntries(Object.entries(after).map(([id, value]) => [id, same(Object.prototype.hasOwnProperty.call(before, id) ? before[id] : undefined, value)]));
+  return { ...show, cues: each(saved.cues, show.cues), media: each(saved.media, show.media), sets: show.sets.map((set) => same(saved.sets.find((candidate) => candidate.id === set.id), set)),
+    ...(show.visualAssets ? { visualAssets: each(saved.visualAssets ?? {}, show.visualAssets) } : {}) };
+}
 export function newShow(name: string, id: IdFactory, now: () => string, playlistName = name): Show {
   return { id: id(), revisionId: id(), name: checkedName(name), updatedAt: now(), schemaVersion: 2,
     sets: [{ id: id(), name: checkedName(playlistName), cueOrder: [], hitCueIds: [], transportMode: 'oms' }],
@@ -16,6 +25,10 @@ export function newShow(name: string, id: IdFactory, now: () => string, playlist
 export function newAudioCue(assetId: string, name: string, id: IdFactory): AudioCue {
   return { id: id(), type: 'audio', name: checkedName(name), tags: [], mediaAssetId: assetId,
     trimInMs: 0, ...SONG_DEFAULTS };
+}
+/** A sound shorter than its two fades is an effect, not music: under a song's soft start a 0.2 s hit never gets louder than a whisper. */
+export function fittingFades(cue: AudioCue, durationMs: number): AudioCue {
+  return cue.fadeInMs + cue.fadeOutMs < durationMs ? cue : { ...cue, fadeInMs: 0, fadeOutMs: Math.floor(durationMs / 10) };
 }
 export function editSet(show: Show, setId: string, edit: (set: ShowSet) => ShowSet): Show {
   if (!show.sets.some((set) => set.id === setId)) throw new Error('Set does not exist.');

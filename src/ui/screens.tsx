@@ -5,7 +5,7 @@ import { font, opacity, radius, size, space, themeColors, useThemeColors } from 
 import { useI18n, type MessageKey } from '../i18n'
 import { phoneLocale } from '../i18n/phone-locale'
 import { useApp } from './AppProvider'
-import { AppIcon } from './icons'
+import { AppIcon, type IconName } from './icons'
 import { ScreenIdentity, SectionLabel, showArtwork, StudioMasthead, StudioWelcome, ToolGrid } from './studio-components'
 import { compileRunSnapshot } from '../domain'
 import { readRunCheckpoint } from '../storage/run-checkpoint'
@@ -18,7 +18,12 @@ import { ControllerPreparationFallback, needsControllerPreparationFallback } fro
 import { useMounted } from './navigation'
 import { OperationStatus } from './library-screens'
 import { ShowIdentityContext, useShowIdentities } from './ShowIdentityContext'
-import { AppShell, AppText, Badge, Button, ChoiceChip, Disclosure, LeadIcon, SectionCard, SectionHeader, Segments, StatusBanner, Surface, TaskRow, uiStyles, useFocusRing, useWordBreakFallback, ValueSlider } from './primitives'
+import { SimpleNotice } from './SimpleNotice'
+import { useSimpleMode } from './simple-mode'
+import { useSettled } from './stage-keys'
+import { askForSongs } from './SongImport'
+import { playlistOverview } from './song-metadata'
+import { ActionPair, AppShell, AppText, BackLink, Badge, Button, ChoiceChip, CoverTile, Disclosure, LeadIcon, SectionCard, SectionHeader, Segments, StatusBanner, Surface, SwitchRow, TaskRow, uiStyles, useFocusRing, useWordBreakFallback, ValueSlider } from './primitives'
 export { LibraryScreen, BuilderScreen } from './library-screens'
 export { ControllersScreen } from './controller-screen'
 export { formatTime } from './CueDeck'
@@ -43,9 +48,9 @@ export function PreflightScreen({ promotion }: NonLiveScreenProps = {}) {
   const [diagnostics, setDiagnostics] = useState(false)
   const canPrepare = !!show && !!set?.cueOrder.length && rehearsed && session.engineAvailable && session.phase !== 'preparing' && !busy
   const needsTouch = needsControllerPreparationFallback(show, set, libraryState.controllerProfiles)
-  const canArm = canPrepare && !needsTouch
+  const canArm = canPrepare && !needsTouch; const simple = useSimpleMode(); const arrived = useSettled('before-show', false, 600)
   // On a phone held sideways the question has to stay in view beside the key it opens.
-  const short = useWindowDimensions().height < size.runReadout * 2
+  const viewport = useWindowDimensions(); const short = viewport.height < size.runReadout * 2
   const checksDisabled = busy || session.phase === 'preparing'
   // An observed result shown beside the performer's own answer. It never gates Arm by
   // itself: arming compiles again and refuses on failure, so this only reports what Arm will find.
@@ -76,23 +81,51 @@ export function PreflightScreen({ promotion }: NonLiveScreenProps = {}) {
     if (armed && mounted.current) { router.dismissAll(); router.replace('/run') }
   }
   const renderCheck = (key: string) => <CheckRow key={key} label={t(checkKey[key]!)} checked={Boolean(checks[key])} disabled={checksDisabled} onPress={() => toggleCheck(key)} />
-  return <AppShell current="/preflight" footer={promotion} actionBar={<><AppText tone="caption" muted accessibilityLiveRegion="polite" style={styles.centered}>{armHelp}</AppText>{savedPlace && session.phase !== 'fault' ? <Button label={savedPlaceLabel} disabled={!canPrepare} accessibilityHint={armHelp} onPress={() => { void armFromPlace() }} /> : null}<Button label={t('preflight.arm')} variant={short ? 'primary' : 'go'} disabled={!canArm} state={session.phase === 'preparing' ? 'loading' : 'idle'} accessibilityHint={armHelp} onPress={() => { void armShow().then((armed) => { if (armed && mounted.current) { router.dismissAll(); router.replace('/run') } }) }} /></>}>
+  const enter = () => { void armShow().then((armed) => { if (armed && mounted.current) { router.dismissAll(); router.replace('/run') } }) }
+  const fault = session.phase === 'fault' ? <Surface><AppText>{t('common.errorHelp')}</AppText><Button label={t('common.diagnostics')} expanded={diagnostics} onPress={() => setDiagnostics(!diagnostics)} />{diagnostics ? <AppText selectable>{session.detail}</AppText> : null}</Surface> : null
+  /* The choice sits beside Arm show, so answering the question never leaves only the start-over button in view. */
+  const place = savedPlace && session.phase !== 'fault' ? <StatusBanner tone="warning" title={t('checkpoint.title')} body={t('checkpoint.body')} /> : null
+  const placeKey = savedPlace && session.phase !== 'fault' ? <Button label={savedPlaceLabel} disabled={!canPrepare} accessibilityHint={armHelp} onPress={() => { void armFromPlace() }} /> : null
+  const refused = automatic && !automatic.ok ? <StatusBanner tone="warning" title={t('edge.preflight.autoFail', { count: automatic.issues.length })}><Disclosure title={t('common.diagnostics')}><AppText selectable tone="caption">{automatic.issues.map((issue) => issue.message).join('\n')}</AppText></Disclosure></StatusBanner> : null
+  const touch = <ControllerPreparationFallback purpose="performance" disabled={!canPrepare} hint={armHelp} onPrepared={() => { if (mounted.current) { router.dismissAll(); router.replace('/run') } }} />
+  const answer = <CheckRow label={t('ready.yes')} hint={t('ready.remembered')} checked={rehearsed} disabled={checksDisabled || !set?.cueOrder.length} onPress={() => setRehearsed(!rehearsed)} />
+  const passed = automatic?.ok ? <View accessible accessibilityRole="text" accessibilityLabel={t('edge.preflight.autoPass')} style={styles.passRow}><View accessible={false} style={styles.passMark}><AppIcon name="check" small tint={colors.success} /></View><AppText muted style={uiStyles.grow}>{t('edge.preflight.autoPass')}</AppText></View> : null
+  const limits = <><AppText tone="label">{t('quiet.limits')}</AppText><AppText tone="caption" muted>{t('use.audio.dnd')}</AppText>{Platform.OS === 'android' ? <AppText tone="caption" muted>{t('quiet.forceStop')}</AppText> : null}
+      {session.engineAvailable && session.phase !== 'fault' && automatic?.ok !== false ? <Badge label={t('preflight.engine')} tone="success" /> : null}</>
+  if (simple) {
+    // The answer and the start are one key, unless another key on this page needs the answer first.
+    const separate = !rehearsed && Boolean(needsTouch || placeKey); const asking = !rehearsed && !separate && Boolean(set?.cueOrder.length)
+    const canStart = !!show && !!set?.cueOrder.length && session.engineAvailable && !checksDisabled && !needsTouch && (rehearsed || asking)
+    // This page can open under a finger that is still tapping "Start show" or "Leave the show".
+    const start = () => { if (!arrived()) return; if (asking) setRehearsed(true); enter() }
+    const facts = set?.cueOrder.length ? [t(set.cueOrder.length === 1 ? 'common.cueCountOne' : 'common.cueCount', { count: set.cueOrder.length }), ...(show && playlistOverview(show, set).audioMs ? [listClock(playlistOverview(show, set).audioMs!)] : [])].join(' · ') : ''
+    const roomy = viewport.height >= size.contentMax; const art = { title: show?.name ?? '', uri: show ? showArtwork(show) : undefined }; const listName = show && show.sets.length > 1 ? set?.name : undefined
+    const startKey = <Button label={t(asking ? 'simple.yesStart' : 'simple.start')} fit variant={short ? 'primary' : 'go'} disabled={!canStart} state={session.phase === 'preparing' ? 'loading' : 'idle'} {...(asking ? {} : { accessibilityHint: armHelp })} onPress={start} />
+    const rehearseKey = asking ? <Button label={t('simple.rehearseFirst')} fit icon="rehearse" disabled={checksDisabled} onPress={() => { if (arrived()) router.push('/rehearsal') }} /> : null
+    return <AppShell current="/builder" navigationRoute="/preflight" footer={promotion} actionBar={<>
+      {asking ? <View style={styles.question}><AppText tone="label" accessibilityRole="header" style={styles.centered}>{t('ready.question')}</AppText>{short ? null : <AppText tone="caption" muted style={styles.centered}>{t('ready.questionHelp')}</AppText>}</View> : <AppText tone="caption" muted accessibilityLiveRegion="polite" style={styles.centered}>{armHelp}</AppText>}
+      {placeKey}{short && rehearseKey ? <ActionPair>{rehearseKey}{startKey}</ActionPair> : <>{startKey}{rehearseKey}</>}</>}>
+      <BackLink label={t('workflow.backPlaylist')} disabled={checksDisabled} onPress={() => router.dismissTo('/builder')} />
+      {roomy ? <View style={styles.opening}><CoverTile {...art} extent={size.coverHero} /><View style={styles.openingWords}><AppText tone="title" accessibilityRole="header" numberOfLines={2} style={styles.centered}>{show?.name ?? t('common.empty')}</AppText>{listName ? <AppText muted style={styles.centered}>{listName}</AppText> : null}{facts ? <AppText tone="caption" muted style={styles.centered}>{facts}</AppText> : null}<ShowIdentityContext identity={show ? identities.get(show.id) : undefined} /></View></View>
+        : <ScreenIdentity title={show?.name ?? t('common.empty')} subtitle={[listName, facts].filter(Boolean).join(' · ')} artworkUri={art.uri}><ShowIdentityContext identity={show ? identities.get(show.id) : undefined} /></ScreenIdentity>}
+      {session.engineAvailable ? null : <Badge label={t('preflight.engineUnavailable')} tone="warning" />}<OperationStatus />{fault}{place}{refused}{touch}{separate ? <Surface>{answer}</Surface> : null}<SimpleNotice /><BackgroundReliabilityPanel compact only="trouble" />
+      {/* Silent mode does not mute show music, so the volume reminder is never behind a tap. */}
+      <View style={uiStyles.row}><LeadIcon icon="music" /><AppText tone="caption" muted style={uiStyles.grow}>{t('use.audio.media')}</AppText></View>
+      <Disclosure title={t('simple.checks')} leading={<LeadIcon icon="sliders" />}><Surface>{separate ? null : answer}{passed}</Surface><BackgroundReliabilityPanel compact only="clear" /><Surface><QuietModeControl /></Surface>
+        <AppText tone="label">{t('preflight.recommended')}</AppText><Surface>{recommendedChecks.map(renderCheck)}</Surface>{limits}</Disclosure>
+    </AppShell>
+  }
+  return <AppShell current="/preflight" footer={promotion} actionBar={<><AppText tone="caption" muted accessibilityLiveRegion="polite" style={styles.centered}>{armHelp}</AppText>{placeKey}<Button label={t('preflight.arm')} variant={short ? 'primary' : 'go'} disabled={!canArm} state={session.phase === 'preparing' ? 'loading' : 'idle'} accessibilityHint={armHelp} onPress={enter} /></>}>
     <SectionHeader title={t('preflight.title')} /><ScreenIdentity title={show?.name ?? t('common.empty')} subtitle={set?.name ?? t('preflight.resolve')} artworkUri={show ? showArtwork(show) : undefined}><ShowIdentityContext identity={show ? identities.get(show.id) : undefined} />{session.engineAvailable ? null : <Badge label={t('preflight.engineUnavailable')} tone="warning" />}</ScreenIdentity><OperationStatus />
-    {session.phase === 'fault' ? <Surface><AppText>{t('common.errorHelp')}</AppText><Button label={t('common.diagnostics')} expanded={diagnostics} onPress={() => setDiagnostics(!diagnostics)} />{diagnostics ? <AppText selectable>{session.detail}</AppText> : null}</Surface> : null}
-    {/* The choice sits beside Arm show, so answering the question never leaves only the start-over button in view. */}
-    {savedPlace && session.phase !== 'fault' ? <StatusBanner tone="warning" title={t('checkpoint.title')} body={t('checkpoint.body')} /> : null}
-    {automatic && !automatic.ok ? <StatusBanner tone="warning" title={t('edge.preflight.autoFail', { count: automatic.issues.length })}><Disclosure title={t('common.diagnostics')}><AppText selectable tone="caption">{automatic.issues.map((issue) => issue.message).join('\n')}</AppText></Disclosure></StatusBanner> : null}
-    <ControllerPreparationFallback purpose="performance" disabled={!canPrepare} hint={armHelp} onPrepared={() => { if (mounted.current) { router.dismissAll(); router.replace('/run') } }} />
+    {fault}{place}{refused}{touch}
     {/* The one thing only the performer knows. Once it is answered, the question and its help step aside. */}
     <Surface>{rehearsed ? null : <View style={uiStyles.row}><LeadIcon icon="shield" /><View style={uiStyles.grow}><AppText tone="label" accessibilityRole="header">{t('ready.question')}</AppText><AppText tone="caption" muted>{t('ready.questionHelp')}</AppText></View></View>}
-      <CheckRow label={t('ready.yes')} hint={t('ready.remembered')} checked={rehearsed} disabled={checksDisabled || !set?.cueOrder.length} onPress={() => setRehearsed(!rehearsed)} />
-      {automatic?.ok ? <View accessible accessibilityRole="text" accessibilityLabel={t('edge.preflight.autoPass')} style={styles.passRow}><View accessible={false} style={styles.passMark}><AppIcon name="check" small tint={colors.success} /></View><AppText muted style={uiStyles.grow}>{t('edge.preflight.autoPass')}</AppText></View> : null}</Surface>
+      {answer}{passed}</Surface>
     <BackgroundReliabilityPanel compact />
     {/* Silent mode does not mute show music, so the volume reminder is never behind a tap. */}
     <SectionCard icon="music" title={t('use.audio.title')} caption={t('use.audio.media')}><QuietModeControl /></SectionCard>
     <Disclosure title={t('preflight.recommended')}><Surface>{recommendedChecks.map(renderCheck)}</Surface>
-      <AppText tone="label">{t('quiet.limits')}</AppText><AppText tone="caption" muted>{t('use.audio.dnd')}</AppText>{Platform.OS === 'android' ? <AppText tone="caption" muted>{t('quiet.forceStop')}</AppText> : null}
-      {session.engineAvailable && session.phase !== 'fault' && automatic?.ok !== false ? <Badge label={t('preflight.engine')} tone="success" /> : null}</Disclosure>
+      {limits}</Disclosure>
   </AppShell>
 }
 
@@ -141,10 +174,10 @@ function PanicFadeSetting({ show }: { show: NonNullable<ReturnType<typeof useApp
   return <Disclosure title={t('command.PANIC_FADE')} leading={<LeadIcon icon="stop" />} summary={`${t('run.fade', { seconds: seconds(valueMs) })} · ${show.name}`}><Surface><ValueSlider label={t('editor.fadeOut')} value={valueMs / 1000} min={0} max={30} step={0.1} disabled={libraryState.status !== 'ready'} formatValue={(value) => `${seconds(value * 1000)} s`} onChange={(value) => setDraft(Math.round(value * 1000))} /></Surface></Disclosure>
 }
 export function SettingsScreen({ promotion, commerceControls }: SettingsScreenProps = {}) {
-  const { t } = useI18n(); const router = useRouter(); const { libraryState, show, busy } = useApp()
+  const { t } = useI18n(); const router = useRouter(); const { library, libraryState, show, busy, runTask } = useApp()
   const [section, setSection] = useState<'appearance' | 'backup' | 'more'>('appearance')
   return <AppShell current="/more" navigationRoute="/settings" footer={promotion}><SectionHeader title={t('settings.title')} subtitle={t('settings.subtitle')} /><OperationStatus /><Segments options={[{ value: 'appearance', label: t('settings.appearance') }, { value: 'backup', label: t('settings.backup') }, { value: 'more', label: t('use.settings.tools') }]} selected={section} onChange={setSection} disabled={busy} />
-    {section === 'appearance' ? <><SectionCard icon="contrast" title={t('settings.appearance')}><ThemePicker /></SectionCard><Disclosure title={t('settings.language')} summary={languageNames[libraryState.settings.locale]} leading={<LeadIcon icon="globe" />}><Surface><LanguagePicker /></Surface></Disclosure></> : null}
+    {section === 'appearance' ? <><SwitchRow title={t('simple.title')} body={t('simple.body')} value={libraryState.settings.simpleMode} disabled={busy || libraryState.status !== 'ready'} onValueChange={(simpleMode) => { void runTask(() => library.updateSettings({ simpleMode, simpleModeSeen: true }), { silent: true }) }} /><SectionCard icon="contrast" title={t('settings.appearance')}><ThemePicker /></SectionCard><Disclosure title={t('settings.language')} summary={languageNames[libraryState.settings.locale]} leading={<LeadIcon icon="globe" />}><Surface><LanguagePicker /></Surface></Disclosure></> : null}
     <View style={section === 'backup' ? undefined : { display: 'none' }} accessibilityElementsHidden={section !== 'backup'} importantForAccessibility={section === 'backup' ? 'auto' : 'no-hide-descendants'}><BackupPanel /></View>
     {section === 'more' ? <><SectionCard icon="moon" title={t('use.audio.title')}><QuietModeControl /></SectionCard><BackgroundReliabilityPanel /></> : null}
     {section === 'more' ? <>{show ? <PanicFadeSetting key={show.id} show={show} /> : null}<SectionCard title={t('setup.optional')}><TaskRow icon="remote" label={t('controllers.title')} onPress={() => router.push('/controllers' as never)} /><TaskRow icon="key" label={t('ai.keys')} onPress={() => router.push('/provider-keys' as never)} /><TaskRow icon="display" label={t('visual.title')} onPress={() => router.push('/audience-display' as never)} /><TaskRow icon="help" label={t('help.title')} onPress={() => router.push('/help' as never)} /></SectionCard>{commerceControls}</> : null}
@@ -161,15 +194,25 @@ export function OnboardingScreen() {
       // Shows that are already here, or a first show made before a failed save, are never joined by an extra one.
       const first = withShow && !library.getSnapshot().shows.length
       if (first) await library.createShow(t('library.newShowName'), t('library.newPlaylistName'))
-      await library.updateSettings({ onboardingCompleted: true })
-      if (mounted.current) router.replace(first ? '/builder' : '/')
+      await library.updateSettings({ onboardingCompleted: true, simpleModeSeen: true })
+      if (!mounted.current) return
+      if (first) askForSongs()
+      router.replace(first ? '/builder' : '/')
     }, { silent: true }).finally(() => { entering.current = false })
   }
-  return <AppShell current="/" hideNavigation actionBar={<Button label={t('onboarding.finish')} variant="primary" disabled={unavailable} onPress={() => enter(true)} />}><StudioMasthead /><StudioWelcome title={t('onboarding.title')} body={t('onboarding.body')} /><OperationStatus /><View><Disclosure title={t('settings.language')} summary={languageNames[libraryState.settings.locale]} initiallyOpen={phoneLocale() === null} leading={<LeadIcon icon="globe" />}><LanguagePicker /></Disclosure>{libraryState.shows.length ? null : <TaskRow icon="folder" label={t('playlist.haveBackup')} disabled={unavailable} onPress={() => enter(false)} />}</View></AppShell>
+  return <AppShell current="/" hideNavigation actionBar={<Button label={t('simple.add')} variant="primary" disabled={unavailable} onPress={() => enter(true)} />}><StudioMasthead /><StudioWelcome title={t('onboarding.title')} body={t('onboarding.body')} /><OperationStatus /><View><Disclosure title={t('settings.language')} summary={languageNames[libraryState.settings.locale]} initiallyOpen={phoneLocale() === null} leading={<LeadIcon icon="globe" />}><LanguagePicker /></Disclosure>{libraryState.shows.length ? null : <TaskRow icon="folder" label={t('playlist.haveBackup')} disabled={unavailable} onPress={() => enter(false)} />}</View></AppShell>
 }
 export { HelpScreen } from './help-screen'
 export function MoreScreen() {
-  const router = useRouter(); const { t } = useI18n(); const colors = useThemeColors()
+  const router = useRouter(); const { t } = useI18n(); const colors = useThemeColors(); const simple = useSimpleMode()
+  if (simple) {
+    const row = (icon: IconName, label: string, route: string) => <TaskRow icon={icon} label={label} onPress={() => router.push(route as never)} />
+    return <AppShell current="/more"><SectionHeader title={t('refine.backstage')} />
+      <View>{row('sliders', t('more.settings'), '/settings')}{row('help', t('help.title'), '/help')}</View>
+      <View><Disclosure title={t('more.showTools')} summary={[t('more.controllers'), t('visual.title'), t('voice.title')].join(', ')} leading={<LeadIcon icon="rehearse" />}><View>{row('rehearse', t('nav.rehearsal'), '/rehearsal')}{row('remote', t('more.controllers'), '/controllers')}{row('display', t('visual.title'), '/audience-display')}{row('mic', t('voice.title'), '/voice')}</View></Disclosure>
+        <Disclosure title={t('more.music')} summary={[t('finder.title'), t('download.history'), t('ai.title')].join(', ')} leading={<LeadIcon icon="music" />}><View>{row('music', t('finder.title'), '/find-music')}{row('download', t('download.history'), '/downloads')}{row('sparkle', t('ai.title'), '/assistant')}{row('waveform', t('music.title'), '/music')}</View></Disclosure></View>
+    </AppShell>
+  }
   return <AppShell current="/more"><SectionHeader title={t('refine.backstage')} subtitle={t('workflow.moreHelp')} />
     <SectionLabel title={t('more.showTools')} /><ToolGrid items={[
       { id: 'rehearsal', title: t('nav.rehearsal'), icon: 'rehearse', onPress: () => router.push('/rehearsal') },
@@ -190,7 +233,7 @@ const styles = StyleSheet.create({
   passRow: { minHeight: size.control, flexDirection: 'row', alignItems: 'center', gap: space.sm }, passMark: { width: size.icon, alignItems: 'center' },
   moreRows: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.xs },
   checkMark: { width: size.icon, height: size.icon, borderRadius: radius.round, borderWidth: size.iconStroke, alignItems: 'center', justifyContent: 'center' },
-  centered: { textAlign: 'center' },
+  centered: { textAlign: 'center' }, question: { gap: space.xxs }, opening: { alignItems: 'center', gap: space.lg, paddingVertical: space.md }, openingWords: { alignItems: 'center', gap: space.xxs },
   themeOption: { minHeight: size.controlLarge, borderWidth: size.iconStroke, borderRadius: radius.lg, borderCurve: 'continuous', padding: space.sm, gap: space.sm },
   checkRow: { minHeight: size.controlLarge, borderRadius: radius.md, borderCurve: 'continuous', flexDirection: 'row', alignItems: 'center', gap: space.sm, marginHorizontal: -space.xs, paddingHorizontal: space.xs, paddingVertical: space.xs },
 })

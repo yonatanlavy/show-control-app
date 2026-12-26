@@ -37,6 +37,12 @@ func isImmediateStop(type: String, delayMs: Double) -> Bool {
   delayMs == 0 && (type == "STOP_ALL" || type == "PANIC_FADE")
 }
 
+/// Whether the delay of a spoken command runs on during a pause. One that was said in the pause is about the pause, and a stop
+/// that came minutes late, after Resume, would silence a song nobody wanted to stop. A GO said before the pause waits with its song.
+func delayRunsInPause(paused: Bool, type: String) -> Bool {
+  return paused || type == "STOP_ALL" || type == "PANIC_FADE" || type == "PAUSE"
+}
+
 func rootCanComplete(started: Bool, launching: Bool, transitioning: Bool, voices: Int, pendingActions: Int, heldForRetry: Bool) -> Bool {
   started && !launching && !transitioning && !heldForRetry && voices == 0 && pendingActions == 0
 }
@@ -48,8 +54,10 @@ func rootFutureCapacity(independentVoices: Int, independentReservations: Int, in
 
 enum RootAdmissionPhase: Equatable { case preparing, ready, fading, committed, refused, cancelled }
 
+/// A crossfade starts the next song on its own time. Otherwise it follows as soon as the old one is gone, also when that one ended before its fade did.
 func rootExitReady(delayElapsed: Bool, overlapping: Bool, outgoingVoices: Int) -> Bool {
-  outgoingVoices >= 0 && delayElapsed && (overlapping || outgoingVoices == 0)
+  if overlapping { return delayElapsed && outgoingVoices >= 0 }
+  return outgoingVoices == 0
 }
 
 final class RootAdmissionGate {

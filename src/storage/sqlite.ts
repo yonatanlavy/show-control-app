@@ -1,8 +1,9 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { ControllerProfile, MediaAsset, Show } from '../domain';
 import { copyDocument, upgradeShowDocument } from '../library/operations';
-import { DEFAULT_LIBRARY_SETTINGS, REVISION_HISTORY_PAGE_SIZE, type AssistantPromptInput, type AssistantPromptKind, type AssistantPromptRecord, type LibrarySettings, type RevisionHistoryCursor, type RevisionHistoryPage, type ShowRevision } from '../library/types';
-import { migrateSqlite, SQLITE_MIGRATIONS, type MediaAssetRepository, type ShowRepository, type ShowSummary, type SqliteDriver, type SqliteExecutor, type SqlValueMap } from './contracts';
+import { DEFAULT_LIBRARY_SETTINGS, REVISION_HISTORY_PAGE_SIZE, type AssistantPromptInput, type AssistantPromptKind, type AssistantPromptRecord, type DevicePreference, type LibrarySettings, type RevisionHistoryCursor, type RevisionHistoryPage, type ShowRevision } from '../library/types';
+import { importCancelled, migrateSqlite, SQLITE_MIGRATIONS, type MediaAssetRepository, type ShowRepository, type ShowSummary, type SqliteDriver, type SqliteExecutor, type SqlValueMap } from './contracts';
+import { atHome, showAtHome } from './library-home';
 
 export const LIBRARY_SQLITE_MIGRATIONS = [...SQLITE_MIGRATIONS, { version: 2, name: 'oms-revisions-settings-recovery', statements: [
   'CREATE TABLE IF NOT EXISTS show_revisions (id TEXT PRIMARY KEY NOT NULL, show_id TEXT NOT NULL, created_at TEXT NOT NULL, prompt TEXT, document_json TEXT NOT NULL)',
@@ -20,6 +21,15 @@ type SQLConnection = Pick<SQLiteDatabase, 'runAsync' | 'getFirstAsync' | 'getAll
 export async function configureLibraryBusyTimeout(db: Pick<SQLiteDatabase, 'execAsync'>): Promise<void> {
   await db.execAsync('PRAGMA busy_timeout = 1000');
 }
+type Transaction = Parameters<Parameters<SQLiteDatabase['withExclusiveTransactionAsync']>[0]>[0];
+/** Each save has its own connection, and it must wait its turn too: Android can open a new screen while the last one still saves. */
+export async function saveTogether(db: SQLiteDatabase, work: (tx: Transaction) => Promise<void>): Promise<void> {
+  await db.withExclusiveTransactionAsync(async (tx) => {
+    // SQLite waits only when a transaction starts by writing, so take the turn with a write that changes nothing.
+    await configureLibraryBusyTimeout(tx); await tx.execAsync('UPDATE library_settings SET value_json = value_json WHERE key IS NULL');
+    await work(tx);
+  });
+}
 /** Retry only read-only startup queries, never transaction bodies or mutations. */
 export async function retryLibraryRead<T>(read: () => Promise<T>): Promise<T> {
   const delays = [75, 225];
@@ -32,6 +42,27 @@ export async function retryLibraryRead<T>(read: () => Promise<T>): Promise<T> {
     }
   }
 }
+const FULL_CHECK = 'PRAGMA quick_check';
+/** What the first page is drawn from. */
+const OPENING_TABLES = ['shows', 'library_settings', 'media_assets', 'controller_profiles', 'migration_ledger'] as const;
+const ofThisVersion = async (db: Pick<SQLiteDatabase, 'getFirstAsync'>) => (await retryLibraryRead(() => db.getFirstAsync<{ user_version: number }>('PRAGMA user_version')))?.user_version === LIBRARY_DATABASE_VERSION;
+async function answersOk(db: Pick<SQLiteDatabase, 'getFirstAsync'>, checks: readonly string[]): Promise<boolean> {
+  for (const check of checks) {
+    const answer = Object.values(await retryLibraryRead(() => db.getFirstAsync<Record<string, string>>(check)) ?? {});
+    if (answer.length !== 1 || answer[0] !== 'ok') return false;
+  }
+  return true;
+}
+/**
+ * Whether the library can be opened. Every version ever saved stands in it too, and reading all of those first would
+ * make the app slower to open with every edit. So the first page waits only for what it shows, and the first change
+ * waits for everything (`wholeLibrary`). Before an update changes the file, everything in it is read here.
+ */
+export async function openingIsWhole(db: Pick<SQLiteDatabase, 'getFirstAsync'>): Promise<boolean> {
+  return answersOk(db, await ofThisVersion(db) ? OPENING_TABLES.map((table) => `PRAGMA quick_check('${table}')`) : [FULL_CHECK]);
+}
+/** Whether every page of the file is sound and belongs to one table only. A change written into a file that is not could destroy a good show. */
+export async function wholeLibrary(db: Pick<SQLiteDatabase, 'getFirstAsync'>): Promise<boolean> { return answersOk(db, [FULL_CHECK]); }
 const executor = (db: SQLConnection): SqliteExecutor => ({
   execute: async (sql, parameters = []) => { if (parameters.length) await db.runAsync(sql, [...parameters]); else await db.execAsync(sql); },
   first: <T extends SqlValueMap>(sql: string, parameters: readonly (string | number | null)[] = []) => db.getFirstAsync<T>(sql, [...parameters]),
@@ -43,7 +74,7 @@ export function expoSqliteDriver(db: SQLiteDatabase): SqliteDriver {
     return result;
   } };
 }
-function parseShow(json: string): Show { return upgradeShowDocument(JSON.parse(json) as Show); }
+function parseShow(json: string): Show { return showAtHome(upgradeShowDocument(JSON.parse(json) as Show)); }
 export class SqliteShowRepository implements ShowRepository {
   constructor(private readonly db: SQLiteDatabase) {}
   async list(): Promise<readonly ShowSummary[]> {
@@ -55,24 +86,26 @@ export class SqliteShowRepository implements ShowRepository {
     const row = await this.db.getFirstAsync<{ document_json: string }>('SELECT document_json FROM shows WHERE id = ?', id);
     return row ? parseShow(row.document_json) : null;
   }
-  async save(show: Show, prompt?: string, signal?: AbortSignal, restoreDeleted = false, commitGuard?: () => void): Promise<void> {
-    await this.db.withExclusiveTransactionAsync(async (tx) => {
+  async save(show: Show, prompt?: string, signal?: AbortSignal, restoreDeleted = false, commitGuard?: () => void, saved?: Show): Promise<void> {
+    await saveTogether(this.db, async (tx) => {
       commitGuard?.();
-      if (signal?.aborted) throw new Error('Import cancelled.');
-      await this.saveIn(tx, show, prompt);
+      if (signal?.aborted) throw importCancelled();
+      await this.saveIn(tx, show, prompt, saved);
       if (restoreDeleted) await tx.runAsync('DELETE FROM deleted_shows WHERE id = ?', show.id);
-      if (signal?.aborted) throw new Error('Import cancelled.');
+      if (signal?.aborted) throw importCancelled();
       commitGuard?.();
     });
   }
-  async saveIn(tx: SQLConnection, show: Show, prompt?: string): Promise<void> {
+  /** `saved` is the version this one replaces: its files are on record already, and a long show has hundreds. */
+  async saveIn(tx: SQLConnection, show: Show, prompt?: string, saved?: Show): Promise<void> {
     const json = JSON.stringify(show);
     await tx.runAsync('INSERT OR REPLACE INTO shows (id, revision_id, name, updated_at, document_json) VALUES (?, ?, ?, ?, ?)', show.id, show.revisionId, show.name, show.updatedAt, json);
     await tx.runAsync('INSERT OR IGNORE INTO show_revisions (id, show_id, created_at, prompt, document_json) VALUES (?, ?, ?, ?, ?)', show.revisionId, show.id, show.updatedAt, prompt ?? null, json);
-    for (const asset of Object.values(show.media)) await tx.runAsync('INSERT OR REPLACE INTO media_assets (id, checksum_sha256, local_uri, bytes, metadata_json) VALUES (?, ?, ?, ?, ?)', asset.id, asset.checksumSha256, asset.localUri, asset.bytes, JSON.stringify(asset));
+    const known = (id: string) => saved && Object.prototype.hasOwnProperty.call(saved.media, id) ? JSON.stringify(saved.media[id]) : undefined;
+    for (const [id, asset] of Object.entries(show.media)) { if (saved?.media[id] === asset) continue; const record = JSON.stringify(asset); if (record !== known(id)) await tx.runAsync('INSERT OR REPLACE INTO media_assets (id, checksum_sha256, local_uri, bytes, metadata_json) VALUES (?, ?, ?, ?, ?)', asset.id, asset.checksumSha256, asset.localUri, asset.bytes, record); }
   }
   async delete(id: string, commitGuard?: () => void): Promise<void> {
-    await this.db.withExclusiveTransactionAsync(async (tx) => {
+    await saveTogether(this.db, async (tx) => {
       commitGuard?.();
       await this.deleteIn(tx, id);
       commitGuard?.();
@@ -85,10 +118,11 @@ export class SqliteShowRepository implements ShowRepository {
   async history(showId: string, cursor?: RevisionHistoryCursor): Promise<RevisionHistoryPage> {
     if (cursor !== undefined && (!cursor || typeof cursor !== 'object' || typeof cursor.createdAt !== 'string' || !cursor.createdAt || cursor.createdAt.length > 128 || typeof cursor.id !== 'string' || !cursor.id || cursor.id.length > 1024)) throw new Error('Invalid revision history cursor.');
     // Keep complete documents in SQLite. Even a very long history crosses the
-    // bridge as at most one page of metadata, with deterministic timestamp ties.
-    const where = cursor ? ' AND (created_at < ? OR (created_at = ? AND id < ?))' : '';
-    const parameters = cursor ? [showId, cursor.createdAt, cursor.createdAt, cursor.id, REVISION_HISTORY_PAGE_SIZE + 1] : [showId, REVISION_HISTORY_PAGE_SIZE + 1];
-    const rows = await this.db.getAllAsync<{ id: string; created_at: string; prompt: string | null }>(`SELECT id, created_at, prompt FROM show_revisions WHERE show_id = ?${where} ORDER BY created_at DESC, id DESC LIMIT ?`, parameters);
+    // bridge as at most one page of metadata, in the order it was saved: a clock
+    // that was put right must not bury the last change below older ones.
+    const where = cursor ? ' AND rowid < (SELECT rowid FROM show_revisions WHERE id = ?)' : '';
+    const parameters = cursor ? [showId, cursor.id, REVISION_HISTORY_PAGE_SIZE + 1] : [showId, REVISION_HISTORY_PAGE_SIZE + 1];
+    const rows = await this.db.getAllAsync<{ id: string; created_at: string; prompt: string | null }>(`SELECT id, created_at, prompt FROM show_revisions WHERE show_id = ?${where} ORDER BY rowid DESC LIMIT ?`, parameters);
     const revisions = rows.slice(0, REVISION_HISTORY_PAGE_SIZE).map((row) => ({ id: row.id, createdAt: row.created_at, ...(row.prompt === null ? {} : { prompt: row.prompt }) }));
     const last = revisions.at(-1);
     return { revisions, nextCursor: rows.length > REVISION_HISTORY_PAGE_SIZE && last ? { createdAt: last.createdAt, id: last.id } : null };
@@ -105,16 +139,21 @@ export class SqliteMediaRepository implements MediaAssetRepository {
   constructor(private readonly db: SQLiteDatabase, private readonly commitGuard?: () => void) {}
   private async find(sql: string, value: string): Promise<MediaAsset | null> {
     const row = await this.db.getFirstAsync<{ metadata_json: string }>(sql, value);
-    return row ? JSON.parse(row.metadata_json) as MediaAsset : null;
+    return row ? atHome(JSON.parse(row.metadata_json) as MediaAsset) : null;
   }
   get(id: string): Promise<MediaAsset | null> { return this.find('SELECT metadata_json FROM media_assets WHERE id = ?', id); }
   getByChecksum(checksum: string): Promise<MediaAsset | null> { return this.find('SELECT metadata_json FROM media_assets WHERE checksum_sha256 = ?', checksum); }
-  async save(asset: MediaAsset): Promise<void> { await this.db.withExclusiveTransactionAsync(async (tx) => {
+  async save(asset: MediaAsset): Promise<void> { await saveTogether(this.db, async (tx) => {
     this.commitGuard?.();
     await tx.runAsync('INSERT OR REPLACE INTO media_assets (id, checksum_sha256, local_uri, bytes, metadata_json) VALUES (?, ?, ?, ?, ?)', asset.id, asset.checksumSha256, asset.localUri, asset.bytes, JSON.stringify(asset));
     this.commitGuard?.();
   }); }
   async delete(id: string): Promise<void> { await this.db.runAsync('DELETE FROM media_assets WHERE id = ?', id); }
+}
+/** Whether anything saved still names this file. A question that cannot be answered counts as yes. */
+export async function fileInUse(db: SQLConnection, checksum: string): Promise<boolean> {
+  try { return await db.getFirstAsync('SELECT 1 AS used FROM media_assets WHERE checksum_sha256 = ? UNION ALL SELECT 1 FROM shows WHERE instr(document_json, ?) > 0 UNION ALL SELECT 1 FROM deleted_shows WHERE instr(document_json, ?) > 0 LIMIT 1', checksum, checksum, checksum) !== null; }
+  catch { return true; }
 }
 export class SqlitePromptRepository {
   constructor(private readonly db: SQLiteDatabase) {}
@@ -122,7 +161,7 @@ export class SqlitePromptRepository {
     if (typeof entry.prompt !== 'string' || !entry.prompt.trim() || entry.prompt.length > 32_000 ||
         typeof entry.response !== 'string' || entry.response.length > 256_000 ||
         !['answer', 'clarification', 'edit', 'generateArtwork', 'generateMusic'].includes(entry.kind)) throw new Error('Assistant prompt history entry is invalid.');
-    await this.db.withExclusiveTransactionAsync(async (tx) => {
+    await saveTogether(this.db, async (tx) => {
       commitGuard?.();
       const show = await tx.getFirstAsync<{ id: string }>('SELECT id FROM shows WHERE id = ? UNION SELECT id FROM deleted_shows WHERE id = ?', showId, showId);
       if (!show) throw new Error('Show does not exist.');
@@ -138,7 +177,7 @@ export class SqlitePromptRepository {
   }
   async list(showId: string): Promise<readonly AssistantPromptRecord[]> {
     const rows = await this.db.getAllAsync<{ id: string; created_at: string; prompt: string; response: string; kind: AssistantPromptKind; before_revision_id: string | null }>(
-      'SELECT id, created_at, prompt, response, kind, before_revision_id FROM assistant_prompts WHERE show_id = ? ORDER BY created_at DESC, rowid DESC', showId);
+      'SELECT id, created_at, prompt, response, kind, before_revision_id FROM assistant_prompts WHERE show_id = ? ORDER BY rowid DESC', showId);
     return rows.map((row) => ({ id: row.id, createdAt: row.created_at, prompt: row.prompt, response: row.response, kind: row.kind,
       ...(row.before_revision_id === null ? {} : { beforeRevisionId: row.before_revision_id }) }));
   }
@@ -159,6 +198,7 @@ export function portableSettings(value: unknown): LibrarySettings {
   const theme = ['darkBlue', 'purpleNight', 'cobra'].includes(String(raw.theme)) ? raw.theme! : 'darkBlue';
   const model = (candidate: unknown, fallback: string) => typeof candidate === 'string' && /^[\w.:-]{1,100}$/.test(candidate) ? candidate : fallback;
   return { locale, theme, onboardingCompleted: raw.onboardingCompleted === true, externalDisplayEnabled: raw.externalDisplayEnabled === true, quietMode: raw.quietMode !== false,
+    simpleMode: raw.simpleMode !== false, simpleModeSeen: raw.simpleModeSeen === true,
     voiceModel: raw.voiceModel === 'small' ? 'small' : 'base', assistantProvider: raw.assistantProvider === 'anthropic' ? 'anthropic' : 'openai',
     assistantModel: model(raw.assistantModel, DEFAULT_LIBRARY_SETTINGS.assistantModel), artworkModel: model(raw.artworkModel, DEFAULT_LIBRARY_SETTINGS.artworkModel), musicModel: model(raw.musicModel, DEFAULT_LIBRARY_SETTINGS.musicModel) };
 }
@@ -196,8 +236,8 @@ export async function migrateLibrary(db: SQLiteDatabase, backup: () => Promise<v
     await tx.runAsync('INSERT OR IGNORE INTO migration_ledger (version, applied_at) VALUES (?, ?)', LIBRARY_DATABASE_VERSION, new Date().toISOString());
   });
 }
-export async function replaceLibrary(db: SQLiteDatabase, shows: readonly Show[], profiles: readonly ControllerProfile[], settings: Omit<LibrarySettings, 'quietMode'>, commitGuard?: () => void, selection?: { readonly showId: string; readonly setId: string | null }, preservePreferences = false): Promise<void> {
-  await db.withExclusiveTransactionAsync(async (tx) => {
+export async function replaceLibrary(db: SQLiteDatabase, shows: readonly Show[], profiles: readonly ControllerProfile[], settings: Omit<LibrarySettings, DevicePreference>, commitGuard?: () => void, selection?: { readonly showId: string; readonly setId: string | null }, preservePreferences = false): Promise<void> {
+  await saveTogether(db, async (tx) => {
     commitGuard?.();
     const repository = new SqliteShowRepository(db);
     // Restore merges as new identities; existing user work and revision history remain recoverable.
@@ -205,8 +245,8 @@ export async function replaceLibrary(db: SQLiteDatabase, shows: readonly Show[],
     for (const profile of profiles) await tx.runAsync('INSERT OR REPLACE INTO controller_profiles (id, profile_json) VALUES (?, ?)', profile.id, JSON.stringify(profile));
     if (!preservePreferences) {
       // Do Not Disturb belongs to this phone. A backup from another one cannot change it.
-      const { quietMode } = portableSettings(await readSetting<unknown>(tx, 'preferences', null));
-      await writeSetting(tx, 'preferences', { ...portableSettings(settings), quietMode });
+      const { quietMode, simpleMode, simpleModeSeen } = portableSettings(await readSetting<unknown>(tx, 'preferences', null));
+      await writeSetting(tx, 'preferences', { ...portableSettings(settings), quietMode, simpleMode, simpleModeSeen });
     }
     if (selection) await writeSetting(tx, 'selection', selection);
     commitGuard?.();

@@ -32,7 +32,8 @@ fun main() {
   check(!rootFutureCapacity(8, 0, 1))
   check(!rootFutureCapacity(-1, 0, 1))
   check(!rootFutureCapacity(0, 9, 0))
-  check(!rootExitReady(false, false, 0))
+  check(rootExitReady(false, false, 0)) { "Nothing is left to fade, so the next song does not wait for the rest of the fade" }
+  check(!rootExitReady(false, false, 1))
   check(!rootExitReady(true, false, 1)) { "An outgoing voice that has not finished its fade still owns the transition" }
   check(rootExitReady(true, false, 0))
   check(rootExitReady(true, true, 1)) { "Crossfade starts incoming after its delay while retaining outgoing audio" }
