@@ -33,3 +33,16 @@ it('opening a menu, a search or a notice does not draw the songs of a long playl
   const renamed = { ...show, revisionId: 'renamed', cues: { ...show.cues, 'song-3': { ...show.cues['song-3']!, name: 'Finale' } } }
   Object.assign(mockApp, { busy: false, show: renamed, set: renamed.sets[0] }); screen.rerender(page()); expect(screen.getByText('Finale')).toBeTruthy()
 })
+it('draws only the song that changed, and a song that was not drawn again still moves in the order of this moment', () => {
+  const moved = jest.fn(async (_show: string, _set: string, order: readonly string[]) => { void order })
+  Object.assign(mockApp, { show, set: show.sets[0], busy: false, library: { reorderCues: moved }, runTask: async (work: () => Promise<unknown>) => { await work(); return true } })
+  const screen = render(page()); const t = messages.en
+  // As the library saves it: what a change left alone stays the same object.
+  const louder = { ...show, revisionId: 'louder', cues: { ...show.cues, 'song-4': { ...show.cues['song-4']!, trimInMs: 1000 } as AudioCue } }
+  mockDrawn = []; Object.assign(mockApp, { show: louder, set: louder.sets[0] }); screen.rerender(page()); expect(new Set(mockDrawn)).toEqual(new Set(['song-4']))
+  const added = { ...louder, revisionId: 'added', cues: { ...louder.cues, last: { ...show.cues['song-1']!, id: 'last', name: 'Encore' } }, sets: [{ ...louder.sets[0]!, cueOrder: [...order, 'last'] }] }
+  mockDrawn = []; Object.assign(mockApp, { show: added, set: added.sets[0] }); screen.rerender(page()); expect(mockDrawn).toEqual([])
+  // The third song was drawn before the last one existed. Its key moves it within all 201.
+  fireEvent(screen.getByRole('button', { name: `${t['editor.open']} · Magic song-3` }), 'accessibilityAction', { nativeEvent: { actionName: 'moveUp' } })
+  expect(moved.mock.calls[0]![2]).toEqual(['song-1', 'song-3', 'song-2', ...order.slice(3), 'last'])
+})

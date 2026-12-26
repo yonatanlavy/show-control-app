@@ -33,6 +33,15 @@ it('does not write every song again when one song of a long playlist changes', a
   await store.updateCue(show.id, 'cue-7', { gainDb: -12 }); expect(writes('media_assets')).toBe(0); expect(writes('shows')).toBe(1)
   await store.importAudio(show.id, show.sets[0]!.id, pickedFile('New.mp3')); expect(writes('media_assets')).toBe(1)
 })
+it('keeps everything a change left alone as the same object, so the screen draws one song and not two hundred', async () => {
+  const { store, show } = await longPlaylist(200); const before = store.getSnapshot().shows[0]!
+  await store.updateCue(show.id, 'cue-7', { gainDb: -12 }); const after = store.getSnapshot().shows[0]!
+  expect(Object.keys(after.cues).filter((id) => after.cues[id] !== before.cues[id])).toEqual(['cue-7']); expect(after.cues['cue-7']).toMatchObject({ gainDb: -12 })
+  expect(Object.keys(after.media).filter((id) => after.media[id] !== before.media[id])).toEqual([]); expect(after.sets[0]).toBe(before.sets[0]); expect(after.revisionId).not.toBe(before.revisionId)
+  // The same object is only a shortcut: what a caller gets back is still a copy, and the phone holds the whole show.
+  const returned = await store.updateCue(show.id, 'cue-8', { gainDb: -3 }); const now = store.getSnapshot().shows[0]!; expect(returned).toEqual(now); expect(returned.cues['cue-9']).not.toBe(now.cues['cue-9'])
+  const again = createLibraryStore(); await again.initialize(); expect(again.getSnapshot().shows[0]).toEqual(now)
+})
 it('reads a new song twice to be sure of it, not four times', async () => {
   const { store, show } = await longPlaylist(1); phone.hashed = []
   await store.importAudio(show.id, show.sets[0]!.id, pickedFile('Three hours.wav')); expect(phone.hashed).toHaveLength(2)
