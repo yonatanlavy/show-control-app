@@ -15,9 +15,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      RUN: '51797917483'
-      SHA: ad773f9248294e4d42b610aa86748b49730baa83245dde0316d5e7012941f4b3
-      FILE: show-control-0.1.0-2026-12-25.apk
+      RUN: '51934788327'
+      SHA: 5c209aef165371060eac972c87409ac2856c54a46a989b993aca67ccb4aacba5
+      FILE: show-control-0.1.0-2026-12-26.apk
     steps:
       - name: Take the tested file and make sure that it is the same one
         env:
