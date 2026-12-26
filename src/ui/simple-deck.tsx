@@ -9,6 +9,7 @@ import { CoverChoiceContext, drawingOf } from './cover-choice'
 import { CueTitle } from './CueTitle'
 import { AppText, CoverTile, uiStyles } from './primitives'
 import { useOutlookLine, useRunCopy } from './run-copy'
+import { StageCover } from './StageCover'
 import { showArtwork } from './studio-components'
 import { useSessionClock } from './use-session-clock'
 
@@ -66,7 +67,7 @@ function CurtainCall({ extent }: { extent: number }) {
  * What More opens (`tray`) lies over the cover, so the name, the clock and every key stay where they are.
  */
 export function SimpleDeck({ height, width, fontScale = 1, feedback, calm = false, finished = false, tray, children }: { height: number; width: number; fontScale?: number; feedback?: string | undefined; /** The words are help, not a warning. */ calm?: boolean; finished?: boolean; tray?: ReactNode; /** What to do once the show is over. */ children?: ReactNode }) {
-  const { t, locale } = useI18n(); const colors = useThemeColors(); const { show, set, cueIndex, currentCueId, session } = useApp()
+  const { t, locale } = useI18n(); const colors = useThemeColors(); const { show, set, cueIndex, currentCueId, nextCueId, session } = useApp()
   const { snapshot } = session; const names = snapshot?.cues ?? show?.cues ?? {}; const order = snapshot?.cueOrder ?? set?.cueOrder ?? []
   const copy = useRunCopy(session)
   const cue = names[currentCueId] ?? names[session.selectedCueId]
@@ -77,8 +78,6 @@ export function SimpleDeck({ height, width, fontScale = 1, feedback, calm = fals
     return <View style={[styles.deck, styles.over]}>{tray ? <View style={styles.trayAlone}>{tray}</View> : art >= size.coverMedium ? <CurtainCall extent={art} /> : null}
       <AppText tone="title" accessibilityRole="header" maxFontSizeMultiplier={font.scale.stageMax} style={styles.centered}>{t('refine.finished')}</AppText>{feedback ? <StageNote feedback={feedback} /> : null}{children}</View>
   }
-  const artworkId = cue?.type === 'audio' ? cue.artworkAssetId : undefined
-  const artwork = artworkId ? (snapshot?.visualAssets ?? show?.visualAssets)?.[artworkId] : undefined
   const loop = cue?.type === 'audio' && cue.endBehavior === 'loop'
   const title = cue ? snapshot ? copy.bareTitle(cue.id) : cue.name : t('common.ready')
   const waiting = !currentCueId && isWaiting(session); const paused = session.phase === 'paused'
@@ -86,16 +85,16 @@ export function SimpleDeck({ height, width, fontScale = 1, feedback, calm = fals
   const ordinal = order.indexOf(currentCueId || session.selectedCueId || '') + 1 || Math.max(cueIndex + 1, 0)
   const word = lit ? t('run.now') : paused ? t('state.paused').toLocaleUpperCase(locale) : waiting ? t(ordinal === 1 && !session.resumePoint ? 'live.upFirst' : 'live.readyNow') : null
   const place = <View style={[uiStyles.row, styles.place]}>{word ? <AppText tone="eyebrow" {...small} style={{ color: lit ? colors.accent : colors.textMuted }}>{word}</AppText> : null}<AppText tone="caption" {...small} muted accessibilityLabel={`${ordinal} / ${order.length}`} style={uiStyles.figures}>{`\u2066${ordinal} / ${order.length}\u2069`}</AppText></View>
-  const art = { title: cue?.name ?? title, uri: artwork?.kind === 'image' ? artwork.localUri : undefined }
+  const art = { id: cue?.id, nextId: nextCueId, cues: names, order, assets: snapshot?.visualAssets ?? show?.visualAssets, title }
   const light = lit && !tray ? undefined : styles.halfLight
   const cover = stageCover({ height, width, figures, fontScale })
   if (cover !== null) return <View style={[styles.deck, styles.under, tray ? styles.open : undefined]}>
-    <View style={[styles.wide, styles.under, { height: cover }]}><View testID="stage-cover" style={light}><CoverTile {...art} extent={cover} /></View>{tray ? <View style={styles.tray}>{tray}</View> : null}</View>
+    <View style={[styles.wide, styles.under, { height: cover }]}><View testID="stage-cover" style={light}><StageCover {...art} extent={cover} /></View>{tray ? <View style={styles.tray}>{tray}</View> : null}</View>
     <View style={styles.words}>{place}<View style={styles.name}><CueTitle name={title} maxFontSizeMultiplier={font.scale.stageMax} style={styles.centered} /></View></View>
     <View style={styles.wide}><RunningClock bare quiet={!lit} loop={loop} clock="clock" /></View><StageNote feedback={feedback} calm={calm} /></View>
   const clock = stageClock({ height, width, fontScale, figures, rest: besideRest }); const slim = clock === 'time'
   return <View style={[styles.deck, styles.beside, { gap: clock === 'clock' ? space.sm : slim ? space.xxs : space.xs }, tray ? styles.open : undefined]}>
-    <View style={{ minHeight: slim ? size.coverStage : size.coverRow, justifyContent: 'center' }}>{tray ? <View style={styles.tray}>{tray}</View> : <View style={uiStyles.row}><View testID="stage-cover" style={light}><CoverTile {...art} small={slim} /></View><View style={uiStyles.grow}><View style={{ alignSelf: 'flex-start' }}>{place}</View><CueTitle name={title} compact maxFontSizeMultiplier={1} style={styles.oneLine} /></View></View>}</View>
+    <View style={{ minHeight: slim ? size.coverStage : size.coverRow, justifyContent: 'center' }}>{tray ? <View style={styles.tray}>{tray}</View> : <View style={uiStyles.row}><View testID="stage-cover" style={light}><StageCover {...art} small={slim} /></View><View style={uiStyles.grow}><View style={{ alignSelf: 'flex-start' }}>{place}</View><CueTitle name={title} compact maxFontSizeMultiplier={1} style={styles.oneLine} /></View></View>}</View>
     <RunningClock bare quiet={!lit} loop={loop} clock={clock} /><StageNote feedback={feedback} calm={calm} /></View>
 }
 

@@ -76,10 +76,10 @@ open class Context {
   fun getSystemService(name: String): Any? = when (name) { AUDIO_SERVICE -> audio; NOTIFICATION_SERVICE -> notifications; else -> null }
   fun getString(id: Int) = "text $id"; fun createConfigurationContext(value: android.content.res.Configuration) = this
   fun registerReceiver(receiver: BroadcastReceiver?, filter: IntentFilter): Intent? = null; fun registerReceiver(receiver: BroadcastReceiver?, filter: IntentFilter, flags: Int): Intent? = null
-  fun unregisterReceiver(receiver: BroadcastReceiver) = Unit; fun sendBroadcast(intent: Intent) = Unit
+  fun unregisterReceiver(receiver: BroadcastReceiver) = Unit; fun sendBroadcast(intent: Intent) { broadcasts++; broadcastBytes += (intent.getStringExtra("event") ?: "").length }
   open fun startService(intent: Intent): Any? { onStartService(); return null }
   companion object { const val AUDIO_SERVICE = "audio"; const val NOTIFICATION_SERVICE = "notification"; const val POWER_SERVICE = "power"; const val RECEIVER_NOT_EXPORTED = 4
-    lateinit var files: java.io.File; val audio = android.media.AudioManager(); private val notifications = android.app.NotificationManager(); var onStartService: () -> Unit = {} } }
+    lateinit var files: java.io.File; var broadcasts = 0; var broadcastBytes = 0; val audio = android.media.AudioManager(); private val notifications = android.app.NotificationManager(); var onStartService: () -> Unit = {} } }
 
 package android.app
 import android.content.Context
@@ -91,6 +91,7 @@ class NotificationChannel(id: String, name: CharSequence, importance: Int) { fun
 class NotificationManager { val currentInterruptionFilter = 1; fun createNotificationChannel(value: NotificationChannel) = Unit; fun cancel(id: Int) = Unit
   companion object { const val IMPORTANCE_LOW = 2; const val ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED = "c"; const val ACTION_NOTIFICATION_CHANNEL_GROUP_BLOCK_STATE_CHANGED = "d" } }
 abstract class Service : Context() {
+  open fun onLowMemory() = Unit
   open fun onCreate() = Unit; open fun onDestroy() = Unit; open fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = 0; open fun onTaskRemoved(rootIntent: Intent?) = Unit
   abstract fun onBind(intent: Intent?): android.os.IBinder?
   fun startForeground(id: Int, notification: Notification) = Unit; fun startForeground(id: Int, notification: Notification, type: Int) = Unit

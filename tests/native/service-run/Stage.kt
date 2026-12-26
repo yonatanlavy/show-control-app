@@ -23,7 +23,7 @@ internal class Stage(vararg order: JSONObject, others: List<JSONObject> = emptyL
   val answers = mutableListOf<String>()
   private var id = 0L
   val snapshot: JSONObject = JSONObject(mapOf("schemaVersion" to 2, "voiceLimit" to 8, "transportMode" to mode, "sessionPurpose" to purpose, "showId" to "show", "setId" to "set", "revisionId" to "one", "panicFadeMs" to panicFadeMs,
-    "cueOrder" to JSONArray().also { list -> order.forEach { list.put(it.getString("id")) } }, "cues" to JSONObject().also { cues -> (order.toList() + others).forEach { cues.put(it.getString("id"), it) } }))
+    "cueOrder" to JSONArray().also { list -> order.forEach { list.put(it.getString("id")) } }, "hitCueIds" to JSONArray().also { list -> others.filter { it.getString("type") == "audio" }.forEach { list.put(it.getString("id")) } }, "cues" to JSONObject().also { cues -> (order.toList() + others).forEach { cues.put(it.getString("id"), it) } }))
   init { ShowAudioRuntime.shutdown({}, { _, _ -> }); TestClock.settle(); prepare() }
   fun prepare(json: JSONObject = snapshot): Stage { ShowAudioRuntime.prepare(context, json.toString(), events::add, { answers += "prepared" }, { code, message -> answers += "$code $message" }); TestClock.settle(); return this }
   fun play(seconds: Double): Stage { TestClock.advance((seconds * 1000).toLong(), ExoPlayer::advance); return this }
@@ -50,10 +50,12 @@ internal class Stage(vararg order: JSONObject, others: List<JSONObject> = emptyL
 }
 internal fun <T> same(actual: T, expected: T, why: String) = check(actual == expected) { "$why: expected $expected, got $actual" }
 
+/** The service that plays now, for what the phone tells it and no press does. */
+internal var service: ShowAudioService? = null
 /** Every run in this folder starts here, with an empty folder for its recordings. */
 internal fun onStage(arguments: Array<String>, title: String, run: () -> Unit) {
   Context.files = File(arguments[0]).canonicalFile.apply { mkdirs() }
-  Context.onStartService = { ShowAudioService().onCreate() }
+  Context.onStartService = { ShowAudioService().also { service = it }.onCreate() }
   run()
   println("PASS service run: $title")
 }

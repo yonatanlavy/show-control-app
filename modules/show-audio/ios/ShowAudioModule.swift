@@ -147,6 +147,26 @@ private struct ValidatedAudioAsset {
   let trimEndFrame: AVAudioFramePosition
 }
 
+/// The part of a cue that decides what is read from the phone. Volume, fades and speed are set when it starts.
+private struct CueRecording: Hashable {
+  let uri: String
+  let trimInMs: Double
+  let trimOutMs: Double?
+}
+
+/// One recording as it was on the phone when it was read. Another file under the same name is another recording.
+private struct RecordingStamp: Hashable {
+  let recording: CueRecording
+  let bytes: Int64
+  let modified: TimeInterval
+}
+
+/// A song or an effect that was opened before anybody asked for it. Used once: a file keeps the place it was read to.
+private struct OpenedAhead {
+  let stamp: RecordingStamp
+  let asset: ValidatedAudioAsset
+}
+
 private struct RootEntry {
   let key: String
   let cueId: String
@@ -179,7 +199,11 @@ public final class ShowAudioModule: Module {
   /// Drawing the wave of a long song or checking a big file takes seconds. Expo runs the functions of every module one after another on one queue,
   /// so there every press on the screen, Fade out all too, would wait for it.
   private let fileQueue = DispatchQueue(label: "app.showcontrol.audio.files", qos: .userInitiated)
+  /// A picture never keeps an import or a check of a file waiting, and the one on the screen never waits for one that is drawn ahead.
+  private let waveQueue = DispatchQueue(label: "app.showcontrol.audio.waves", qos: .userInitiated, attributes: .concurrent)
   private let rootPreparationQueue = DispatchQueue(label: "app.showcontrol.audio.root-preparation", qos: .userInitiated)
+  /// What may be wanted next is opened here, so the song that is wanted now never stands behind it.
+  private let aheadQueue = DispatchQueue(label: "app.showcontrol.audio.ahead", qos: .utility)
   private let emergencyQueue = DispatchQueue(label: "app.showcontrol.audio.emergency", qos: .userInteractive)
   private let admissionLock = NSLock()
   private let emergencyLock = NSRecursiveLock()
@@ -189,6 +213,15 @@ public final class ShowAudioModule: Module {
 
   private var cues: [String: [String: Any]] = [:]
   private var cueOrder: [String] = []
+  private var hitCueIds: [String] = []
+  private var openedAhead: [String: OpenedAhead] = [:]
+  private var openingAhead = false
+  private var aheadEpoch = 0
+  /// What could not be opened ahead. The press opens it as ever and says what is wrong.
+  private var refusedAhead: Set<CueRecording> = []
+  /// The recordings that passed the last preparation. Getting ready again, after a call for example, does not read them all once more.
+  private var passedRecordings: Set<RecordingStamp> = []
+  private let hitsOpenAhead = 4
   private var nextCueIndex = 0
   private var voices: [String: Voice] = [:]
   private var voiceSlots: [VoiceNodeSlot] = []
@@ -384,7 +417,7 @@ public final class ShowAudioModule: Module {
     }
     AsyncFunction("probeMedia") { (uri: String) in try self.probeMedia(uri) }.runOnQueue(self.fileQueue)
     AsyncFunction("sha256File") { (uri: String) in try self.hashFile(uri) }.runOnQueue(self.fileQueue)
-    AsyncFunction("waveform") { (uri: String, buckets: Int) in try self.waveform(uri, buckets: buckets) }.runOnQueue(self.fileQueue)
+    AsyncFunction("waveform") { (uri: String, buckets: Int) in try self.waveform(uri, buckets: buckets) }.runOnQueue(self.waveQueue)
     AsyncFunction("previewCue") { (json: String, positionMs: Double, initialPaused: Bool) in
       try self.commandQueue.sync {
         guard !self.prepared || self.previewMode else { throw self.error(20, "Disarm before auditioning edits") }
@@ -514,6 +547,8 @@ public final class ShowAudioModule: Module {
     setId = string(root, "setId", default: "")
     revisionId = string(root, "revisionId", default: "")
     cueOrder = parsedCueOrder
+    hitCueIds = root["hitCueIds"] as? [String] ?? []
+    forgetOpenedAhead()
     transportMode = number(root, "schemaVersion").intValue == 2 ? string(root, "transportMode", default: "legacyCueStack") : "legacyCueStack"
     sessionPurpose = purpose
     resumePoint = requestedPlace
@@ -960,10 +995,14 @@ public final class ShowAudioModule: Module {
       }
       let gate = RootAdmissionGate(generation: runGeneration, rootEpoch: mainRootEpoch, targetIndex: target, preparedKeys: Set(audioEntries.map(\.key)))
       guard NativeRemoteCoordinator.isCurrentCommand(controllerEpoch), safetyState == .normal, audioSessionGate.permitsPlayback else { return false }
-      let admission = RootAdmission(gate: gate, targetCueId: targetId, entries: entries, assets: [:],
+      var taken: [String: ValidatedAudioAsset] = [:]
+      for entry in audioEntries { taken[entry.key] = takeOpenedAhead(entry.cueId, cue: entry.cue) }
+      let opened = taken
+      let admission = RootAdmission(gate: gate, targetCueId: targetId, entries: entries, assets: opened,
         outgoingVoiceIds: Set(voices.values.filter(\.belongsToMainSequence).map(\.id)), controllerEpoch: controllerEpoch, crossfade: crossfade, startIncoming: startIncoming, undo: undo)
       rootAdmission = admission; transitioning = true; rootHeldForGo = false
-      if audioEntries.isEmpty { maybeBeginRootAdmission(admission) }
+      for key in opened.keys { admission.gate.markReady(key, generation: runGeneration, rootEpoch: mainRootEpoch) }
+      if opened.count == audioEntries.count { maybeBeginRootAdmission(admission) }
       else {
         let timeout = DispatchWorkItem { [weak self, weak admission] in
           guard let self, let admission else { return }
@@ -975,14 +1014,14 @@ public final class ShowAudioModule: Module {
           guard let self, let admission, admission.preparation?.isCancelled != true else { return }
           do {
             var assets: [String: ValidatedAudioAsset] = [:]
-            for entry in audioEntries {
+            for entry in audioEntries where opened[entry.key] == nil {
               guard admission.preparation?.isCancelled != true, NativeRemoteCoordinator.isCurrentCommand(admission.controllerEpoch) else { return }
               assets[entry.key] = try self.validateAudioCue(cueId: entry.cueId, cue: entry.cue, decodeProbe: true)
             }
             let preparedAssets = assets
             self.commandQueue.async { [weak self, weak admission] in
               guard let self, let admission, self.rootAdmissionIsCurrent(admission) else { return }
-              admission.assets = preparedAssets
+              admission.assets.merge(preparedAssets) { _, new in new }
               for key in preparedAssets.keys { admission.gate.markReady(key, generation: self.runGeneration, rootEpoch: self.mainRootEpoch) }
               self.maybeBeginRootAdmission(admission)
             }
@@ -1176,6 +1215,70 @@ public final class ShowAudioModule: Module {
     let state = runState()
     sendEvent("onEngineEvent", state)
     NotificationCenter.default.post(name: NSNotification.Name("ShowControlRunState"), object: nil, userInfo: ["event": state])
+    keepOpenedAhead()
+  }
+
+  // MARK: - Open before it is asked for
+
+  private func cueRecording(_ cue: [String: Any]) -> CueRecording? {
+    guard cue["type"] as? String == "audio", let uri = (cue["mediaAsset"] as? [String: Any])?["localUri"] as? String else { return nil }
+    return CueRecording(uri: uri, trimInMs: number(cue, "trimInMs").doubleValue, trimOutMs: (cue["trimOutMs"] as? NSNumber)?.doubleValue)
+  }
+
+  private func recordingStamp(_ recording: CueRecording) -> RecordingStamp? {
+    guard let url = canonicalApprovedMediaURL(recording.uri), let facts = try? FileManager.default.attributesOfItem(atPath: url.path),
+          let bytes = (facts[.size] as? NSNumber)?.int64Value, let modified = (facts[.modificationDate] as? Date)?.timeIntervalSinceReferenceDate else { return nil }
+    return RecordingStamp(recording: recording, bytes: bytes, modified: modified)
+  }
+
+  /// The song GO would start now, then the first effects of the bank as they stand in it.
+  private func wantedAhead() -> [String] {
+    let next = mainCueId == nil ? selectedIndex : selectedIndex + 1
+    let song = next < cueOrder.count ? [cueOrder[next]] : []
+    return song + hitCueIds.filter { cues[$0]?["type"] as? String == "audio" }.prefix(hitsOpenAhead)
+  }
+
+  private func keepOpenedAhead() {
+    guard prepared, transportMode == "oms", !previewMode, safetyState == .normal, rootAdmission == nil, !transitioning, !rootLaunching else { return }
+    let wanted = wantedAhead().compactMap { id in cues[id].flatMap(cueRecording).map { (id: id, recording: $0) } }
+    for (id, opened) in openedAhead where !wanted.contains(where: { $0.id == id && $0.recording == opened.stamp.recording }) { openedAhead[id] = nil }
+    guard !openingAhead, let missing = wanted.first(where: { openedAhead[$0.id] == nil && !refusedAhead.contains($0.recording) }), let cue = cues[missing.id] else { return }
+    openingAhead = true
+    let epoch = aheadEpoch
+    aheadQueue.async { [weak self] in
+      guard let self else { return }
+      let opened = self.openAhead(missing.id, cue: cue, recording: missing.recording)
+      self.commandQueue.async {
+        self.openingAhead = false
+        if epoch == self.aheadEpoch {
+          if let opened { self.openedAhead[missing.id] = opened } else { self.refusedAhead.insert(missing.recording) }
+        }
+        self.keepOpenedAhead()
+      }
+    }
+  }
+
+  private func openAhead(_ cueId: String, cue: [String: Any], recording: CueRecording) -> OpenedAhead? {
+    guard let stamp = recordingStamp(recording), let asset = try? validateAudioCue(cueId: cueId, cue: cue, decodeProbe: true) else { return nil }
+    // The place in the middle of a long song can take time to find. It is found now, not on the press.
+    if asset.trimStartFrame > 0, let buffer = AVAudioPCMBuffer(pcmFormat: asset.file.processingFormat, frameCapacity: 4_096) {
+      asset.file.framePosition = asset.trimStartFrame
+      guard (try? asset.file.read(into: buffer, frameCount: 4_096)) != nil else { return nil }
+      asset.file.framePosition = asset.trimStartFrame
+    }
+    return recordingStamp(recording) == stamp ? OpenedAhead(stamp: stamp, asset: asset) : nil
+  }
+
+  /// Only the same part of the same file. Anything else is opened again.
+  private func takeOpenedAhead(_ cueId: String, cue: [String: Any]) -> ValidatedAudioAsset? {
+    guard let opened = openedAhead.removeValue(forKey: cueId), let recording = cueRecording(cue), opened.stamp == recordingStamp(recording) else { return nil }
+    return opened.asset
+  }
+
+  private func forgetOpenedAhead() {
+    aheadEpoch += 1
+    openedAhead.removeAll()
+    refusedAhead.removeAll()
   }
 
   // MARK: - Keeping the performer's place
@@ -1345,7 +1448,7 @@ public final class ShowAudioModule: Module {
     }
     do {
       let validated: ValidatedAudioAsset
-      if let validatedAsset { validated = validatedAsset }
+      if let ready = validatedAsset ?? takeOpenedAhead(cueId, cue: cue) { validated = ready }
       else { validated = try validateAudioCue(cueId: cueId, cue: cue, decodeProbe: true) }
       let file = validated.file
       let trimStart = validated.trimStartFrame
@@ -2375,6 +2478,7 @@ public final class ShowAudioModule: Module {
     if !previewMode { NotificationCenter.default.post(name: NSNotification.Name("ShowControlRunState"), object: nil, userInfo: ["event": ["type": "SHUTDOWN", "generation": runGeneration, "monotonicMs": monotonicNow * 1_000]]) }
     prepared = false
     preparedSnapshotJson = nil
+    forgetOpenedAhead()
     resumePoint = nil
     safetyState = .faulted
     stopAll(emitState: false, cancelScheduled: true)
@@ -2672,9 +2776,27 @@ public final class ShowAudioModule: Module {
   private var monotonicNow: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
   private func validateSnapshotAudioMedia(_ parsedCues: [String: [String: Any]]) throws {
+    var passed: Set<RecordingStamp> = []
     for cueId in parsedCues.keys.sorted() {
       guard let cue = parsedCues[cueId], cue["type"] as? String == "audio" else { continue }
-      _ = try validateAudioCue(cueId: cueId, cue: cue, decodeProbe: true)
+      let stamp = cueRecording(cue).flatMap(recordingStamp)
+      if let stamp, passedRecordings.contains(stamp) { try validateCueLevels(cueId: cueId, cue: cue) }
+      else { _ = try validateAudioCue(cueId: cueId, cue: cue, decodeProbe: true) }
+      if let stamp { passed.insert(stamp) }
+    }
+    passedRecordings = passed
+  }
+
+  private func validateCueLevels(cueId: String, cue: [String: Any]) throws {
+    for key in ["preWaitMs", "fadeInMs", "fadeOutMs"] {
+      let value = number(cue, key).doubleValue
+      guard value.isFinite, value >= 0 else {
+        throw error(22, "Audio cue \(cueId) has an invalid \(key) value.")
+      }
+    }
+    let gain = number(cue, "gainDb").doubleValue
+    guard gain.isFinite else {
+      throw error(23, "Audio cue \(cueId) has an invalid gain value.")
     }
   }
 
@@ -2732,16 +2854,7 @@ public final class ShowAudioModule: Module {
       file.framePosition = 0
     }
 
-    for key in ["preWaitMs", "fadeInMs", "fadeOutMs"] {
-      let value = number(cue, key).doubleValue
-      guard value.isFinite, value >= 0 else {
-        throw error(22, "Audio cue \(cueId) has an invalid \(key) value.")
-      }
-    }
-    let gain = number(cue, "gainDb").doubleValue
-    guard gain.isFinite else {
-      throw error(23, "Audio cue \(cueId) has an invalid gain value.")
-    }
+    try validateCueLevels(cueId: cueId, cue: cue)
 
     let trimStartMs = number(cue, "trimInMs").doubleValue
     guard trimStartMs.isFinite, trimStartMs >= 0 else {

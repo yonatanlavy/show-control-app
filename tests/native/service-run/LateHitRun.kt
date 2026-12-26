@@ -2,10 +2,11 @@ package app.showcontrol.audio
 
 import androidx.media3.exoplayer.ExoPlayer
 
-/** A Hit takes a moment to open. When Fade out all is pressed in that moment, the Hit must not begin after it. */
+/** A Hit that does not wait open takes a moment. When Fade out all is pressed in that moment, the Hit must not begin after it. */
 fun main(arguments: Array<String>) = onStage(arguments, "a Hit that was still opening when everything was faded out") {
   for ((name, fade) in listOf<Pair<String, Stage.() -> Unit>>("screen" to { press("PANIC_FADE") }, "remote" to { remote("PANIC_FADE") }, "voice" to { spoken("PANIC_FADE") })) {
-    fun hits() = listOf(song("hit"), song("other"))
+    // The first four of the bank are open already, so these two are the ones after them.
+    fun hits() = (1..4).map { song("early$it") } + listOf(song("hit"), song("other"))
     ExoPlayer.PREPARE_MS = 20
     Stage(song("a"), song("b"), others = hits()).run {
       press("GO").play(8.0).press("TRIGGER_HIT", "cueId" to "other").play(1.0); ExoPlayer.PREPARE_MS = 300; press("TRIGGER_HIT", "cueId" to "hit").play(0.1); fade()

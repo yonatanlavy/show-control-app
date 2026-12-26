@@ -42,6 +42,27 @@ export async function retryLibraryRead<T>(read: () => Promise<T>): Promise<T> {
     }
   }
 }
+const FULL_CHECK = 'PRAGMA quick_check';
+/** What the first page is drawn from. */
+const OPENING_TABLES = ['shows', 'library_settings', 'media_assets', 'controller_profiles', 'migration_ledger'] as const;
+const ofThisVersion = async (db: Pick<SQLiteDatabase, 'getFirstAsync'>) => (await retryLibraryRead(() => db.getFirstAsync<{ user_version: number }>('PRAGMA user_version')))?.user_version === LIBRARY_DATABASE_VERSION;
+async function answersOk(db: Pick<SQLiteDatabase, 'getFirstAsync'>, checks: readonly string[]): Promise<boolean> {
+  for (const check of checks) {
+    const answer = Object.values(await retryLibraryRead(() => db.getFirstAsync<Record<string, string>>(check)) ?? {});
+    if (answer.length !== 1 || answer[0] !== 'ok') return false;
+  }
+  return true;
+}
+/**
+ * Whether the library can be opened. Every version ever saved stands in it too, and reading all of those first would
+ * make the app slower to open with every edit. So the first page waits only for what it shows, and the first change
+ * waits for everything (`wholeLibrary`). Before an update changes the file, everything in it is read here.
+ */
+export async function openingIsWhole(db: Pick<SQLiteDatabase, 'getFirstAsync'>): Promise<boolean> {
+  return answersOk(db, await ofThisVersion(db) ? OPENING_TABLES.map((table) => `PRAGMA quick_check('${table}')`) : [FULL_CHECK]);
+}
+/** Whether every page of the file is sound and belongs to one table only. A change written into a file that is not could destroy a good show. */
+export async function wholeLibrary(db: Pick<SQLiteDatabase, 'getFirstAsync'>): Promise<boolean> { return answersOk(db, [FULL_CHECK]); }
 const executor = (db: SQLConnection): SqliteExecutor => ({
   execute: async (sql, parameters = []) => { if (parameters.length) await db.runAsync(sql, [...parameters]); else await db.execAsync(sql); },
   first: <T extends SqlValueMap>(sql: string, parameters: readonly (string | number | null)[] = []) => db.getFirstAsync<T>(sql, [...parameters]),
@@ -81,7 +102,7 @@ export class SqliteShowRepository implements ShowRepository {
     await tx.runAsync('INSERT OR REPLACE INTO shows (id, revision_id, name, updated_at, document_json) VALUES (?, ?, ?, ?, ?)', show.id, show.revisionId, show.name, show.updatedAt, json);
     await tx.runAsync('INSERT OR IGNORE INTO show_revisions (id, show_id, created_at, prompt, document_json) VALUES (?, ?, ?, ?, ?)', show.revisionId, show.id, show.updatedAt, prompt ?? null, json);
     const known = (id: string) => saved && Object.prototype.hasOwnProperty.call(saved.media, id) ? JSON.stringify(saved.media[id]) : undefined;
-    for (const [id, asset] of Object.entries(show.media)) { const record = JSON.stringify(asset); if (record !== known(id)) await tx.runAsync('INSERT OR REPLACE INTO media_assets (id, checksum_sha256, local_uri, bytes, metadata_json) VALUES (?, ?, ?, ?, ?)', asset.id, asset.checksumSha256, asset.localUri, asset.bytes, record); }
+    for (const [id, asset] of Object.entries(show.media)) { if (saved?.media[id] === asset) continue; const record = JSON.stringify(asset); if (record !== known(id)) await tx.runAsync('INSERT OR REPLACE INTO media_assets (id, checksum_sha256, local_uri, bytes, metadata_json) VALUES (?, ?, ?, ?, ?)', asset.id, asset.checksumSha256, asset.localUri, asset.bytes, record); }
   }
   async delete(id: string, commitGuard?: () => void): Promise<void> {
     await saveTogether(this.db, async (tx) => {

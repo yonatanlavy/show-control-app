@@ -110,6 +110,10 @@ export interface LibraryStore {
   copyLibrarySong(sourceShowId: string, cueId: string, showId: string, setId: string, category?: MusicCategory): Promise<Show>;
   importVisual(showId: string, picked?: PickedMedia, signal?: AbortSignal, imageOnly?: boolean): Promise<VisualAsset | null>;
   waveform(mediaUri: string, buckets?: number): Promise<readonly number[]>;
+  /** Whether the wave of this recording is on the phone already, so that showing it needs no decoding. */
+  waveKept(mediaUri: string): boolean;
+  /** Whether waves may still be drawn ahead of time. The phone keeps a limited number of them. */
+  roomForWaves(): boolean;
   history(showId: string, cursor?: RevisionHistoryCursor): Promise<RevisionHistoryPage>;
   restoreRevision(showId: string, revisionId: string): Promise<Show>;
   recordPrompt(showId: string, entry: AssistantPromptInput): Promise<void>;
