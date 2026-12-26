@@ -8,7 +8,9 @@
 - **Screens:** the web preview in Chromium, slowed down six times, with 30 shows and a playlist of 100 songs. The number is the longest time in which the screen could not answer. One run each, so read them as about right (±20 %).
 - **Library:** SQLite on the same computer, not on a phone's storage.
 
-None of this is a phone. It shows what waits for what, and how much less there is to do. The real times are in "Only a real phone can show" below.
+- **The finished app:** Android 15 on an emulator, with two MP3 files and the phone's real player, pressed by a script, the version of 25 December against this one.
+
+None of this is a phone in a hand. The real times are in "Only a real phone can show" below.
 
 ## Sound
 
@@ -22,6 +24,8 @@ None of this is a phone. It shows what waits for what, and how much less there i
 | A song picked from the list, Play again, GO within a second after Back | 160 / 410 ms | unchanged |
 
 The first number is for a file that opens in 150 ms, the second for 400 ms.
+
+On the emulator, 20 presses on GO each, from the press until the song runs: **143 ms before, 17 ms now** (median; the slowest 249 ms and 39 ms). The app used 157 MB before GO, and 161 MB after twelve quick presses.
 
 - **Android:** a quarter of a second after things settle, one silent player opens the song that GO would start, and up to four more open the first effects. GO takes the open player. Finished players are closed one by one a moment later, not during the press.
 - **iPhone:** the same songs and effects have their file open and its first part read. Preparing a show again no longer checks recordings that already passed.
