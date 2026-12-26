@@ -29,7 +29,7 @@ fun main(arguments: Array<String>) = onStage(arguments, "the show owns the sound
   Stage(song("a", 3), song("b")).run { press("GO").play(4.0); same(audio.focused, false, "After the end of a song") }
   ExoPlayer.PREPARE_MS = 20
   Stage(song("a", 3), song("b")).run {
-    press("GO").play(2.0); ExoPlayer.PREPARE_MS = 9_000; press("GO").play(6.0); ExoPlayer.PREPARE_MS = 20
+    press("GO").play(0.1); ExoPlayer.PREPARE_MS = 9_000; play(1.9).press("GO").play(6.0); ExoPlayer.PREPARE_MS = 20
     same(listOf(sound.keys, audio.focused), listOf(emptySet<String>(), false), "After a next song that could not be opened")
   }
 }

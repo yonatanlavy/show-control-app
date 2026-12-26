@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router'
 import { type ComponentProps, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
-import { BackHandler, Keyboard, StyleSheet, useWindowDimensions, View } from 'react-native'
+import { BackHandler, Keyboard, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { font, size, space, useThemeColors } from '../design'
 import type { ResolvedCue } from '../domain'
@@ -26,12 +26,15 @@ import { CueTitle } from './CueTitle'
 import { interruptionHint, operationErrorKey } from './feedback'
 import { canGetReadyAgain } from './resume-place'
 import { useRunCopy } from './run-copy'
-import { StageKeys, useSettled, useStageLayout } from './stage-keys'
+import { SimpleDeck } from './simple-deck'
+import { useSimpleMode } from './simple-mode'
+import { simpleKeysHeight, simpleKeysHeightCompact, StageKeys, useSettled, useStageLayout } from './stage-keys'
 import { RehearsalWaveform } from './RehearsalWaveform'
 import { useTransitionCopy } from './SongTransition'
 import { ControllerPreparationFallback, needsControllerPreparationFallback } from './ControllerPreparationFallback'
 
-type RehearsalPane = 'playback' | 'songs' | 'hits'
+/** `tools` is the tray of simple mode; the full stage has the same keys on the page. */
+type RehearsalPane = 'playback' | 'songs' | 'hits' | 'tools'
 interface RehearsalRow { readonly id: string; readonly index: number; readonly kind: 'songs' | 'hits' }
 const emptyDocument = { cues: {}, cueOrder: [] } as const
 const cueRows = (ids: readonly string[], kind: RehearsalRow['kind']): RehearsalRow[] => ids.map((id, index) => ({ id, index, kind }))
@@ -48,6 +51,7 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
   const router = useRouter(); const mounted = useMounted(); const { t, isRTL, locale } = useI18n(); const colors = useThemeColors()
   const viewport = useWindowDimensions()
   const { show, set, library, libraryState, session, sessionClock, busy, liveSession, error, beginRehearsal, go, panic, stopAll, pauseResume, previous, replay, selectCue, seek, triggerHit, exitShow, recoverShow, rehearsed, setRehearsed } = useApp()
+  const simple = useSimpleMode(); const [deckRoom, setDeckRoom] = useState<number | null>(null)
   const [exiting, setExiting] = useState(false); const exitingRef = useRef(false)
   const prepared = Boolean(session.snapshot && session.sessionPurpose === 'rehearsal')
   const snapshot = prepared ? session.snapshot : null
@@ -82,13 +86,13 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
     const listener = BackHandler.addEventListener('hardwareBackPress', () => true)
     return () => listener.remove()
   }, [prepared])
-  const leave = async () => {
+  const leave = async (to: '/builder' | '/preflight' = '/builder') => {
     if (exitingRef.current) return
     exitingRef.current = true; setExiting(true)
-    try { if (await exitShow() && mounted.current) router.replace('/builder') }
+    try { if (await exitShow() && mounted.current) router.replace(to) }
     finally { exitingRef.current = false; if (mounted.current) setExiting(false) }
   }
-  const copy = useRunCopy(session); const { landscape, compact, contentWidth, landscapePane, wraps } = useStageLayout()
+  const copy = useRunCopy(session); const { landscape, compact, contentWidth, contentHeight, paneWidth, landscapePane, wraps } = useStageLayout()
   const preparationCopy = useTransitionCopy(show ?? emptyDocument, set ?? emptyDocument)
   const recoveryRequired = ['fault', 'interrupted'].includes(session.phase)
   const resumable = canGetReadyAgain(session)
@@ -135,34 +139,55 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
   // A problem and the end of the playlist have their own notice above, so this line never says them twice.
   const goHint = finished && !resumable ? '' : resumable ? t('interrupt.hint') : session.phase === 'fading' ? t('use.run.wait') : session.phase === 'paused' ? t('use.run.resume') : session.phase === 'running' ? copy.nextHint : copy.endedHint ?? t('use.run.ready')
   const pressGo = () => { if (resumable) void recoverShow(); else perform(go); haptics.stage() }
+  const trouble = error || recoveryRequired ? <StatusBanner title={t('common.error')} body={t(resumable ? error ? interruptionHint(error) : 'interrupt.body' : recoveryRequired ? 'practice.recover' : operationErrorKey(error!))} tone="warning" /> : null
+  const openPane = (next: RehearsalPane) => setWorkspace({ scope, query: '', pane: pane === next ? 'playback' : next })
   const tabs = <Segments<RehearsalPane> selected={pane} onChange={(next) => setWorkspace({ scope, query: '', pane: next })} options={[
     { value: 'playback', label: t('use.editor.playback') }, { value: 'songs', label: t('practice.songs') },
     ...(snapshot!.hitCueIds.length ? [{ value: 'hits' as const, label: t('run.hits') }] : []),
   ]} />
-  const paneRows = pane === 'playback' ? [] : preparedRows[pane]
-  const paneHeading = <View style={uiStyles.gap}>{tabs}
-    {pane !== 'playback' || !audio && !finished ? <VoiceCapacity active={session.activeVoiceCount} limit={snapshot!.voiceLimit} /> : null}
-    {error || recoveryRequired ? <StatusBanner title={t('common.error')} body={t(resumable ? error ? interruptionHint(error) : 'interrupt.body' : recoveryRequired ? 'practice.recover' : operationErrorKey(error!))} tone="warning" /> : null}
+  const paneRows = pane === 'playback' || pane === 'tools' ? [] : preparedRows[pane]
+  const paneHeading = <View style={uiStyles.gap}>{simple ? null : tabs}
+    {simple ? null : pane !== 'playback' || !audio && !finished ? <VoiceCapacity active={session.activeVoiceCount} limit={snapshot!.voiceLimit} /> : null}
+    {trouble}
     {pane === 'songs' ? <AppText tone="caption" muted>{t('practice.selectionHelp')}</AppText> : pane === 'hits' ? <AppText tone="caption" muted>{t('practice.hitsHelp')}</AppText> : null}
   </View>
+  const pageHead = <View style={styles.header}>
+  <View style={styles.headerActions}><View style={[uiStyles.row, styles.badges]}><Badge label={t('rehearsal.label')} tone="warning" />{simple && !recoveryRequired ? null : <Badge label={t(`state.${session.phase}` as MessageKey)} tone={canGo ? 'success' : 'warning'} />}</View><View style={styles.exitAction}><Button label={t('practice.exit')} disabled={exiting} state={exiting ? 'loading' : 'idle'} onPress={() => { void leave() }} /></View></View>
+  {simple ? null : <View style={uiStyles.row}><AppText tone="label" accessibilityRole="header" accessibilityLabel={snapshot!.setName} accessibilityHint={t('practice.locked')} numberOfLines={1} style={uiStyles.grow}>{snapshot!.setName}</AppText></View>}
+  </View>
+  const seekKeys = [
+    <Button key="back" stageSafe compact={compact} variant={simple ? 'secondary' : 'tool'} label={t('edge.seekBack')} accessibilityLabel={t('rehearsal.back')} disabled={!canSeek || busy} onPress={() => perform(() => seekBy(-10_000))} />,
+    <Button key="forward" stageSafe compact={compact} variant={simple ? 'secondary' : 'tool'} label={t('edge.seekForward')} accessibilityLabel={t('rehearsal.forward')} disabled={!canSeek || busy} onPress={() => perform(() => seekBy(10_000))} />,
+  ] as const
+  const stopKey = <Button key="stop" stageSafe stacked={!simple} compact={compact} variant={simple ? 'secondary' : 'tool'} icon="stop" label={t('recovery.stop')} onPress={stopAll} />
+  const replayKey = <Button {...(simple ? { stageSafe: true, compact } : {})} icon="rehearse" label={t('recovery.replay')} disabled={ordinaryUnavailable} onPress={() => perform(replay)} />
+  const wave = audio ? <RunningWaveform plain={simple} audio={audio} library={library} disabled={!canSeek || busy} retryDisabled={exiting || busy} onSeek={(positionMs) => perform(() => seek(audio.id, positionMs))} /> : null
+  // In simple mode the good rehearsal leads on to the show: the answer is given, so the page before it only has to start.
+  const markKey = rehearsed ? null : <Button label={t('stage.markRehearsed')} variant="primary" icon="check" disabled={simple && exiting} onPress={() => { setRehearsed(true); if (simple) void leave('/preflight') }} />
+  /** Simple mode draws the song as Run does. Its lists stay the lists of the full stage. */
+  const simpleStage = simple && (pane === 'playback' || pane === 'tools')
   // A short screen keeps the next song in sight: its clock is one line, as on Run.
   const compactClock = compact && (landscape ? viewport.height < size.control * 11 : true) || viewport.fontScale > font.scale.stageMax
   return <SafeAreaView style={[styles.shell, { backgroundColor: colors.canvas, direction: isRTL ? 'rtl' : 'ltr' }]}><View style={[styles.stage, { width: contentWidth }, compact && styles.stageCompact, landscape && styles.stageLandscape]}>
     <View style={[styles.workspace, { direction: isRTL ? 'rtl' : 'ltr' }, landscapePane]}>
-      <CollectionViewport<RehearsalRow> sections={[{ key: pane, data: paneRows, heading: paneHeading }]} resetKey={pane} scopeKey={scope} keyExtractor={(row) => `${row.kind}:${row.id}`} compactHeadings stickyHeaders={viewport.height > size.control * 12 && viewport.fontScale <= font.scale.stageMax}
-        header={<View style={styles.header}>
-          <View style={styles.headerActions}><View style={[uiStyles.row, styles.badges]}><Badge label={t('rehearsal.label')} tone="warning" /><Badge label={t(`state.${session.phase}` as MessageKey)} tone={canGo ? 'success' : 'warning'} /></View><View style={styles.exitAction}><Button label={t('practice.exit')} disabled={exiting} state={exiting ? 'loading' : 'idle'} onPress={() => { void leave() }} /></View></View>
-          <View style={uiStyles.row}><AppText tone="label" accessibilityRole="header" accessibilityLabel={snapshot!.setName} accessibilityHint={t('practice.locked')} numberOfLines={1} style={uiStyles.grow}>{snapshot!.setName}</AppText></View>
-        </View>}
+      {simpleStage ? <View style={[uiStyles.grow, styles.simplePage]}>{pageHead}
+        {/* Large text and a warning can need more than the screen has. The song keeps its least room, and the rest is a scroll away. */}
+        <ScrollView style={uiStyles.grow} contentContainerStyle={styles.simpleScroll} keyboardShouldPersistTaps="handled">{trouble}
+          <View style={styles.simpleDeck} onLayout={(event) => setDeckRoom(event.nativeEvent.layout.height)}><SimpleDeck height={deckRoom ?? contentHeight - size.control - (landscape ? 0 : compact ? simpleKeysHeightCompact : simpleKeysHeight)} width={landscape ? paneWidth : contentWidth - (compact ? space.xs : space.gutter) * 2} fontScale={viewport.fontScale} finished={finished}>{markKey}</SimpleDeck></View>
+          {pane === 'tools' ? <View style={styles.simpleTools}>
+            {[seekKeys, [replayKey, stopKey]].map((pair, index) => <View key={index} style={[uiStyles.row, styles.unmirrored]}><View style={uiStyles.grow}>{pair[0]}</View><View style={uiStyles.grow}>{pair[1]}</View></View>)}{wave}</View> : null}
+        </ScrollView>
+      </View> : <CollectionViewport<RehearsalRow> sections={[{ key: pane, data: paneRows, heading: paneHeading }]} resetKey={pane} scopeKey={scope} keyExtractor={(row) => `${row.kind}:${row.id}`} compactHeadings stickyHeaders={viewport.height > size.control * 12 && viewport.fontScale <= font.scale.stageMax}
+        header={pageHead}
         renderItem={(row, index) => {
           const cue = names[row.id]; const media = cue?.type === 'audio' ? cue.mediaAsset : undefined
           const duration = cue?.type === 'audio' ? listClock(playableDuration(cue, media)) : undefined
           const ordinal = String(row.index + 1).padStart(2, '0')
-          return <CollectionRow slim title={row.kind === 'songs' ? copy.bareTitle(row.id) : cue?.name ?? row.id} label={`${ordinal} · ${cue?.name ?? row.id}${duration ? ` · ${duration}` : ''}`} subtitle={duration} hint={t(row.kind === 'hits' ? session.phase === 'paused' ? 'use.run.resume' : 'practice.hitsHelp' : 'practice.selectionHelp')} indicator={row.kind === 'hits' ? 'play' : 'chevron'} leading={<AppText tone="caption" muted style={styles.ordinal}>{ordinal}</AppText>} selected={row.kind === 'songs' && selected === row.id} last={index === paneRows.length - 1} disabled={ordinaryUnavailable || row.kind === 'hits' && session.phase === 'paused'} onPress={() => perform(() => row.kind === 'hits' ? triggerHit(row.id) : selectCue(row.id))} />
+          return <CollectionRow slim title={row.kind === 'songs' ? copy.bareTitle(row.id) : cue?.name ?? row.id} label={`${ordinal} · ${cue?.name ?? row.id}${duration ? ` · ${duration}` : ''}`} subtitle={duration} hint={t(row.kind === 'hits' ? session.phase === 'paused' ? 'use.run.resume' : 'practice.hitsHelp' : 'practice.selectionHelp')} indicator={row.kind === 'hits' ? 'play' : 'chevron'} leading={<AppText tone="caption" muted style={styles.ordinal}>{ordinal}</AppText>} selected={row.kind === 'songs' && selected === row.id} last={index === paneRows.length - 1} disabled={ordinaryUnavailable || row.kind === 'hits' && session.phase === 'paused'} onPress={() => perform(() => { if (row.kind === 'hits') { triggerHit(row.id); return }; selectCue(row.id); if (simple) openPane('playback') })} />
         }}
         footer={pane !== 'playback' ? <View style={styles.listFooter} /> : finished ? <View style={styles.playback}>
           {/* At the end one thing is left to say, so it takes the place of the song instead of waiting below it. */}
-          <StatusBanner title={t('refine.finished')} body={t('refine.restart')} tone="success">{rehearsed ? null : <Button label={t('stage.markRehearsed')} variant="primary" icon="check" onPress={() => setRehearsed(true)} />}</StatusBanner>
+          <StatusBanner title={t('refine.finished')} body={t('refine.restart')} tone="success">{markKey}</StatusBanner>
         </View> : <View style={[styles.playback, compactClock && { gap: space.xs, paddingTop: 0 }]}>
           <View style={[styles.now, compactClock && { gap: space.sm }]}>
             <View style={uiStyles.row}><CoverTile title={current?.name ?? t('common.ready')} uri={audio?.artworkAssetId ? snapshot!.visualAssets?.[audio.artworkAssetId]?.localUri : undefined} /><View style={uiStyles.grow}>
@@ -174,22 +199,21 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
           </View>
           <View accessible accessibilityRole="text" accessibilityLabel={`${t('run.next')}: ${names[session.nextCueId]?.name ?? t('common.complete')}`} style={[styles.next, compactClock && { paddingTop: space.xs }, { borderTopColor: colors.borderSubtle }]}><AppText tone="eyebrow" muted>{t('run.next')}</AppText><View style={uiStyles.grow}><CueTitle name={names[session.nextCueId] ? copy.titleOf(session.nextCueId) : t('common.complete')} tone="label" /><Outlook /></View></View>
           {audio ? <Disclosure key={scope} title={t('practice.seekTools')}><Surface>
-              <RunningWaveform audio={audio} library={library} disabled={!canSeek || busy} retryDisabled={exiting || busy} onSeek={(positionMs) => perform(() => seek(audio.id, positionMs))} />
+              {wave}
               {canSeek ? null : <AppText tone="caption" muted>{t('edge.seekUnavailable')}</AppText>}
-              <Button icon="rehearse" label={t('recovery.replay')} disabled={ordinaryUnavailable} onPress={() => perform(replay)} />
+              {replayKey}
           </Surface></Disclosure> : null}
-        </View>} />
+        </View>} />}
     </View>
     {/* The keys of the show, in the places they have in the show, so a rehearsal teaches the hand as well as the ear. */}
-    <StageKeys copy={copy} fadeMs={snapshot!.panicFadeMs} compact={compact} wrapped={wraps(2)} locked={ordinaryUnavailable} hint={goHint} style={landscapePane} onBack={() => perform(previous)} onFade={panic}
-      go={<Button label={copy.goLabel({ ...goWords, song: copy.titleOf })} accessibilityLabel={copy.goLabel({ ...goWords, song: (id) => names[id]?.name ?? id })} compact={compact} variant="go" disabled={resumable ? exiting || busy : !canGo} onPress={pressGo} onTouchDown={resumable ? undefined : () => { if (!settled()) return false; pressGo(); return true }} />}
-      pair={[
-        <Button key="back" stageSafe compact={compact} variant="tool" label={t('edge.seekBack')} accessibilityLabel={t('rehearsal.back')} disabled={!canSeek || busy} onPress={() => perform(() => seekBy(-10_000))} />,
-        <Button key="forward" stageSafe compact={compact} variant="tool" label={t('edge.seekForward')} accessibilityLabel={t('rehearsal.forward')} disabled={!canSeek || busy} onPress={() => perform(() => seekBy(10_000))} />,
-      ]}
+    <StageKeys copy={copy} fadeMs={snapshot!.panicFadeMs} compact={compact} wrapped={!simple && wraps(2)} locked={ordinaryUnavailable} style={landscapePane} onBack={() => perform(previous)} onFade={panic}
+      go={<Button label={copy.goLabel({ ...goWords, song: copy.titleOf })} accessibilityLabel={copy.goLabel({ ...goWords, song: (id) => names[id]?.name ?? id })} compact={compact} tall={simple} variant="go" disabled={resumable ? exiting || busy : !canGo} onPress={pressGo} onTouchDown={resumable ? undefined : () => { if (!settled()) return false; pressGo(); return true }} />}
+      {...(simple ? {} : { pair: seekKeys, hint: goHint })}
       tools={[
+        simple && snapshot!.hitCueIds.length ? <Button key="hits" stageSafe stacked compact={compact} variant={pane === 'hits' ? 'secondary' : 'tool'} icon="bolt" label={t('polish.hits')} accessibilityLabel={t('run.hits')} expanded={pane === 'hits'} onPress={() => openPane('hits')} /> : null,
         <Button key="pause" stageSafe stacked compact={compact} variant="tool" icon={session.phase === 'paused' ? 'play' : 'pause'} label={session.phase === 'paused' ? t('run.resume') : t('run.pause')} disabled={exiting || busy || !canPauseResumeSession(session)} onPress={() => perform(pauseResume)} />,
-        <Button key="stop" stageSafe stacked compact={compact} variant="tool" icon="stop" label={t('recovery.stop')} onPress={stopAll} />,
+        simple ? <Button key="songs" stageSafe stacked compact={compact} variant={pane === 'songs' ? 'secondary' : 'tool'} icon="list" label={t('practice.songs')} expanded={pane === 'songs'} onPress={() => openPane('songs')} /> : stopKey,
+        simple ? <Button key="more" stageSafe stacked compact={compact} variant={pane === 'tools' ? 'secondary' : 'tool'} icon="more" label={t('nav.more')} expanded={pane === 'tools'} onPress={() => openPane('tools')} /> : null,
       ]} />
   </View>  </SafeAreaView>
 }
@@ -200,7 +224,9 @@ const styles = StyleSheet.create({
   exitAction: { flexShrink: 1, maxWidth: '100%' },
   // The same frame as Run, so the keys below land in the same places.
   shell: { flex: 1 }, stage: { flex: 1, maxWidth: size.contentMax, alignSelf: 'center', paddingHorizontal: space.gutter, paddingVertical: space.md, gap: space.sm }, stageCompact: { paddingHorizontal: space.xs, paddingVertical: space.xs, gap: space.xs }, stageLandscape: { flexDirection: 'row', direction: 'ltr', gap: space.md },
-  workspace: { flex: 1, minHeight: 0 },
+  workspace: { flex: 1, minHeight: 0 }, simplePage: { gap: space.xs, minHeight: 0 }, simpleScroll: { flexGrow: 1, gap: space.xs }, simpleTools: { gap: space.xs },
+  // Its small cover, the clock on one line, its progress and the two lines under it.
+  simpleDeck: { flexGrow: 1, flexShrink: 0, flexBasis: size.coverRow + font.lineHeight.time + size.trackStage + font.lineHeight.caption * 2 + space.xs }, unmirrored: { direction: 'ltr' },
   playback: { gap: space.md, paddingTop: space.xs }, now: { gap: space.lg }, next: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.md }, listFooter: { gap: space.sm, paddingTop: space.md, paddingBottom: space.sm },
   previewRow: { paddingVertical: space.sm, gap: space.xs, borderBottomWidth: StyleSheet.hairlineWidth }, lastPreview: { borderBottomWidth: 0 },
 })

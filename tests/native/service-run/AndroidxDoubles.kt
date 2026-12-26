@@ -160,16 +160,17 @@ class ExoPlayer private constructor(looper: Looper, private val processors: List
   val duration: Long get() { val current = item ?: return 1_000L; val source = Regex("-(\\d+)\\.").find(current.uri.toString())?.groupValues?.get(1)?.toLong() ?: 60_000L
     return (current.clippingConfiguration.endPositionMs ?: source) - current.clippingConfiguration.startPositionMs }
   val currentPosition: Long get() = position.toLong()
+  val playbackState: Int get() = if (ended) Player.STATE_ENDED else if (ready) Player.STATE_READY else if (prepared) Player.STATE_BUFFERING else Player.STATE_IDLE
   val isPlaying: Boolean get() = ready && wanted && !released && !ended
   fun addListener(listener: Player.Listener) { listeners += listener }
   fun setMediaItem(value: MediaItem) { item = value }
   fun setMediaSource(value: MediaSource) = Unit
-  fun prepare() { prepared = true
+  fun prepare() { log += "prepare ${cueId} @${SystemClock.elapsedRealtime()}"; prepared = true
     handler.postDelayed({ if (!released) { processors.forEach { it.configure(AudioProcessor.AudioFormat(RATE, 1, C.ENCODING_PCM_16BIT)) }; ready = true; live += this; listeners.toList().forEach { it.onPlaybackStateChanged(Player.STATE_READY) }; announce() } }, PREPARE_MS) }
-  fun play() { wanted = true; announce() }
+  fun play() { log += "play ${cueId} @${SystemClock.elapsedRealtime()}"; wanted = true; announce() }
   fun pause() { wanted = false; announce() }
   fun stop() { wanted = false; ready = false; live -= this }
-  fun release() { released = true; stop(); processors.forEach(AudioProcessor::reset) }
+  fun release() { log += "release ${cueId} @${SystemClock.elapsedRealtime()}"; released = true; stop(); processors.forEach(AudioProcessor::reset) }
   fun seekTo(positionMs: Long) { position = positionMs.toDouble() }
   private fun announce() { if (announced == isPlaying) return; announced = isPlaying; handler.post { if (!released) listeners.toList().forEach { it.onIsPlayingChanged(isPlaying) } } }
   private fun step(ms: Long) {
@@ -191,7 +192,7 @@ class ExoPlayer private constructor(looper: Looper, private val processors: List
   companion object {
     private const val RATE = 8000; private const val FULL: Short = 8000
     /** How long a song takes to become ready. */
-    var PREPARE_MS = 20L
+    var PREPARE_MS = 20L; val log = mutableListOf<String>()
     /** The phone's sound output takes nothing any more and reports no error. The player goes on saying that it plays. */
     var hanging = false
     internal val live = linkedSetOf<ExoPlayer>()

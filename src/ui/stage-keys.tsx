@@ -12,6 +12,11 @@ const stageHeight = size.go + size.controlLarge * 2 + font.lineHeight.body + spa
 export const stageKeysHeight = stageHeight + space.xs + size.controlLarge
 const stageHeightCompact = size.goCompact + size.control * 2 + space.xs * 2
 export const stageKeysHeightCompact = stageHeightCompact + space.xs + size.control
+/** Simple mode has no keys and no line of help between GO and the tools, so GO is taller and the song still gets more room. */
+const simpleHeight = size.goTall + size.controlLarge + space.sm
+const simpleHeightCompact = size.go + size.control + space.xs
+export const simpleKeysHeight = simpleHeight + space.sm + size.controlLarge
+export const simpleKeysHeightCompact = simpleHeightCompact + space.xs + size.control
 
 /** Status row, readout, keys and tools at their full sizes. A shorter safe area uses the compact map instead of clipping. */
 export const stageStatusHeight = space.xl + space.xs
@@ -50,18 +55,20 @@ export function useSettled(role: string, calm = false, waitMs = 400): () => bool
  */
 export function StageKeys({ copy, fadeMs, go, pair, hint, tools, compact, wrapped = false, dimmed = false, locked, onBack, onFade, style }: {
   copy: ReturnType<typeof useRunCopy>; fadeMs: number; go: ReactNode
-  /** The two keys under GO. */
-  pair: readonly [ReactNode, ReactNode]; hint: string; tools: readonly ReactNode[]
+  /** The two keys under GO, and one line of help. Simple mode has neither: its deck says what cannot wait. */
+  pair?: readonly [ReactNode, ReactNode]; hint?: string; tools: readonly ReactNode[]
   compact: boolean; wrapped?: boolean; dimmed?: boolean; locked: boolean; onBack: () => void; onFade: () => void; style?: ViewStyle | undefined
 }) {
-  const { t } = useI18n(); const { back } = copy
+  const { t } = useI18n(); const { back } = copy; const simple = !pair
+  // "Back to 01" beside song 01 says less than what it does, and 0:00 is a beginning, not a place.
+  const backWords = simple && back.sameSong ? { label: back.restart, detail: undefined } : { label: back.label, detail: simple ? back.clock ?? undefined : back.detail }
   const slot = [uiStyles.grow, wrapped ? styles.wrappedSlot : styles.slot]
-  return <View style={[styles.pane, style]}><View style={[styles.stage, compact && styles.stageCompact]}>
-    <View style={styles.pair}><View style={uiStyles.grow}><Button label={back.label} detail={back.detail} accessibilityLabel={back.accessibilityLabel} accessibilityHint={back.hint} compact={compact} stageSafe icon="previous" dimmed={dimmed} disabled={locked || !back.available} onPress={() => { onBack(); haptics.stage() }} /></View>
-      <View style={uiStyles.grow}><Button label={t('run.fade', { seconds: copy.duration(fadeMs) })} compact={compact} stageSafe variant="danger" dimmed={dimmed} onPress={() => { onFade(); haptics.stage() }} /></View></View>
+  return <View style={[styles.pane, simple && !compact && { gap: space.sm }, style]}><View style={[styles.stage, compact && styles.stageCompact, simple && { height: compact ? simpleHeightCompact : simpleHeight }]}>
+    <View style={styles.pair}><View style={uiStyles.grow}><Button {...backWords} accessibilityLabel={back.accessibilityLabel} accessibilityHint={back.hint} compact={compact} stageSafe icon="previous" dimmed={dimmed} disabled={locked || !back.available} onPress={() => { onBack(); haptics.stage() }} /></View>
+      <View style={uiStyles.grow}><Button label={simple ? t('simple.fade') : t('run.fade', { seconds: copy.duration(fadeMs) })} accessibilityLabel={t('run.fade', { seconds: copy.duration(fadeMs) })} compact={compact} stageSafe variant="danger" dimmed={dimmed} onPress={() => { onFade(); haptics.stage() }} /></View></View>
     {go}
-    <View style={styles.pair}><View style={uiStyles.grow}>{pair[0]}</View><View style={uiStyles.grow}>{pair[1]}</View></View>
-    {compact ? null : <View style={styles.hint}><AppText tone="caption" muted numberOfLines={1} adjustsFontSizeToFit accessibilityLiveRegion="polite">{hint}</AppText></View>}
+    {pair ? <View style={styles.pair}><View style={uiStyles.grow}>{pair[0]}</View><View style={uiStyles.grow}>{pair[1]}</View></View> : null}
+    {compact || simple ? null : <View style={styles.hint}><AppText tone="caption" muted numberOfLines={1} adjustsFontSizeToFit accessibilityLiveRegion="polite">{hint}</AppText></View>}
   </View>
     <View key={wrapped ? 'wrapped-tools' : 'single-row-tools'} style={[styles.tools, wrapped && styles.wrappedTools]}>{tools.map((tool, index) => tool ? <View key={index} style={slot}>{tool}</View> : null)}</View>
   </View>

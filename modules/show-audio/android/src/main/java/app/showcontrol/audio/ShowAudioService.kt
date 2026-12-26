@@ -167,6 +167,7 @@ class ShowAudioService : MediaSessionService() {
     val stops: Map<String, StopSpec>,
     val waits: Map<String, WaitSpec>,
     val cueOrder: List<String>,
+    val hitCueIds: List<String>,
     val panicFadeMs: Long,
     val transportMode: String = "legacyCueStack",
     val sessionPurpose: String = "performance",
@@ -185,8 +186,12 @@ class ShowAudioService : MediaSessionService() {
     val envelope: PcmGainEnvelopeProcessor,
     val mayAutoFollowMainStack: Boolean,
     val belongsToMainSequence: Boolean,
-    val rootEpoch: Long? = null,
+    /** A song that was opened ahead learns its place in the show only when it is asked for. */
+    var rootEpoch: Long? = null,
   )
+
+  /** A song or an effect, opened in silence before anybody asks for it. [stamp] says which file was read. */
+  private class Standby(val voice: Voice, val startAtMs: Long?, val stamp: Pair<Long, Long>)
 
   private val commandThread = object : HandlerThread("ShowAudioCommands") {
     override fun onLooperPrepared() {
@@ -330,6 +335,16 @@ class ShowAudioService : MediaSessionService() {
   private var rootAdmission: RootAdmission? = null
   private var lastRootRefusal: Map<String, String>? = null
   private val preparedRootVoices = mutableMapOf<String, Voice>()
+  private var standby: Standby? = null
+  private val hitStandby = linkedMapOf<String, Standby>()
+  /** What could not be opened ahead. It is not tried again on its own: the press opens it as ever and says what is wrong. */
+  private val standbyRefused = mutableSetOf<AudioCueSpec>()
+  private var standbyScheduled = false
+  private var memoryIsShort = false
+  private val fillStandby = Runnable { standbyScheduled = false; openStandby() }
+  /** Players that are silent already. Releasing one waits for its own thread, so that never stands before the next song. */
+  private val retired = mutableListOf<ExoPlayer>()
+  private val releaseRetired = Runnable { releaseOneRetired() }
   private var transitioning = false
   private var omsCrossfade: OmsCrossfadeTransition? = null
   private var refusedAutomaticCrossfadeVoiceId: String? = null
@@ -1255,25 +1270,29 @@ class ShowAudioService : MediaSessionService() {
     if (rootAdmission != null || transitioning) return
     val targetId = show.cueOrder.getOrNull(targetIndex)
     val resumeAtMs = if (startIncoming && crossfade == null && targetId != null && show.audio.containsKey(targetId)) resumePositionFor(targetId) else null
-    val entries = try { rootEntries(show, targetId, startIncoming).let { planned -> if (resumeAtMs == null) planned else planned.map { it.copy(delayMs = 0) } } } catch (_: Exception) {
+    val plannedEntries = try { rootEntries(show, targetId, startIncoming).let { planned -> if (resumeAtMs == null) planned else planned.map { it.copy(delayMs = 0) } } } catch (_: Exception) {
       rootHeldForGo = mainCueId != null
       refuseRootCommand("CUE_UNAVAILABLE", "The incoming cue could not be prepared. The current cue was retained.", targetId)
     }
-    val audioEntries = entries.filter { it.cue != null }
+    val plannedAudio = plannedEntries.filter { it.cue != null }
     val independentVoices = voices.values.count { !it.belongsToMainSequence }
     val independentReservations = pendingDelayedActions.count { it.reservationHeld && !it.mainTransport }
-    if (!rootFutureCapacity(independentVoices, independentReservations, audioEntries.size) ||
-      crossfade != null && voices.size + reservedVoiceCount + audioEntries.size > VOICE_LIMIT) {
+    if (!rootFutureCapacity(independentVoices, independentReservations, plannedAudio.size) ||
+      crossfade != null && voices.size + reservedVoiceCount + plannedAudio.size > VOICE_LIMIT) {
       rootHeldForGo = mainCueId != null
       refusedAutomaticCrossfadeVoiceId = crossfade?.id
       refuseRootCommand("CAPACITY_REFUSAL", "The incoming cue needs more free voice slots. Stop a Hit or retry after it finishes.", targetId)
     }
-    if (audioEntries.any { val cue = it.cue; cue == null || !cue.file.isFile || !isAppOwned(cue.file) }) {
+    if (plannedAudio.any { val cue = it.cue; cue == null || !cue.file.isFile || !isAppOwned(cue.file) }) {
       rootHeldForGo = mainCueId != null
       refuseRootCommand("MEDIA_NOT_LOCAL", "Incoming media is missing. The current cue was retained; repair the media before retrying.", targetId)
     }
     val epoch = NativeRemoteCoordinator.commandEpoch("ROOT_PREPARATION")
       ?: throw NativeCommandException("STALE_SESSION", "The prepared session is no longer current.")
+    val opened = plannedAudio.singleOrNull()?.takeUnless { show.groups.containsKey(targetId) }?.cue
+      ?.let { takeStandby(if (crossfade != null) it.copy(fadeInMs = crossfade.cue.crossfadeMs) else it, resumeAtMs) }
+    val entries = if (opened == null) plannedEntries else plannedEntries.map { if (it.cue == null) it else it.copy(key = opened.id) }
+    val audioEntries = entries.filter { it.cue != null }
     val admission = RootAdmission(RootAdmissionGate(triggerGeneration, mainRootEpoch, targetIndex, audioEntries.map { it.key }.toSet()),
       targetId, entries, voices.values.filter { it.belongsToMainSequence }.mapTo(mutableSetOf()) { it.id },
       pendingDelayedActions.filter { it.mainTransport }.toSet(), epoch, crossfade, startIncoming, undo)
@@ -1285,10 +1304,12 @@ class ShowAudioService : MediaSessionService() {
         val cue = entry.cue!!
         val preparedCue = if (crossfade != null) cue.copy(fadeInMs = crossfade.cue.crossfadeMs) else cue
         val origin = if (show.groups.containsKey(targetId)) TriggerOrigin.MAIN_GROUP_CHILD else TriggerOrigin.MAIN_STACK
-        val voice = createVoice(preparedCue, origin, mainRootEpoch + 1, entry.key)
+        val voice = opened?.also { it.rootEpoch = mainRootEpoch + 1 } ?: createVoice(preparedCue, origin, mainRootEpoch + 1, entry.key)
         preparedRootVoices[entry.key] = voice
-        if (resumeAtMs != null) startVoiceAt(voice, resumeAtMs)
-        voice.player.prepare()
+        if (opened == null) {
+          if (resumeAtMs != null) startVoiceAt(voice, resumeAtMs)
+          voice.player.prepare()
+        } else if (voice.player.playbackState == Player.STATE_READY) admission.gate.markReady(entry.key, triggerGeneration, mainRootEpoch)
       }
       if (admission.gate.phase == RootAdmissionPhase.PREPARING) {
         val timeout = Runnable { refuseRootAdmission(admission, "PREPARE_TIMEOUT", "Incoming audio did not become ready. The current cue was retained; retry deliberately.") }
@@ -1319,6 +1340,112 @@ class ShowAudioService : MediaSessionService() {
   private fun rootAdmissionIsCurrent(admission: RootAdmission): Boolean = rootAdmission === admission &&
     admission.gate.isCurrent(triggerGeneration, mainRootEpoch) && !destroyed && !shutdownRequested &&
     !recoveryRequired && !interruptionGate.isBlocked && NativeRemoteCoordinator.isCurrentCommand(admission.controllerEpoch)
+
+  private fun mayOpenAhead() = prepared?.transportMode == "oms" && !previewMode && !recoveryRequired && !interruptionGate.isBlocked &&
+    !destroyed && !shutdownRequested && rootAdmission == null && !transitioning
+
+  /** The song GO would start now and the place it would start from. Command looper only. */
+  private fun nextSong(): Pair<AudioCueSpec, Long?>? {
+    val show = prepared ?: return null
+    val next = show.cueOrder.getOrNull(if (mainCueId == null) selectedIndex else selectedIndex + 1)?.let(show.audio::get) ?: return null
+    val outgoing = mainVoiceId?.let(voices::get)?.takeIf { mainCueId != null && it.cue.crossfadeEnabled && next.autoPlay }
+    return (outgoing?.let { next.copy(fadeInMs = it.cue.crossfadeMs) } ?: next) to if (mainCueId == null) resumePositionFor(next.id) else null
+  }
+  /** The effects a finger is most likely to want: the first ones of the bank, as they stand in it. */
+  private fun likelyHits(): List<AudioCueSpec> = if (memoryIsShort) emptyList() else prepared?.let { show -> show.hitCueIds.mapNotNull(show.audio::get).take(HITS_OPEN) }.orEmpty()
+  private fun stampOf(file: File) = file.lastModified() to file.length()
+  private fun Standby.isFor(cue: AudioCueSpec, startAtMs: Long?) = voice.cue == cue && this.startAtMs == startAtMs
+
+  /** The next thing to open: the song first, then one effect at a time. */
+  private fun missingAhead(): Pair<AudioCueSpec, Long?>? {
+    nextSong()?.takeIf { (cue, startAtMs) -> cue !in standbyRefused && standby?.isFor(cue, startAtMs) != true }?.let { return it }
+    return likelyHits().firstOrNull { it !in standbyRefused && hitStandby[it.id]?.isFor(it, null) != true }?.to(null)
+  }
+
+  private fun keepStandby() {
+    if (standbyScheduled || !mayOpenAhead() || missingAhead() == null) return
+    standbyScheduled = true
+    commands.postDelayed(fillStandby, STANDBY_AFTER_MS)
+  }
+
+  private fun openStandby() {
+    if (!mayOpenAhead()) return
+    val (cue, startAtMs) = missingAhead() ?: return
+    val song = nextSong()?.takeIf { it.first == cue && it.second == startAtMs && standby?.isFor(cue, startAtMs) != true } != null
+    if (song) dropStandby() else hitStandby.remove(cue.id)?.let(::closeStandby)
+    try {
+      if (!cue.file.isFile || !isAppOwned(cue.file)) standbyRefused += cue
+      else {
+        val stamp = stampOf(cue.file)
+        val voice = createVoice(cue, if (song) TriggerOrigin.MAIN_STACK else TriggerOrigin.HIT, null)
+        val opened = Standby(voice, startAtMs, stamp)
+        if (song) standby = opened else hitStandby[cue.id] = opened
+        if (startAtMs != null) startVoiceAt(voice, startAtMs)
+        voice.player.prepare()
+      }
+    } catch (_: Exception) { refuseStandby(cue) }
+    keepStandby()
+  }
+
+  /** Nobody has asked for this sound yet, so nothing is said. */
+  private fun refuseStandby(cue: AudioCueSpec) {
+    standbyRefused += cue
+    if (standby?.voice?.cue == cue) dropStandby()
+    if (hitStandby[cue.id]?.voice?.cue == cue) hitStandby.remove(cue.id)?.let(::closeStandby)
+  }
+
+  /** Only the same cue, from the same place, read from the same file. Anything else is opened again. */
+  private fun Standby.usable(cue: AudioCueSpec, startAtMs: Long?) = isFor(cue, startAtMs) && stamp == stampOf(cue.file) &&
+    voice.player.playbackState.let { it == Player.STATE_READY || it == Player.STATE_BUFFERING }
+
+  private fun takeStandby(cue: AudioCueSpec, startAtMs: Long?): Voice? {
+    val waiting = standby?.takeIf { it.usable(cue, startAtMs) } ?: return null
+    standby = null
+    return waiting.voice
+  }
+
+  private fun takeHit(cue: AudioCueSpec): Voice? {
+    val waiting = hitStandby.remove(cue.id) ?: return null
+    if (waiting.usable(cue, null)) return waiting.voice
+    closeStandby(waiting)
+    return null
+  }
+
+  private fun dropStandby() {
+    val waiting = standby ?: return
+    standby = null
+    closeStandby(waiting)
+  }
+
+  private fun dropHits() { hitStandby.values.toList().also { hitStandby.clear() }.forEach(::closeStandby) }
+
+  private fun closeStandby(waiting: Standby) {
+    waiting.voice.envelope.emergencyMute()
+    retire(waiting.voice.player)
+  }
+
+  private fun retire(player: ExoPlayer) {
+    player.stop()
+    retired += player
+    if (retired.size == 1) commands.postDelayed(releaseRetired, RELEASE_AFTER_MS)
+  }
+
+  /** One at a time, so a press never waits for more than one of them. */
+  private fun releaseOneRetired() {
+    retired.removeFirstOrNull()?.let { runCatching(it::release) }
+    if (retired.isNotEmpty()) commands.postDelayed(releaseRetired, RELEASE_NEXT_MS)
+  }
+
+  private fun flushRetired() {
+    commands.removeCallbacks(releaseRetired)
+    retired.toList().also { retired.clear() }.forEach { runCatching(it::release) }
+  }
+
+  /** The phone runs out of memory: the effects open on the press again, the next song stays ready. */
+  override fun onLowMemory() {
+    super.onLowMemory()
+    if (::commands.isInitialized) commands.post { memoryIsShort = true; dropHits() }
+  }
 
   private fun releasePreparedRootVoice(key: String) {
     preparedRootVoices.remove(key)?.let { voice -> voice.envelope.emergencyMute(); runCatching(voice.player::release) }
@@ -1511,6 +1638,7 @@ class ShowAudioService : MediaSessionService() {
     val state = runState()
     main.post { ShowAudioRuntime.emit(this, state) }
     sendRunBroadcast(state)
+    keepStandby()
   }
 
   /** An effect that cannot be opened or decoded stays silent and says which one it was. A fault would lock the show while its song plays on. */
@@ -1778,9 +1906,10 @@ class ShowAudioService : MediaSessionService() {
       throw NativeCommandException("MEDIA_NOT_LOCAL", "Cue media is missing or outside app-owned storage.")
     }
     val controllerEpoch = NativeRemoteCoordinator.commandEpoch("VOICE_PREPARATION")
-    val voice = createVoice(cue, origin, null)
+    val opened = if (origin == TriggerOrigin.HIT && startAtMs == null) takeHit(cue) else null
+    val voice = opened ?: createVoice(cue, origin, null)
     if (startAtMs != null) startVoiceAt(voice, startAtMs)
-    try { adoptVoice(voice, generation, false, controllerEpoch = controllerEpoch, onStarted = onStarted) }
+    try { adoptVoice(voice, generation, opened != null, controllerEpoch = controllerEpoch, onStarted = onStarted) }
     catch (error: Exception) {
       voices.remove(voice.id)
       onVoiceStarted.remove(voice.id)
@@ -1869,6 +1998,8 @@ class ShowAudioService : MediaSessionService() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+          // Nobody has asked for this song yet. GO opens it again and says what is wrong.
+          if (standby?.voice === voice || hitStandby[cue.id]?.voice === voice) { refuseStandby(cue); return }
           if (preparedRootVoices[voiceId] === voice) {
             val admission = rootAdmission
             if (admission != null && admission.entries.any { it.key == voiceId } && admission.gate.phase in setOf(RootAdmissionPhase.PREPARING, RootAdmissionPhase.READY)) {
@@ -1951,7 +2082,7 @@ class ShowAudioService : MediaSessionService() {
     onVoiceStarted.remove(voiceId)
     invalidateFadeTracking(setOf(voiceId))
     processors.remove(voice.envelope)
-    voice.player.release()
+    retire(voice.player)
     emit(mapOf("type" to "VOICE_END", "cueId" to voice.cue.id, "voiceId" to voice.id, "mainTransport" to voice.mayAutoFollowMainStack))
     afterVoiceSetChanged()
     if (prepared?.transportMode == "oms" && voice.rootEpoch != null) { checkRootCompletion(); return }
@@ -2297,8 +2428,7 @@ class ShowAudioService : MediaSessionService() {
       if (mainVoiceId == id) mainVoiceId = null
       voice.envelope.emergencyMute()
       processors.remove(voice.envelope)
-      voice.player.stop()
-      voice.player.release()
+      retire(voice.player)
       emit(mapOf("type" to "VOICE_END", "cueId" to voice.cue.id, "voiceId" to voice.id, "mainTransport" to voice.mayAutoFollowMainStack))
     }
     afterVoiceSetChanged()
@@ -2375,6 +2505,8 @@ class ShowAudioService : MediaSessionService() {
     }
     voices.clear()
     processors.clear()
+    // What nobody has heard is closed last: silence first.
+    dropStandby(); dropHits(); flushRetired(); standbyRefused.clear()
     updateActiveSignal()
     updateTransportPlayback()
     abandonAudioFocus()
@@ -2465,7 +2597,7 @@ class ShowAudioService : MediaSessionService() {
 
   private fun updateTransportPlayback() {
     scheduleSystemAudioCheck()
-    refreshBackgroundNotification()
+    refreshBackgroundNotification(duringPress = true)
     // Retain the existing private renderer/wake policy for native countdowns
     // while locked. Its clock and play state are never exposed to MediaSession;
     // foreground notification ownership follows the deliberately prepared show.
@@ -2477,10 +2609,11 @@ class ShowAudioService : MediaSessionService() {
     publishSystemMediaState()
   }
 
-  private fun refreshBackgroundNotification(forceRead: Boolean = false) {
+  /** Asking the phone about itself takes many calls. The check that runs every second does that, never the press that starts a song. */
+  private fun refreshBackgroundNotification(forceRead: Boolean = false, duringPress: Boolean = false) {
     if (prepared == null || previewMode || destroyed || shutdownRequested) return
     val now = SystemClock.elapsedRealtime()
-    if (forceRead || lastBackgroundReadMs?.let { now - it >= BACKGROUND_CHECK_INTERVAL_MS } != false) {
+    if (forceRead || lastBackgroundReadMs?.let { !duringPress && now - it >= BACKGROUND_CHECK_INTERVAL_MS } != false) {
       // Bounded reads reuse the existing native monitor, never the rendering path.
       backgroundObservation = BackgroundReliability.read(this, true, null)
       lastBackgroundReadMs = now
@@ -3165,6 +3298,7 @@ class ShowAudioService : MediaSessionService() {
       stops = stops,
       waits = waits,
       cueOrder = cueOrder,
+      hitCueIds = root.optJSONArray("hitCueIds")?.strings().orEmpty(),
       panicFadeMs = root.optLong("panicFadeMs", DEFAULT_PANIC_MS).coerceAtLeast(0),
       transportMode = if (root.optInt("schemaVersion") == 2) root.optString("transportMode", "legacyCueStack") else "legacyCueStack",
       sessionPurpose = root.optString("sessionPurpose", "performance").also { require(it in listOf("performance", "rehearsal")) { "Invalid runtime session purpose." } },
@@ -3280,6 +3414,12 @@ class ShowAudioService : MediaSessionService() {
     const val VOICE_LIMIT = 8
     const val DEFAULT_PANIC_MS = 2_000L
     const val PROGRESS_INTERVAL_MS = 100L
+    /** The song that was just asked for goes first. */
+    const val STANDBY_AFTER_MS = 250L
+    const val RELEASE_AFTER_MS = 400L
+    const val RELEASE_NEXT_MS = 50L
+    /** Effects that wait open. Each one holds a decoder and a few seconds of sound. */
+    const val HITS_OPEN = 4
     const val PAUSED_INTERVAL_MS = 1_000L
     /** So much longer than its own time a fade may take. */
     const val HANGING_FADE_MS = 2_000L

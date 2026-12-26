@@ -21,7 +21,7 @@ env:
 jobs:
   compile:
     name: Compile for the simulator
-    runs-on: macos-15-intel
+    runs-on: macos-26
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
@@ -38,18 +38,19 @@ jobs:
           pnpm install --frozen-lockfile
       - name: Which tools are here
         run: |
-          ls -d /Applications/Xcode_26*; sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           xcodebuild -version; swift --version; pod --version; cmake --version | head -1
-      - name: Build the speech engine for the simulator only
-        run: |
-          node scripts/prepare-whisper.mjs
-          cd modules/show-voice/vendor/whisper.cpp
-          cmake -S . -B build-sim -DCMAKE_BUILD_TYPE=Release -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.4 -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_EXAMPLES=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF -DGGML_METAL=OFF -DGGML_BLAS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF
-          cmake --build build-sim --target whisper -j 4
-          mkdir -p build-apple
-          libtool -static -o build-apple/libwhisper.a $(find build-sim -name '*.a')
-          xcodebuild -create-xcframework -library build-apple/libwhisper.a -output build-apple/whisper.xcframework
-          cd "$GITHUB_WORKSPACE" && node scripts/prepare-whisper.mjs --ios
+      - uses: actions/cache/restore@v4
+        id: speech
+        with:
+          path: modules/show-voice/vendor
+          key: speech-d1be6fde11ac
+      - name: Build the speech engine
+        run: node scripts/prepare-whisper.mjs --ios > whisper.log 2>&1 || { tail -60 whisper.log; exit 1; }
+      - uses: actions/cache/save@v4
+        if: steps.speech.outputs.cache-hit != 'true'
+        with:
+          path: modules/show-voice/vendor
+          key: speech-d1be6fde11ac
       - name: Generate the iPhone project
         run: |
           npx expo prebuild --platform ios --no-install
@@ -67,4 +68,5 @@ jobs:
           name: ios-log
           path: |
             xcode.log
+            whisper.log
           retention-days: 3
