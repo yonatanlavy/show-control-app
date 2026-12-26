@@ -23,17 +23,15 @@ const view = () => <SafeAreaInsetsContext.Provider value={{ top: 0, bottom: 0, l
 beforeEach(() => { jest.useFakeTimers(); mockEditor = null })
 afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks() })
 
-it('opens the playlist again where the song that was just edited stands, not at its top', () => {
+it('keeps the playlist at its place below a song, and takes it along while stepping through the songs', () => {
   const scroll = jest.spyOn(SectionList.prototype, 'scrollToLocation').mockImplementation(() => undefined)
-  const screen = render(view()); const laidOut = () => act(() => { screen.getByTestId('collection-viewport').props.onContentSizeChange(390, 6000) })
-  laidOut(); expect(scroll).not.toHaveBeenCalled()
-  // Two songs from the top needs no scrolling at all.
-  fireEvent.press(screen.getByRole('button', { name: messages.en['editor.open'] + ' · Song 2' })); act(() => mockEditor!.onClose())
-  laidOut(); expect(scroll).not.toHaveBeenCalled(); expect(screen.queryByText('Song 41')).toBeNull()
+  const screen = render(view()); const list = screen.getByTestId('collection-viewport')
+  fireEvent.press(screen.getByRole('button', { name: messages.en['editor.open'] + ' · Song 2' }))
+  // Below the song's page nothing can be touched or heard, and Back finds the very same list, where it was.
+  expect(screen.queryByTestId('collection-viewport')).toBeNull(); expect(screen.getByTestId('collection-viewport', { includeHiddenElements: true })).toBe(list)
+  act(() => mockEditor!.onClose()); expect(screen.getByTestId('collection-viewport')).toBe(list); expect(scroll).not.toHaveBeenCalled()
   // Stepping through the songs on their own page, and closing it at the 41st.
-  fireEvent.press(screen.getByRole('button', { name: messages.en['editor.open'] + ' · Song 2' })); act(() => mockEditor!.onOpenSong('n-41')); act(() => mockEditor!.onClose())
-  expect(screen.getByText('Song 41')).toBeTruthy(); laidOut()
+  fireEvent.press(screen.getByRole('button', { name: messages.en['editor.open'] + ' · Song 2' })); act(() => mockEditor!.onOpenSong('n-41'))
   expect(scroll.mock.calls).toEqual([[{ sectionIndex: 0, itemIndex: 41, viewPosition: 0.35, animated: false }]])
-  // Only once: the list that is open never jumps by itself.
-  laidOut(); expect(scroll).toHaveBeenCalledTimes(1)
+  act(() => mockEditor!.onClose()); expect(scroll).toHaveBeenCalledTimes(1)
 })

@@ -1,5 +1,6 @@
 import { createContext, type PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { AppState, PermissionsAndroid, Platform } from 'react-native'
+import { useIsFocused } from 'expo-router'
 import ShowAudio from '../../modules/show-audio'
 import ShowVisual from '../../modules/show-visual'
 import { VoiceNative, type VoiceStatus } from '../../modules/show-voice'
@@ -519,6 +520,23 @@ export function AppProvider({ children }: PropsWithChildren) {
     },
   }), [library, libraryState, show, set, session, sessionClock, showSession, prepareSession, recoverShow, previewController, previewState, stopPreview, setPreviewLevels, liveSession, touchGuard, blackout, checks, rehearsed, rehearsals, currentIdentity, busy, error, controllerHealth, controllerInputs, controllerScan, lastInput, receiptCount, voiceStatus, runTask, refreshControllers, beginControllerDiagnostics, endControllerDiagnostics, cancelControllerPairing, setError])
   const failure = libraryState.status === 'error' ? libraryState.error ?? error : error ?? libraryState.error
-return <AppContext.Provider value={value}><FeedbackContext.Provider value={{ feedback, dismiss: dismissFeedback, undo: () => { const action = feedback?.undo; setFeedback(null); if (action) void runTask(action) }, failure: failure ? { detail: failure, busy, retry: () => { void value.retryLastTask() }, dismiss: libraryState.status === 'error' ? undefined : value.clearError } : null }}><ThemeProvider theme={libraryState.settings.theme}><SimpleModeContext.Provider value={simpleMode}><ShowCovers names={coverNames}><SessionStopwatchProvider sessionId={session.snapshot ? `${session.snapshot.showId}:${session.snapshot.setId}:${session.snapshot.revisionId}:${session.sessionPurpose}` : 'idle'}>{children}</SessionStopwatchProvider></ShowCovers></SimpleModeContext.Provider></ThemeProvider></FeedbackContext.Provider></AppContext.Provider>
+  // The same object while nothing in it changes: every page listens to it, and GO alone changes the session several times.
+  const { retryLastTask, clearError } = value; const actions = useRef({ retryLastTask, clearError })
+  useEffect(() => { actions.current = { retryLastTask, clearError } }, [retryLastTask, clearError])
+  const libraryFailed = libraryState.status === 'error'
+  const notice = useMemo(() => ({ feedback, dismiss: dismissFeedback, undo: () => { const action = feedback?.undo; setFeedback(null); if (action) void runTask(action) },
+    failure: failure ? { detail: failure, busy, retry: () => { void actions.current.retryLastTask() }, dismiss: libraryFailed ? undefined : () => actions.current.clearError() } : null }), [feedback, dismissFeedback, runTask, failure, busy, libraryFailed])
+return <AppContext.Provider value={value}><FeedbackContext.Provider value={notice}><ThemeProvider theme={libraryState.settings.theme}><SimpleModeContext.Provider value={simpleMode}><ShowCovers names={coverNames}><SessionStopwatchProvider sessionId={session.snapshot ? `${session.snapshot.showId}:${session.snapshot.setId}:${session.snapshot.revisionId}:${session.sessionPurpose}` : 'idle'}>{children}</SessionStopwatchProvider></ShowCovers></SimpleModeContext.Provider></ThemeProvider></FeedbackContext.Provider></AppContext.Provider>
+}
+/**
+ * A page that another one covers stays mounted, so that Back finds it as it was. Nobody sees it, so it also keeps what
+ * it last knew: with a long show, drawing the covered playlist again at every GO took longer than the stage itself.
+ * It catches up in the same moment it comes back into sight.
+ */
+export function StillWhileHidden({ children }: PropsWithChildren) {
+  const app = useContext(AppContext); const task = useContext(FeedbackContext); const inSight = useIsFocused()
+  const [known, setKnown] = useState({ app, task })
+  if (inSight && (known.app !== app || known.task !== task)) setKnown({ app, task })
+  return <AppContext.Provider value={inSight ? app : known.app}><FeedbackContext.Provider value={inSight ? task : known.task}>{children}</FeedbackContext.Provider></AppContext.Provider>
 }
 export function useApp() { const value = useContext(AppContext); if (!value) throw new Error('useApp must be used inside AppProvider'); return value }

@@ -6,12 +6,13 @@ import ShowVisual from '../../modules/show-visual';
 import { applyTransition, keepNeighbourTransitions, type AudioCue, type ControllerProfile, type Cue, type Show, type SongTransition, type VisualAsset } from '../domain';
 import { exportLibraryBackup, importLibraryBackup, shareLibraryBackup } from '../storage/backup';
 import { setLibraryHome } from '../storage/library-home';
+import { roomForWaves, songWave, waveKept } from '../storage/waves';
 import { committedRestoreReloadError, isCommittedRestoreReloadRequired, type BackupExportOptions, type BackupOptions } from '../storage/backup-progress';
 import { importCancelled, MediaImportTransaction, type PickedMedia } from '../storage/contracts';
 import { inspectStagedFile } from '../storage/staged-inspection';
 import { cleanupAbandonedStaging, ensureLibraryDirectories, ExpoMediaFiles, libraryDatabaseBytes, libraryDirectory, pickMedia, pickMediaFiles, releasePickedCopy, requireFreeSpace, sweepPickedCopies } from '../storage/media-files';
-import { configureLibraryBusyTimeout, fileInUse, listProfiles, migrateLibrary, portableSettings, readSetting, retryLibraryRead, saveTogether, SqliteMediaRepository, SqlitePromptRepository, SqliteShowRepository, writeSetting } from '../storage/sqlite';
-import { checkedName, copyDocument, duplicateSetDocument, duplicateShowDocument, editSet, exactOrder, fittingFades, newAudioCue, newShow, removeCueCascade, revised } from './operations';
+import { configureLibraryBusyTimeout, fileInUse, libraryIsWhole, listProfiles, migrateLibrary, portableSettings, readSetting, retryLibraryRead, saveTogether, SqliteMediaRepository, SqlitePromptRepository, SqliteShowRepository, writeSetting } from '../storage/sqlite';
+import { checkedName, copyDocument, duplicateSetDocument, duplicateShowDocument, editSet, exactOrder, fittingFades, keepUnchanged, newAudioCue, newShow, removeCueCascade, revised } from './operations';
 import { DEFAULT_LIBRARY_SETTINGS, type AssistantPromptInput, type AssistantPromptRecord, type LibrarySettings, type LibrarySnapshot, type LibraryStore, type RevisionHistoryCursor, type RevisionHistoryPage, type SongImportFailure, type SongImportOptions, type SongImportResult, type SongsImportOptions } from './types';
 import { validateLocalShow } from './validate';
 import { phoneLocale } from '../i18n/phone-locale';
@@ -22,6 +23,8 @@ import { copySongToSection } from '../music/library';
 import { validateProfile } from '../controllers/normalize';
 
 const now = () => new Date().toISOString();
+/** Finer than the widest screen shows, and the same for every page, so each wave is drawn once. */
+const WAVE_BUCKETS = 1024;
 // Object key order is not profile meaning. Binding order and every canonical
 // identity/command field are meaningful, including unrelated newer mappings.
 const profileIdentity = (profile: ControllerProfile): string => JSON.stringify([profile.id, profile.name, profile.bindings.map((binding) => [
@@ -90,9 +93,7 @@ class PersistentLibraryStore implements LibraryStore {
         db = await SQLite.openDatabaseAsync('library.db', { useNewConnection: true }, directory.uri); this.db = db;
         const connection = db;
         await configureLibraryBusyTimeout(db); await db.execAsync('PRAGMA foreign_keys = ON');
-        const integrity = await retryLibraryRead(() => connection.getFirstAsync<Record<string, string>>('PRAGMA quick_check'));
-        const integrityValues = Object.values(integrity ?? {});
-        if (integrityValues.length !== 1 || integrityValues[0] !== 'ok') throw new Error('The library database integrity could not be verified. Its original file has been preserved.');
+        if (!await libraryIsWhole(connection)) throw new Error('The library database integrity could not be verified. Its original file has been preserved.');
         await migrateLibrary(db, async () => {
           requireFreeSpace(Math.max(32_000_000, libraryDatabaseBytes()));
           recovery = await SQLite.openDatabaseAsync(copyName, {}, copies);
@@ -152,10 +153,10 @@ class PersistentLibraryStore implements LibraryStore {
   }
   private show(id: string): Show { const value = this.snapshot.shows.find((show) => show.id === id); if (!value) throw new Error('Show does not exist.'); return value; }
   private async persist(value: Show, prompt?: string, signal?: AbortSignal, restoreDeleted = false, selection?: { readonly setId: string | null }): Promise<Show> {
-    const show = revised(value, randomUUID, now);
+    const saved = this.snapshot.shows.find((existing) => existing.id === value.id); const show = keepUnchanged(saved, revised(value, randomUUID, now));
     validateLocalShow(show, this.snapshot.controllerProfiles);
     cancelled(signal);
-    const db = this.database(); const repository = new SqliteShowRepository(db); const saved = this.snapshot.shows.find((existing) => existing.id === show.id);
+    const db = this.database(); const repository = new SqliteShowRepository(db);
     if (selection && selection.setId !== null && !show.sets.some((set) => set.id === selection.setId)) throw new Error('Set does not exist in the selected show.');
     const shows = [show, ...this.snapshot.shows.filter((existing) => existing.id !== show.id)].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     const selected = shows.find((candidate) => candidate.id === (selection ? show.id : this.snapshot.selectedShowId)) ?? shows[0];
@@ -307,7 +308,9 @@ class PersistentLibraryStore implements LibraryStore {
       } finally { await files.remove(staged.uri).catch(() => undefined); }
     });
   };
-  waveform = (uri: string, buckets = 1024): Promise<readonly number[]> => ShowAudio.waveform(uri, buckets);
+  waveform = (uri: string, buckets = WAVE_BUCKETS): Promise<readonly number[]> => songWave(uri, buckets, () => ShowAudio.waveform(uri, buckets));
+  waveKept = (uri: string): boolean => waveKept(uri, WAVE_BUCKETS);
+  roomForWaves = roomForWaves;
   history = (showId: string, cursor?: RevisionHistoryCursor): Promise<RevisionHistoryPage> => new SqliteShowRepository(this.database()).history(showId, cursor);
   restoreRevision = (showId: string, revisionId: string): Promise<Show> => this.serial(async () => {
     const current = this.show(showId); const revision = await new SqliteShowRepository(this.database()).revision(showId, revisionId); if (!revision) throw new Error('Revision does not exist.');

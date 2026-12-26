@@ -42,6 +42,22 @@ export async function retryLibraryRead<T>(read: () => Promise<T>): Promise<T> {
     }
   }
 }
+/**
+ * What the app cannot open without. Years of earlier versions stand in tables of their own, and reading every page of
+ * those before the first screen would make the app slower to open with every edit ever made. SQLite still says when it
+ * meets a damaged page there, at the moment that version is read.
+ */
+const OPENING_TABLES = ['shows', 'library_settings', 'media_assets', 'controller_profiles', 'migration_ledger'] as const;
+/** True when the file is whole. Before an update changes the file, everything in it is read. */
+export async function libraryIsWhole(db: Pick<SQLiteDatabase, 'getFirstAsync'>): Promise<boolean> {
+  const version = (await retryLibraryRead(() => db.getFirstAsync<{ user_version: number }>('PRAGMA user_version')))?.user_version;
+  const checks = version === LIBRARY_DATABASE_VERSION ? OPENING_TABLES.map((table) => `PRAGMA quick_check('${table}')`) : ['PRAGMA quick_check'];
+  for (const check of checks) {
+    const answer = Object.values(await retryLibraryRead(() => db.getFirstAsync<Record<string, string>>(check)) ?? {});
+    if (answer.length !== 1 || answer[0] !== 'ok') return false;
+  }
+  return true;
+}
 const executor = (db: SQLConnection): SqliteExecutor => ({
   execute: async (sql, parameters = []) => { if (parameters.length) await db.runAsync(sql, [...parameters]); else await db.execAsync(sql); },
   first: <T extends SqlValueMap>(sql: string, parameters: readonly (string | number | null)[] = []) => db.getFirstAsync<T>(sql, [...parameters]),
@@ -81,7 +97,7 @@ export class SqliteShowRepository implements ShowRepository {
     await tx.runAsync('INSERT OR REPLACE INTO shows (id, revision_id, name, updated_at, document_json) VALUES (?, ?, ?, ?, ?)', show.id, show.revisionId, show.name, show.updatedAt, json);
     await tx.runAsync('INSERT OR IGNORE INTO show_revisions (id, show_id, created_at, prompt, document_json) VALUES (?, ?, ?, ?, ?)', show.revisionId, show.id, show.updatedAt, prompt ?? null, json);
     const known = (id: string) => saved && Object.prototype.hasOwnProperty.call(saved.media, id) ? JSON.stringify(saved.media[id]) : undefined;
-    for (const [id, asset] of Object.entries(show.media)) { const record = JSON.stringify(asset); if (record !== known(id)) await tx.runAsync('INSERT OR REPLACE INTO media_assets (id, checksum_sha256, local_uri, bytes, metadata_json) VALUES (?, ?, ?, ?, ?)', asset.id, asset.checksumSha256, asset.localUri, asset.bytes, record); }
+    for (const [id, asset] of Object.entries(show.media)) { if (saved?.media[id] === asset) continue; const record = JSON.stringify(asset); if (record !== known(id)) await tx.runAsync('INSERT OR REPLACE INTO media_assets (id, checksum_sha256, local_uri, bytes, metadata_json) VALUES (?, ?, ?, ?, ?)', asset.id, asset.checksumSha256, asset.localUri, asset.bytes, record); }
   }
   async delete(id: string, commitGuard?: () => void): Promise<void> {
     await saveTogether(this.db, async (tx) => {

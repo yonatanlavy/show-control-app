@@ -199,6 +199,8 @@ public final class ShowAudioModule: Module {
   /// Drawing the wave of a long song or checking a big file takes seconds. Expo runs the functions of every module one after another on one queue,
   /// so there every press on the screen, Fade out all too, would wait for it.
   private let fileQueue = DispatchQueue(label: "app.showcontrol.audio.files", qos: .userInitiated)
+  /// A picture never keeps an import or a check of a file waiting, and the one on the screen never waits for one that is drawn ahead.
+  private let waveQueue = DispatchQueue(label: "app.showcontrol.audio.waves", qos: .userInitiated, attributes: .concurrent)
   private let rootPreparationQueue = DispatchQueue(label: "app.showcontrol.audio.root-preparation", qos: .userInitiated)
   /// What may be wanted next is opened here, so the song that is wanted now never stands behind it.
   private let aheadQueue = DispatchQueue(label: "app.showcontrol.audio.ahead", qos: .utility)
@@ -415,7 +417,7 @@ public final class ShowAudioModule: Module {
     }
     AsyncFunction("probeMedia") { (uri: String) in try self.probeMedia(uri) }.runOnQueue(self.fileQueue)
     AsyncFunction("sha256File") { (uri: String) in try self.hashFile(uri) }.runOnQueue(self.fileQueue)
-    AsyncFunction("waveform") { (uri: String, buckets: Int) in try self.waveform(uri, buckets: buckets) }.runOnQueue(self.fileQueue)
+    AsyncFunction("waveform") { (uri: String, buckets: Int) in try self.waveform(uri, buckets: buckets) }.runOnQueue(self.waveQueue)
     AsyncFunction("previewCue") { (json: String, positionMs: Double, initialPaused: Bool) in
       try self.commandQueue.sync {
         guard !self.prepared || self.previewMode else { throw self.error(20, "Disarm before auditioning edits") }

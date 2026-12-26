@@ -34,6 +34,8 @@ class PhoneFile {
   async copy(target: PhoneFile) { await phone.during('copy'); phone.fail('copy', this.uri); phone.copies += 1; fs.copyFileSync(path(this.uri), path(target.uri)) }
   async move(target: PhoneFile) { await phone.during('move'); phone.fail('move', this.uri); fs.renameSync(path(this.uri), path(target.uri)); this.uri = target.uri }
   delete() { phone.fail('delete', this.uri); fs.unlinkSync(path(this.uri)) }
+  async text() { return fs.readFileSync(path(this.uri), 'utf8') }
+  write(content: string) { phone.fail('write', this.uri); if (phone.full) throw new Error('No space left on device'); fs.writeFileSync(path(this.uri), content) }
   info() { return { modificationTime: fs.statSync(path(this.uri)).mtimeMs } }
   open() {
     const fd = fs.openSync(path(this.uri), 'r+')
