@@ -27,7 +27,7 @@ describe('the output that carries the sound', () => {
     expect(change.indexOf('defer {')).toBeLessThan(change.indexOf('guard mustStop'))
     expect(between(android, 'internal fun prepareSnapshot(', 'internal fun dispatchCommand(')).toMatch(/observeOutputRoute\(\)\s+preparingSnapshot = false/)
     expect(between(android, 'private fun routeChanged(', 'private fun routeDescription(')).toContain('observeOutputRoute()')
-    expect(android).toContain('if (observeOutputRoute()) emitRunState()')
+    expect(android).toContain('if (observeOutputRoute()) { dropStandby(); dropHits(); emitRunState() }')
     // An unknown output is left out, never reported as a name.
     expect(ios).toContain('if let currentOutput { state["outputRoute"] = currentOutput.rawValue }')
     expect(android).toContain('listOfNotNull(outputRoute?.let { "outputRoute" to it })')
