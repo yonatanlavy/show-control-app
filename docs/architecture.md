@@ -47,6 +47,7 @@ All touch and controller actions become `ControllerCommand` semantics before rou
 - translates commands into `EngineCommand` only after snapshot/run validation;
 - serializes dispatch to preserve order;
 - suppresses configured duplicate, repeat, bounce, and stale inputs;
+- keeps the song that GO would start and the first four Hits open and silent, and uses them only while cue, starting point and file are unchanged; what waits is never heard, never owns the audio session and never answers for a failure ([never-waits.md](never-waits.md));
 - allows `PANIC_FADE` and `STOP_ALL` to preempt/clear lower-priority queued work. On Android they run ahead of the native queue, so a GO, Hit or automatic start that was still waiting or still loading is dropped as `RECOVERABLE_REFUSAL`: it never sounds and never faults the run. A stop that has already muted the output always runs, also behind a newer panic, and only that stop lifts its mute;
 - records dispatch/ack/fault metadata without sensitive cue/show/file names;
 - never retries a potentially audible command automatically after an uncertain result.

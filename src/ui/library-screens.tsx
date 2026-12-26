@@ -239,7 +239,7 @@ function BuilderContent({ promotion }: { promotion?: ReactNode }) {
     return true
   }
   // A row is drawn again only when something in it changed, so its keys always ask for the order of this moment.
-  const latest = useRef(move); useEffect(() => { latest.current = move })
+  const latest = useRef(move); const covered = useRef(false); useEffect(() => { latest.current = move; covered.current = editingCueId !== null })
   if (!show) return <EmptySelection />
   const editing = editingCueId ? show.cues[editingCueId] : undefined
   const editor = set && editing?.type === 'audio' && [...set.cueOrder, ...set.hitCueIds].includes(editing.id) ? <AppShell key={'editor-' + editing.id} current="/builder" scroll={false} hideNavigation><OperationStatus suppressLoading /><SongEditor key={editing.id} cue={editing} show={show} set={set} section={editorSection} onSection={setEditorSection} onOpenSong={(id) => { setEditingCueId(id); setStepped(id) }} onManage={() => { setEditingCueId(null); setDeletingId(null); setManageTarget({ id: editing.id, asHit: editingHit || !set.cueOrder.includes(editing.id) }) }} onClose={() => { setEditingCueId(null); setEditorSection('audio') }} /></AppShell> : null
@@ -299,7 +299,7 @@ function BuilderContent({ promotion }: { promotion?: ReactNode }) {
   const footer = simple && set ? empty || filtering ? <View /> : <AppText tone="caption" muted style={styles.listHint}>{t('simple.listHint')}</AppText> : <View style={[uiStyles.gap, { paddingTop: space.lg }]}>{facts}</View>
   // The list stays where it is below the song's page, so Back shows it at once, at the same place.
   return <View style={styles.pages}><Covered covered={editor !== null} at={stepped}><AppShell key={'playlist-' + set?.id} current="/builder" scroll={false} footer={promotion} hideActionBarWithKeyboard actionBar={!set ? undefined : simple && runnable ? runKeys : addKeys}>
-    <CollectionViewport sections={sections} header={header} footer={footer} follow={stepped} resetKey={sought} scopeKey={show.id + ':' + (set?.id ?? '')} {...(editor ? {} : { getResetOffset: () => searchOffset.current })} keyExtractor={(item) => item.id}
+    <CollectionViewport sections={sections} header={header} footer={footer} follow={stepped} resetKey={sought} scopeKey={show.id + ':' + (set?.id ?? '')} getResetOffset={() => covered.current ? null : searchOffset.current} keyExtractor={(item) => item.id}
       movable={!filtering && !working && !moving && !liveSession} onMove={(sectionKey, from, to) => move(sectionKey === 'hits', from, to)} drawnFrom={(item, index, sectionKey) => rowParts(item, index, sectionKey === 'hits')}
       renderItem={(item, index, sectionKey, hold) => cueRow(item, index, sectionKey === 'hits' ? visibleHits.length : visibleCues.length, sectionKey === 'hits', hold)}
       renderBelow={(item, _index, sectionKey) => set && gapBelow(item, sectionKey === 'hits') ? <TransitionGap show={show} set={set} cueId={item.id} disabled={busy} onPress={() => setTransitionFrom(item.id)} /> : null} />
@@ -312,10 +312,12 @@ function BuilderContent({ promotion }: { promotion?: ReactNode }) {
   </AppShell></Covered>{editor ? <View style={StyleSheet.absoluteFill}>{editor}</View> : null}</View>
 }
 
-/** The playlist below the song that is open: still there, out of reach, and not drawn again until it is in sight or `at` names another song. */
-const Covered = memo(function Covered({ covered, children }: PropsWithChildren<{ covered: boolean; at: string | undefined }>) {
-  return <View style={styles.pages} pointerEvents={covered ? 'none' : 'auto'} accessibilityElementsHidden={covered} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}>{children}</View>
-}, (before, after) => before.covered && after.covered && before.at === after.at)
+/** Not drawn again until it is in sight or `at` names another song. Opening a song changes nothing on it either. */
+const Still = memo(function Still({ children }: PropsWithChildren<{ covered: boolean; at: string | undefined }>) { return children }, (before, after) => after.covered && before.at === after.at)
+/** The playlist below the song that is open: still there, and out of reach. */
+function Covered({ covered, at, children }: PropsWithChildren<{ covered: boolean; at: string | undefined }>) {
+  return <View style={styles.pages} pointerEvents={covered ? 'none' : 'auto'} accessibilityElementsHidden={covered} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}><Still covered={covered} at={at}>{children}</Still></View>
+}
 
 const nothing = { cues: {}, cueOrder: [] } as const
 

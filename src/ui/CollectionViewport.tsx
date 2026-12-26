@@ -50,7 +50,8 @@ export function CollectionViewport<Item>({ sections, renderItem, renderBelow, dr
   footer: ReactElement
   resetKey: string
   scopeKey: string
-  getResetOffset?: () => number
+  /** Null while the list has to stay where it is. */
+  getResetOffset?: () => number | null
   /** The key of the row of the first section that the list opens on, with the rows before it in sight. */
   startAt?: string | undefined
   /** The key of a row of the first section that the open list goes to whenever this names another one. For a list that is covered at that moment. */
@@ -104,7 +105,7 @@ export function CollectionViewport<Item>({ sections, renderItem, renderBelow, dr
       const previous = viewportHeight.current; viewportHeight.current = height; drag.window(height)
       // A fast first query can precede Android's keyboard resize. Retry only
       // after that smaller viewport exists, not after ordinary feedback changes.
-      if (height > 0 && previous !== null && height < previous && Keyboard.isVisible() && resetKey.trim() && getResetOffset) scroll(getResetOffset())
+      if (height > 0 && previous !== null && height < previous && Keyboard.isVisible() && resetKey.trim()) { const offset = getResetOffset?.(); if (typeof offset === 'number') scroll(offset) }
     }}
     sections={sections} keyExtractor={keyExtractor} stickySectionHeadersEnabled={stickyHeaders}
     initialNumToRender={Math.max(8, Math.min(opening + openingRows, openingLimit))} maxToRenderPerBatch={8} windowSize={7} removeClippedSubviews={false}
