@@ -17,9 +17,9 @@ const cueBase = { id, name: label, tags: strings, colorToken: id.optional(), not
 const song = z.object({ ...cueBase, type: z.literal('audio'), mediaAssetId: id, trimInMs: integer, trimOutMs: integer.optional(), gainDb: z.number().finite(), fadeInMs: integer, fadeOutMs: integer, fadeCurve: curve, preWaitMs: integer,
   endBehavior: z.enum(['stopAndReadyNext', 'autoFollow', 'loop']), playbackRate: z.number().finite().min(0.7).max(2).optional(), autoPlay: z.boolean().optional(), crossfadeEnabled: z.boolean().optional(), crossfadeMs: integer.optional(), artworkAssetId: id.optional(), visualAssetId: id.optional() }).strict();
 const join = z.discriminatedUnion('kind', [z.object({ kind: z.enum(['crossfade', 'fade']), ms: positive.max(LONGEST_JOIN_MS) }).strict(), z.object({ kind: z.literal('cut') }).strict()]);
-const mix = z.object({ layout: z.enum(['row', 'timeline']), parts: z.array(z.object({ song, startMs: integer.max(MAX_MIX_MS), join: join.optional() }).strict()).min(1).max(MAX_MIX_PARTS) }).strict();
+const mix = z.object({ layout: z.enum(['row', 'timeline']), parts: z.array(z.object({ song, startMs: integer.max(MAX_MIX_MS), join: join.optional(), copyOf: id.optional(), own: z.object({ fadeInMs: integer, fadeOutMs: integer, fadeCurve: curve }).strict().optional() }).strict()).min(1).max(MAX_MIX_PARTS) }).strict();
 const cue = z.discriminatedUnion('type', [
-  song.extend({ mix: mix.optional() }).strict(),
+  song.extend({ mix: mix.optional(), endsAsRecorded: z.boolean().optional() }).strict(),
   z.object({ ...cueBase, type: z.literal('group'), children: z.array(z.object({ cueId: id, offsetMs: integer }).strict()) }).strict(),
   z.object({ ...cueBase, type: z.literal('fade'), selector, durationMs: integer, curve, stopAtEnd: z.boolean() }).strict(),
   z.object({ ...cueBase, type: z.literal('stop'), selector }).strict(),

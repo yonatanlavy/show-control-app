@@ -4,7 +4,7 @@ import { AppState, BackHandler, Linking, Platform, StyleSheet, useWindowDimensio
 import ShowController, { type NativeControllerInput } from '../../modules/show-controller'
 import { diagnosticAction, eligibleDiagnosticInput, normalizeInput, remoteActions, remoteExamples, samePhysicalInput, validateProfile, type RemoteKind } from '../controllers'
 import { font, radius, size, space, useThemeColors } from '../design'
-import { controllerPreparationIssues, type ControllerBinding, type ControllerCommand } from '../domain'
+import { controllerPreparationIssues, heldBy, homeOf, type ControllerBinding, type ControllerCommand } from '../domain'
 import { useI18n, type MessageKey } from '../i18n'
 import { useApp } from './AppProvider'
 import { AppIcon, type IconName } from './icons'
@@ -106,13 +106,15 @@ export function ControllersScreen({ promotion }: { promotion?: ReactNode } = {})
   const testCount = Math.min(10, mapped.length)
   const openSettings = () => { void runTask(() => Platform.OS === 'android' ? Linking.sendIntent('android.settings.BLUETOOTH_SETTINGS') : Linking.openSettings(), { silent: true }) }
   const inputLabel = (input: Pick<ControllerBinding, 'inputKey' | 'adapterId' | 'deviceId'>) => controllerInputLabel(input, t)
-  const actionName = (command: ControllerCommand) => 'cueId' in command ? t('remote.actionTarget', { action: t(actionKey(command.type)), name: show?.cues[command.cueId]?.name ?? command.cueId }) : t(actionKey(command.type))
+  /** What the button starts here: the song itself, or the combined one it is in now. */
+  const targetOf = (cueId: string, type: ControllerCommand['type']) => { const held = show && selectedSet ? heldBy(show, type === 'TRIGGER_HIT' ? selectedSet.hitCueIds : selectedSet.cueOrder, cueId) : undefined; return show ? held !== undefined ? show.cues[held] : homeOf(show, cueId) : undefined }
+  const actionName = (command: ControllerCommand) => 'cueId' in command ? t('remote.actionTarget', { action: t(actionKey(command.type)), name: (show && targetOf(command.cueId, command.type)?.name) ?? command.cueId }) : t(actionKey(command.type))
   const removeName = (binding: ControllerBinding) => controllerRemovalLabel(binding, actionName(binding.command), t)
   const targetProblem = (command: ControllerCommand) => {
     if (!('cueId' in command)) return undefined
-    if (!show?.cues[command.cueId]) return t('remote.targetMissing')
+    if (!show || !homeOf(show, command.cueId)) return t('remote.targetMissing')
     const order = command.type === 'TRIGGER_HIT' ? selectedSet?.hitCueIds : selectedSet?.cueOrder
-    return order?.includes(command.cueId) ? undefined : t(command.type === 'TRIGGER_HIT' ? 'remote.targetOutsideHit' : 'remote.targetOutside', { name: selectedSet?.name ?? t('common.empty') })
+    return order && heldBy(show, order, command.cueId) !== undefined ? undefined : t(command.type === 'TRIGGER_HIT' ? 'remote.targetOutsideHit' : 'remote.targetOutside', { name: selectedSet?.name ?? t('common.empty') })
   }
   const otherReceipts = new Map<string, { command: ControllerCommand; count: number }>()
   for (const input of inputs) {

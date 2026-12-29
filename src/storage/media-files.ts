@@ -233,11 +233,11 @@ export class ExpoMediaFiles implements MediaImportPort {
 }
 /** Whether the library still holds the file of this recording. */
 export function mediaKept(asset: Pick<MediaAsset, 'localUri' | 'bytes'>): boolean { const file = new File(asset.localUri); return file.exists && file.size === asset.bytes; }
-/** Removes a recording that no show names any more. Never one that a job in this run of the app has in its hands. */
-export function removeUnused(asset: Pick<MediaAsset, 'localUri' | 'checksumSha256'>): boolean {
+/** Removes a recording that no show names any more. Never one that a job in this run of the app has in its hands, unless that job is known to have `finished`. */
+export function removeUnused(asset: Pick<MediaAsset, 'localUri' | 'checksumSha256'>, finished = false): boolean {
   const prefix = new Directory(libraryDirectory(), 'media').uri.replace(/\/$/, '') + '/';
-  if (handedOut.has(asset.localUri) || asset.localUri !== `${prefix}${asset.checksumSha256}.wav`) return false;
-  const file = new File(asset.localUri); if (file.exists) file.delete(); return true;
+  if (!finished && handedOut.has(asset.localUri) || asset.localUri !== `${prefix}${asset.checksumSha256}.wav`) return false;
+  const file = new File(asset.localUri); if (file.exists) file.delete(); handedOut.delete(asset.localUri); return true;
 }
 export function fileReader(file: File): ZipReader {
   const size = file.size;

@@ -1,4 +1,4 @@
-import type { AudioCue, Cue, Show, ShowSet, VoiceRule } from '../domain';
+import { homeOf, type AudioCue, type Cue, type Show, type ShowSet, type VoiceRule } from '../domain';
 import { SONG_DEFAULTS } from '../music/categories';
 import { checkedName } from './names';
 export { checkedName } from './names';
@@ -139,17 +139,20 @@ export function cuesRemovedWith(show: Show, cueId: string): readonly Cue[] {
 }
 
 export function removeCueDocument(show: Show, cueId: string): Show {
-  if (!show.cues[cueId]) throw new Error('Cue does not exist.');
+  const removed = show.cues[cueId]; if (!removed) throw new Error('Cue does not exist.');
+  // With a combined song go the songs that were only in it, and what was meant for them.
+  const rest = { cues: Object.fromEntries(Object.entries(show.cues).filter(([key]) => key !== cueId)) };
+  const gone = new Set([cueId, ...(removed.type === 'audio' ? removed.mix?.parts ?? [] : []).map((part) => part.song.id).filter((id) => !homeOf(rest, id))]);
   const cues: Record<string, Cue> = {};
   for (const [key, cue] of Object.entries(show.cues)) {
     if (key === cueId) continue;
     if (cue.type === 'group') cues[key] = { ...cue, children: cue.children.filter((child) => child.cueId !== cueId) };
     else if ((cue.type === 'fade' || cue.type === 'stop') && cue.selector.kind === 'cueIds')
-      cues[key] = { ...cue, selector: { ...cue.selector, cueIds: cue.selector.cueIds.filter((value) => value !== cueId) } };
+      cues[key] = { ...cue, selector: { ...cue.selector, cueIds: cue.selector.cueIds.filter((value) => !gone.has(value)) } };
     else cues[key] = cue;
   }
   return { ...show, cues, sets: show.sets.map((set) => ({ ...set, cueOrder: set.cueOrder.filter((value) => value !== cueId), hitCueIds: set.hitCueIds.filter((value) => value !== cueId) })),
-    voiceRules: (show.voiceRules ?? []).filter((rule) => rule.cueId !== cueId && !(rule.action.type === 'PLAY' && rule.action.cueId === cueId)) };
+    voiceRules: (show.voiceRules ?? []).filter((rule) => !(rule.cueId && gone.has(rule.cueId)) && !(rule.action.type === 'PLAY' && gone.has(rule.action.cueId))) };
 }
 /** Schema-one saves preserve their original cue-stack grammar. Never restore audible state. */
 export function upgradeShowDocument(show: Show): Show {

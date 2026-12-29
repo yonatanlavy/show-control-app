@@ -5,7 +5,7 @@ import { font, opacity, radius, size, space, useThemeColors } from '../design'
 import { arranged, DEFAULT_CROSSFADE_MS, inARow, LONGEST_JOIN_MS, MAX_MIX_PARTS, mixMs, onTimeline, partMs, soundingJoins, suggestedJoin, type AudioCue, type MixJoin, type MixPart, type MixSong, type Show, type ShowSet, type SongMix } from '../domain'
 import { useI18n } from '../i18n'
 import type { MixExcerpt } from '../library'
-import { plainSong, recipe, sounding, type Sounding } from '../library/mixing'
+import { plainSong, recipe, rootOf, sounding, type Sounding } from '../library/mixing'
 import { numberedFiles, songTitle } from '../library/names'
 import { useApp } from './AppProvider'
 import { isolateName } from './CueTitle'
@@ -29,7 +29,7 @@ const TAIL_MS = 5000
 /** What the page around it has to know: whether the finished song is behind what is on the page, and the way to wait for it. */
 export interface MixSaves { finished: () => Promise<boolean> | null }
 /** One recording on its way. */
-interface Job { readonly stop: AbortController; readonly done: Promise<boolean> }
+interface Job { readonly target: SongMix; readonly stop: AbortController; readonly done: Promise<boolean> }
 type Run = (work: () => Promise<unknown>) => Promise<boolean>
 const seconds = (value: number) => Math.round(value * 1000)
 
@@ -59,10 +59,10 @@ export function MixEditor({ cue, show, set, disabled, level, run, savesRef, onAp
   const from = useRef<Sounding | null>(null)
   const save = useCallback((leaving = false): Promise<boolean> => {
     if (timer.current) clearTimeout(timer.current); timer.current = null
-    const target = wanted.current; if (!target) return job.current?.done ?? Promise.resolve(true)
+    const target = wanted.current; if (!target || job.current?.target === target) return job.current?.done ?? Promise.resolve(true)
     job.current?.stop.abort(); const stop = new AbortController(); let kept = false; let reason = ''
     if (!leaving) { setFailure(null); setShare(0) }
-    const mine: Job = { stop, done: run(async () => {
+    const mine: Job = { target, stop, done: run(async () => {
       try { await library.saveMix(show.id, set.id, cue.id, target, { signal: stop.signal, ...(from.current ? { from: from.current } : {}), onProgress: (value) => { if (mounted.current && job.current?.stop === stop) setShare(value) } }); kept = true; from.current = sounding(target, media); return undefined }
       catch (error) { if (stop.signal.aborted) return null; reason = error instanceof Error ? error.message : String(error); if (!mounted.current) throw error; clearError(); return null }
     }).then((): boolean | Promise<boolean> => {
@@ -78,8 +78,8 @@ export function MixEditor({ cue, show, set, disabled, level, run, savesRef, onAp
   useEffect(() => {
     savesRef.current = { finished: () => wanted.current || job.current ? latestSave.current() : null }
     const lifecycle = AppState.addEventListener('change', (state) => { if (state !== 'active' && timer.current) void latestSave.current() })
-    // Leaving the page keeps what was changed on it. It is saved behind the playlist, and the sounds that were ready for the next change can go.
-    return () => { lifecycle.remove(); savesRef.current = null; const last = timer.current ? latestSave.current(true) : job.current?.done ?? Promise.resolve(true); void last.finally(() => library.doneMixing()) }
+    // Leaving the page keeps what was changed on it, also what could not be saved before: a second failure is said on the next page, with Retry. It is saved behind the playlist, and the sounds that were ready for the next change can go.
+    return () => { lifecycle.remove(); savesRef.current = null; const last = latestSave.current(true); void last.finally(() => library.doneMixing()) }
   }, [library, savesRef])
   const change = (next: SongMix) => {
     if (!wanted.current && !job.current) from.current = sounding(saved, media)
@@ -87,7 +87,8 @@ export function MixEditor({ cue, show, set, disabled, level, run, savesRef, onAp
     if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => { void latestSave.current() }, SETTLE_MS)
   }
   const part = (id: string | null) => mix.parts.find((one) => one.song.id === id); const at = mix.parts.findIndex((one) => one.song.id === selected)
-  const tune = (id: string, changes: Partial<MixSong>) => change({ ...mix, parts: mix.parts.map((one) => one.song.id === id ? { ...one, song: { ...one.song, ...changes } } : one) })
+  // A fade that is chosen here is the song's own from now on.
+  const tune = (id: string, changes: Partial<MixSong>) => change({ ...mix, parts: mix.parts.map(({ own, ...one }) => one.song.id !== id ? { ...one, ...(own ? { own } : {}) } : { ...one, song: { ...one.song, ...changes }, ...(own && changes.fadeInMs === undefined && changes.fadeOutMs === undefined ? { own } : {}) }) })
   const takeOut = (ids: readonly string[]) => { setSelected(null); change({ ...mix, parts: mix.parts.filter((one) => !ids.includes(one.song.id)) }) }
 
   /** A few seconds around one place, made for listening only. */
@@ -187,7 +188,7 @@ function PartControls({ part, name, mix, media, disabled, level, time, hearKey, 
   const { t, locale } = useI18n(); const { song } = part; const whole = media[song.mediaAssetId]?.durationMs ?? 0; const end = song.trimOutMs ?? whole; const length = partMs(song, media); const counts = useMemo(() => new Intl.NumberFormat(locale), [locale])
   const free = order === null; const copies = copiesOf(mix, song.id); const ids = new Set(copies.map((one) => one.song.id)); const every = copies.length > 1 ? copies.at(-1)!.startMs - copies.at(-2)!.startMs : length
   const spread = (count: number, gap: number) => {
-    const first = copies[0]!; const set = Array.from({ length: count }, (_, index): MixPart => ({ song: copies[index]?.song ?? { ...first.song, id: randomUUID() }, startMs: first.startMs + index * gap }))
+    const first = copies[0]!; const set = Array.from({ length: count }, (_, index): MixPart => ({ ...copies[index] ?? { ...first, copyOf: rootOf(first), song: { ...first.song, id: randomUUID() } }, startMs: first.startMs + index * gap }))
     // Copies that somebody put elsewhere stay there while only another one is added or taken away.
     const even = gap !== every; onChange({ layout: 'timeline', parts: [...mix.parts.filter((one) => !ids.has(one.song.id)), ...set.map((one, index) => !even && copies[index] ? copies[index] : !even ? { ...one, startMs: copies.at(-1)!.startMs + (index - copies.length + 1) * gap } : one)] })
   }
@@ -215,8 +216,8 @@ function AddSongs({ show, set, pieceId, mix, disabled, run, title, onAdd, onDism
   const { t } = useI18n(); const { library } = useApp(); const mounted = useMounted(); const [picked, setPicked] = useState<readonly string[]>([])
   const inside = new Set(mix.parts.map((one) => one.song.id)); const songs = (ids: readonly string[]) => ids.flatMap((id) => { const cue = show.cues[id]; return cue?.type === 'audio' && id !== pieceId && !inside.has(id) && !cue.mix ? [cue] : [] })
   const order = songs(set.cueOrder); const hits = songs(set.hitCueIds.filter((id) => !set.cueOrder.includes(id)))
-  // A Hit stays on its key; a copy of it goes in.
-  const taken = (ids: readonly string[], from: Show) => ids.flatMap((id) => { const cue = from.cues[id]; return cue?.type === 'audio' ? [{ ...plainSong(cue), id: from.sets.some((one) => one.hitCueIds.includes(id)) ? randomUUID() : id }] : [] })
+  // A Hit stays on its key and another one goes in. A song of the playlist moves in, also when it is a Hit as well.
+  const taken = (ids: readonly string[], from: Show) => ids.flatMap((id) => { const cue = from.cues[id]; return cue?.type === 'audio' ? [{ ...plainSong(cue), id: from.sets.find((one) => one.id === set.id)?.cueOrder.includes(id) ? id : randomUUID() }] : [] })
   const phone = () => { void run(async () => {
     const before = new Set(show.sets.find((one) => one.id === set.id)?.cueOrder); const result = await library.importSongs(show.id, set.id); if (!result) return null
     const now = library.getSnapshot().shows.find((one) => one.id === show.id); const fresh = now?.sets.find((one) => one.id === set.id)?.cueOrder.filter((id) => !before.has(id)) ?? []

@@ -10,6 +10,7 @@ import type {
   Show,
   ShowSet,
 } from './model';
+import { controllerHere, showHere } from './inside';
 import { transitionBetween } from './transitions';
 
 export type CompileIssue = {
@@ -251,7 +252,8 @@ export function controllerPreparationIssues(show: Show, set: ShowSet, profiles: 
   if (duplicateValues(profiles.map((profile) => profile.id)).length > 0) {
     issues.push(issue('CONTROLLER_INVALID', 'Controller profile IDs must be unique.'));
   }
-  issues.push(...validateController(profiles.find((profile) => profile.id === show.controllerProfileId), show, set));
+  const profile = profiles.find((candidate) => candidate.id === show.controllerProfileId);
+  issues.push(...validateController(profile && controllerHere(profile, show, set), show, set));
   return issues;
 }
 
@@ -274,9 +276,9 @@ function soundingMs(cue: ResolvedCue): number {
   return end === undefined ? Number.POSITIVE_INFINITY : Math.max(1, Math.floor((end - cue.trimInMs) / (cue.playbackRate ?? 1)));
 }
 
-export function compileRunSnapshot(show: Show, setId: Id, profiles: readonly ControllerProfile[] = []): CompileResult {
-  const duplicateSetIds = duplicateValues(show.sets.map((set) => set.id));
-  const set = show.sets.find((candidate) => candidate.id === setId);
+export function compileRunSnapshot(saved: Show, setId: Id, profiles: readonly ControllerProfile[] = []): CompileResult {
+  const duplicateSetIds = duplicateValues(saved.sets.map((set) => set.id));
+  const set = saved.sets.find((candidate) => candidate.id === setId); const show = set ? showHere(saved, set) : saved;
   if (!set) return { ok: false, issues: [issue('SET_MISSING', 'The selected set does not exist.')] };
 
   const issues: CompileIssue[] = [];
@@ -351,7 +353,7 @@ export function compileRunSnapshot(show: Show, setId: Id, profiles: readonly Con
     } else cues[id] = cue.type === 'audio' && mediaAsset ? { ...cue, mediaAsset } : cue;
   }
 
-  const controllerProfile = profiles.find((profile) => profile.id === show.controllerProfileId);
+  const savedProfile = profiles.find((profile) => profile.id === show.controllerProfileId); const controllerProfile = savedProfile && controllerHere(savedProfile, show, set);
   issues.push(...controllerPreparationIssues(show, set, profiles));
   if (issues.length > 0) return { ok: false, issues };
 

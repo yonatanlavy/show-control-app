@@ -44,6 +44,7 @@ internal object MixRenderer {
 
   fun progress(id: String): Double = jobs[id]?.let { min(1.0, it.done.get().toDouble() / max(1L, it.total)) } ?: 0.0
   fun cancel(id: String) { stopped += id; jobs[id]?.cancelled?.set(true) }
+  fun cancelAll() { jobs.values.forEach { it.cancelled.set(true) } }
   private fun folder(context: Context) = File(context.cacheDir, "show-control-mix")
   /** The decoded sounds take 10 MB a minute. They are only needed while somebody is still changing the song. */
   fun release(context: Context) { if (jobs.isEmpty()) folder(context).deleteRecursively() }
@@ -74,16 +75,20 @@ internal object MixRenderer {
     try {
       if (stopped.remove(id)) throw MixCancelled()
       decodeAll(missing, decoded, sampleRate, channels, job)
+      // A compressed file is often some hundredths of a second shorter than it says. Its fade ends where its sound does, and a song that follows it without a pause begins there.
+      var earlier = 0L; var missingEnd = 0L
       val voices = items.mapIndexed { index, item ->
-        val start = framesOf(item.getLong("startMs"))
-        MixVoice(decoded.getValue(sounds[index]), start, framesOf(item.getLong("startMs") + item.getLong("lengthMs")) - start, item.getDouble("gain").toFloat().coerceIn(0f, 1f),
+        if (item.optBoolean("follows")) earlier += missingEnd
+        val planned = framesOf(item.getLong("startMs")); val length = framesOf(item.getLong("startMs") + item.getLong("lengthMs")) - planned; val start = max(0, planned - earlier); val pcm = decoded.getValue(sounds[index])
+        missingEnd = if (pcm.isFile) (length - pcm.length() / (channels * 2)).takeIf { it in 1..sampleRate / 4L } ?: 0 else 0
+        MixVoice(pcm, start, length - missingEnd, item.getDouble("gain").toFloat().coerceIn(0f, 1f),
           framesOf(item.optLong("fadeInMs", 0)), MixCurve.named(item.optString("fadeInCurve")), framesOf(item.optLong("fadeOutMs", 0)), MixCurve.named(item.optString("fadeOutCurve")))
       }
-      val decodedShare = job.done.get()
+      val decodedShare = job.done.get(); val end = if (request.has("toMs")) to else max(from + 1, voices.maxOf { it.startFrame + it.frames })
       BufferedOutputStream(FileOutputStream(output), 256 * 1024).use { out ->
-        PcmMixer.writeWav(voices, sampleRate, channels, from, to, out, { job.done.set(decodedShare + it) }, job.cancelled::get)
+        PcmMixer.writeWav(voices, sampleRate, channels, from, end, out, { job.done.set(decodedShare + it) }, job.cancelled::get)
       }
-      return mapOf("durationMs" to (to - from) * 1_000 / sampleRate, "bytes" to output.length(), "sampleRate" to sampleRate, "channels" to channels)
+      return mapOf("durationMs" to (end - from) * 1_000 / sampleRate, "bytes" to output.length(), "sampleRate" to sampleRate, "channels" to channels)
     } catch (error: Throwable) { output.delete(); throw error } finally { jobs.remove(id); stopped.remove(id) }
   }
 
@@ -178,7 +183,7 @@ internal object MixRenderer {
     private val changer = if (rate == outputRate) null else RateChanger(rate, outputRate, channels)
     private val speed = if (sound.rate == 1.0) null else SonicAudioProcessor().apply {
       setSpeed(sound.rate.toFloat()); setPitch(1f)
-      configure(AudioProcessor.AudioFormat(rate, this@FrameWriter.channels, C.ENCODING_PCM_16BIT)); flush(AudioProcessor.StreamMetadata.Builder().build())
+      configure(AudioProcessor.AudioFormat(rate, this@FrameWriter.channels, C.ENCODING_PCM_16BIT)); flush(AudioProcessor.StreamMetadata.DEFAULT)
     }
     private var bytes = ByteBuffer.allocateDirect(0)
 

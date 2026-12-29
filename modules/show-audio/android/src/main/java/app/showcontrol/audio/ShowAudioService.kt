@@ -87,6 +87,8 @@ class ShowAudioService : MediaSessionService() {
     val autoPlay: Boolean = false,
     val crossfadeEnabled: Boolean = false,
     val crossfadeMs: Long = 2000,
+    /** A combined song whose last fade is in its recording. Its own fade is then only for leaving early. */
+    val endsAsRecorded: Boolean = false,
   )
 
   private data class GroupChild(val cueId: String, val offsetMs: Long)
@@ -1923,7 +1925,7 @@ class ShowAudioService : MediaSessionService() {
 
   private fun fadeOutStart(cue: AudioCueSpec): Long? {
     val effectiveDurationMs = ((cue.trimOutMs ?: cue.sourceDurationMs) - cue.trimInMs).coerceAtLeast(0)
-    if (cue.endBehavior == "loop" || cue.fadeOutMs <= 0 || effectiveDurationMs <= 0) return null
+    if (cue.endBehavior == "loop" || cue.endsAsRecorded || cue.fadeOutMs <= 0 || effectiveDurationMs <= 0) return null
     return (effectiveDurationMs - (cue.fadeOutMs * cue.playbackRate).toLong()).coerceAtLeast(0)
   }
 
@@ -3244,6 +3246,7 @@ class ShowAudioService : MediaSessionService() {
             autoPlay = cue.optBoolean("autoPlay", false),
             crossfadeEnabled = cue.optBoolean("crossfadeEnabled", false),
             crossfadeMs = cue.optLong("crossfadeMs", 2000).also { require(it in 0..86_400_000) },
+            endsAsRecorded = cue.optBoolean("endsAsRecorded", false),
           )
         }
         "group" -> {

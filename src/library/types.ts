@@ -47,6 +47,8 @@ export const DEFAULT_LIBRARY_SETTINGS: LibrarySettings = {
 export interface LibrarySnapshot {
   readonly status: 'loading' | 'ready' | 'error';
   readonly saving: boolean;
+  /** Saving waits for the recording of a combined song. */
+  readonly mixing?: true;
   readonly shows: readonly Show[];
   readonly controllerProfiles: readonly ControllerProfile[];
   readonly selectedShowId: string | null;
