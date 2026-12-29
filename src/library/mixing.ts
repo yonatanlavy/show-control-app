@@ -31,8 +31,17 @@ export function recipe(cue: AudioCue, media: Show['media']): SongMix {
 const soundOf = (song: MixSong): string => JSON.stringify([song.name, song.mediaAssetId, song.trimInMs, song.trimOutMs ?? null, song.playbackRate ?? 1]);
 
 /** What the finished song takes over from its parts. Everything else on it is the performer's own. */
-export function sounding(mix: SongMix, media: Show['media']): Pick<AudioCue, 'gainDb' | 'fadeInMs' | 'fadeOutMs' | 'fadeCurve'> {
-  return { gainDb: loudness(mixLevel(mix)), ...outerFades(mix, media) };
+export type Sounding = Pick<AudioCue, 'gainDb' | 'fadeInMs' | 'fadeOutMs' | 'fadeCurve'>
+export function sounding(mix: SongMix, media: Show['media']): Sounding { return { gainDb: loudness(mixLevel(mix)), ...outerFades(mix, media) }; }
+
+/**
+ * A recipe that was changed on the page while the volume or a fade of the whole song was changed beside it. `from` is how the
+ * song sounded when the recipe was read, and `cue` how it sounds now: both changes are kept.
+ */
+export function rebased(mix: SongMix, from: Sounding, cue: AudioCue, media: Show['media']): SongMix {
+  const own = sounding(mix, media); const kept = <K extends keyof Sounding>(key: K) => cue[key] === from[key] ? own[key] : cue[key];
+  const next = { ...cue, mix, gainDb: loudness(mixLevel(mix) + cue.gainDb - from.gainDb), fadeInMs: kept('fadeInMs'), fadeOutMs: kept('fadeOutMs'), fadeCurve: kept('fadeCurve') };
+  return recipe(next, media);
 }
 
 /** How two neighbours already hand over in the playlist. A pair that waits for GO gets the suggestion: joining them is the point. */

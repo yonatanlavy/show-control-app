@@ -65,6 +65,8 @@ export function operationErrorKey(error: string): MessageKey {
   if (/PLAYBACK_FAULT|NATIVE_SESSION_LOST|NATIVE_STATE_UNAVAILABLE/.test(error)) return 'run.playbackWarning'
   if (/CONTROLLER_SETUP_FAILED/.test(error)) return 'controllers.touchFallback'
   if (isControllerRepairError(error)) return 'error.controllerRepair'
+  if (/MIX_TOO_MANY/.test(error)) return 'mix.tooMany'
+  if (/MIX_TOO_LONG/.test(error)) return 'mix.tooLong'
   if (/STALE_REVISION/.test(error)) return 'error.staleRevision'
   if (/library\.armed/.test(error)) return 'editor.previewSafety'
   if (/ENOSPC|low.*storage|free.*space|disk.*space|not enough(?: free)? storage/i.test(error)) return 'error.lowStorage'

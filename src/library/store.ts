@@ -14,7 +14,7 @@ import { cleanupAbandonedStaging, ensureLibraryDirectories, ExpoMediaFiles, libr
 import { recordExcerpt, recordMix, type MixingOptions } from '../storage/mixes';
 import { configureLibraryBusyTimeout, fileInUse, forgetRecording, listProfiles, migrateLibrary, openingIsWhole, portableSettings, readSetting, retryLibraryRead, saveTogether, SqliteMediaRepository, SqlitePromptRepository, SqliteShowRepository, unusedRecordings, wholeLibrary, writeSetting } from '../storage/sqlite';
 import { checkedName, copyDocument, duplicateSetDocument, duplicateShowDocument, editSet, exactOrder, fittingFades, keepUnchanged, newAudioCue, newShow, removeCueCascade, revised } from './operations';
-import { audioCue, combined, joined, MIX_ASSET, pieceName, recipe, remixed, rerecorded, takenApart } from './mixing';
+import { audioCue, combined, joined, MIX_ASSET, pieceName, rebased, recipe, remixed, rerecorded, takenApart, type Sounding } from './mixing';
 import { DEFAULT_LIBRARY_SETTINGS, type AssistantPromptInput, type AssistantPromptRecord, type LibrarySettings, type LibrarySnapshot, type LibraryStore, type MixExcerpt, type RevisionHistoryCursor, type RevisionHistoryPage, type SongImportFailure, type SongImportOptions, type SongImportResult, type SongsImportOptions } from './types';
 import { validateLocalShow } from './validate';
 import { phoneLocale } from '../i18n/phone-locale';
@@ -294,9 +294,9 @@ class PersistentLibraryStore implements LibraryStore {
     const piece = combined(copyDocument(show), setId, cueIds, mix, asset, pieceName(titles, moreSongs(this.snapshot.settings.locale)), randomUUID);
     await this.persistPiece(show, piece.show, piece.cueId, options.signal); return piece.cueId;
   });
-  saveMix = (showId: string, setId: string, cueId: string, mix: SongMix, options: MixingOptions = {}): Promise<Show> => this.recording(options, async (record) => {
+  saveMix = (showId: string, setId: string, cueId: string, mix: SongMix, options: MixingOptions & { readonly from?: Sounding } = {}): Promise<Show> => this.recording(options, async (record) => {
     const show = this.show(showId); const cue = audioCue(show, cueId); if (!cue?.mix) throw new Error('Combined song does not exist.');
-    const wanted = arranged(copyDocument(mix), show.media); const alone = wanted.layout === 'row' && wanted.parts.length === 1;
+    const wanted = arranged(options.from ? rebased(copyDocument(mix), options.from, cue, show.media) : copyDocument(mix), show.media); const alone = wanted.layout === 'row' && wanted.parts.length === 1;
     const heard = alone || sameSound(recipe(cue, show.media), wanted, show.media) && cue.trimInMs === 0 && cue.trimOutMs === undefined;
     const asset = heard ? undefined : await record(wanted, show.media);
     await this.catchUp(); if (this.show(showId).revisionId !== show.revisionId) throw new Error('STALE_REVISION');

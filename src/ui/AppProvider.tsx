@@ -9,7 +9,7 @@ import { resolveNativeAudioEngine } from '../audio'
 import type { NativePreviewState, ResumePoint, SessionPurpose } from '../audio/contracts'
 import { bindInput, eligibleDiagnosticInput, normalizeInput, samePhysicalInput } from '../controllers'
 import { ThemeProvider } from '../design'
-import { compileRunSnapshot, controllerPreparationIssues, type AudioCue, type ControllerBinding, type ControllerCommand, type ResolvedCue, type RunSnapshot, type Show, type ShowSet } from '../domain'
+import { compileRunSnapshot, controllerPreparationIssues, type AudioCue, type ControllerBinding, type ControllerCommand, type MediaAsset, type ResolvedCue, type RunSnapshot, type Show, type ShowSet } from '../domain'
 import { useI18n } from '../i18n'
 import { createLibraryStore, type LibrarySnapshot, type LibraryStore } from '../library'
 import { createSessionClock, isCriticalSessionActive, isCriticalShowSession, type SessionClock, setCriticalSessionActive, ShowSession, type ShowSessionState } from '../runtime'
@@ -46,7 +46,8 @@ interface AppValue {
   startCue: (id: string) => number | null; selectCue: (id: string) => number | null
   seek: (id: string, sourcePositionMs: number) => number | null; triggerHit: (id: string) => number | null
   pauseResume: () => number | null; exitShow: () => Promise<boolean>
-  preview: (cue: AudioCue, sourcePositionMs?: number) => Promise<void>; scrub: (cue: AudioCue, sourcePositionMs: number, audible?: boolean) => Promise<void>; stopPreview: () => Promise<void>
+  /** `file` is a recording that belongs to no show yet, like a few seconds of a combined song that is still being changed. */
+  preview: (cue: AudioCue, sourcePositionMs?: number, file?: MediaAsset) => Promise<void>; scrub: (cue: AudioCue, sourcePositionMs: number, audible?: boolean) => Promise<void>; stopPreview: () => Promise<void>
   /** What is being listened to follows the slider. Does nothing when this song is not being auditioned. */
   setPreviewLevels: (cueId: string, levels: PreviewLevels) => void
   previewLibrarySong: (showId: string, cueId: string) => Promise<void>
@@ -464,7 +465,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       if (!source || cue?.type !== 'audio' || !source.media[cue.mediaAssetId]) throw new Error('MISSING_MEDIA')
       await previewController.play({ ...cue, mediaAsset: source.media[cue.mediaAssetId]! }, cue.trimInMs)
     },
-    preview: async (cue, position = cue.trimInMs) => { if (isCriticalSessionActive() || liveSession || session.snapshot) throw new Error('editor.previewSafety'); const mediaAsset = readableLibrary(library).shows.find((candidate) => candidate.id === show?.id)?.media[cue.mediaAssetId]; if (!mediaAsset) throw new Error('MISSING_MEDIA'); await previewController.play({ ...cue, mediaAsset }, position) },
+    preview: async (cue, position = cue.trimInMs, file) => { if (isCriticalSessionActive() || liveSession || session.snapshot) throw new Error('editor.previewSafety'); const mediaAsset = file ?? readableLibrary(library).shows.find((candidate) => candidate.id === show?.id)?.media[cue.mediaAssetId]; if (!mediaAsset) throw new Error('MISSING_MEDIA'); await previewController.play({ ...cue, mediaAsset }, position) },
     scrub: async (cue, position, audible = true) => { if (isCriticalSessionActive() || liveSession || session.snapshot) throw new Error('editor.previewSafety'); const mediaAsset = readableLibrary(library).shows.find((candidate) => candidate.id === show?.id)?.media[cue.mediaAssetId]; if (!mediaAsset) throw new Error('MISSING_MEDIA'); await previewController.scrub({ ...cue, mediaAsset }, position, audible) },
     stopPreview, setPreviewLevels,
     previewState, previewPosition: previewController.position,

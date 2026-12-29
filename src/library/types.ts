@@ -1,5 +1,6 @@
 import type { AppLocale, AudioCue, ControllerProfile, Cue, MediaAsset, Show, SongMix, SongTransition, StageTheme, VisualAsset } from '../domain';
 import type { MixingOptions } from '../storage/mixes';
+import type { Sounding } from './mixing';
 import type { PickedMedia } from '../storage/contracts';
 import type { MusicCategory } from '../music/categories';
 import type { BackupExportOptions, BackupOptions } from '../storage/backup-progress';
@@ -112,7 +113,7 @@ export interface LibraryStore {
   /** Several songs of a playlist become one, in the order given. Answers with the song they are now. A cancelled or failed job changes nothing. */
   combineSongs(showId: string, setId: string, cueIds: readonly string[], options?: MixingOptions): Promise<string>;
   /** The same combined song with other parts, places or joins. Its recording and the change are saved together. */
-  saveMix(showId: string, setId: string, cueId: string, mix: SongMix, options?: MixingOptions): Promise<Show>;
+  saveMix(showId: string, setId: string, cueId: string, mix: SongMix, options?: MixingOptions & { /** How the whole song sounded when `mix` was read from it. */ readonly from?: Sounding }): Promise<Show>;
   /** The songs on their own again, at the same place in the playlist. */
   takeApart(showId: string, cueId: string): Promise<Show>;
   /** A few seconds of a combined song as it would sound, before it is saved. Only for listening; `release` it afterwards. */

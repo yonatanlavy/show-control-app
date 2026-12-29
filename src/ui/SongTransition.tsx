@@ -50,7 +50,8 @@ export function TransitionGap({ show, set, cueId, disabled, onPress }: { show: D
     </View>}</Pressable>
 }
 
-function Choice({ label, body, selected, disabled, onPress }: { label: string; body: string; selected: boolean; disabled: boolean; onPress: () => void }) {
+/** One answer of a few, with a line that says what it does. */
+export function Choice({ label, body, selected, disabled, onPress }: { label: string; body: string; selected: boolean; disabled: boolean; onPress: () => void }) {
   const colors = useThemeColors(); const { focused, focusHandlers } = useFocusRing()
   return <Pressable accessibilityRole="radio" accessibilityLabel={label} accessibilityHint={body} accessibilityState={{ checked: selected, disabled }} disabled={disabled} onPress={() => { if (!selected) { onPress(); haptics.selection() } }} {...focusHandlers}
     style={({ pressed }) => [styles.choice, { backgroundColor: selected ? colors.accentSurface : colors.surfaceRaised }, pressed && { backgroundColor: colors.surfacePressed }, focused && uiStyles.focusRing, disabled && { opacity: opacity.disabled }]}>
