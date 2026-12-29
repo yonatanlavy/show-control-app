@@ -9,6 +9,7 @@ import { categoryPreset, categoryTags, SONG_DEFAULTS, songCategories } from '../
 import { useApp } from './AppProvider'
 import { haptics } from './haptics'
 import { CategoryPicker } from './music-components'
+import { MixEditor, type MixSaves } from './mix-editor'
 import { useMounted } from './navigation'
 import { TransitionPicker, useTransitionCopy } from './SongTransition'
 import { useSimpleMode } from './simple-mode'
@@ -96,7 +97,7 @@ function SongPicture({ cutting = true, draft, duration, resting, previewing, pla
   </View>
 }
 /** The playlist owns the open tab, so moving to the next song keeps it. */
-export function SongEditor({ cue, show, set, section, onSection, onOpenSong, onManage, onClose }: { cue: AudioCue; show: Show; set: ShowSet; section: EditorSection; onSection: (section: EditorSection) => void; onOpenSong: (cueId: string) => void; /** Its place in the list, a copy, or its removal: the playlist owns those. */ onManage?: () => void; onClose: () => void }) {
+export function SongEditor({ cue, show, set, section, onSection, onOpenSong, onManage, onCombine, onBecame, onClose }: { cue: AudioCue; show: Show; set: ShowSet; section: EditorSection; onSection: (section: EditorSection) => void; onOpenSong: (cueId: string) => void; /** Its place in the list, a copy, or its removal: the playlist owns those. */ onManage?: () => void; /** Choose what it should be combined with, in the playlist. */ onCombine?: () => void; /** This song is another one now, because a combined song was left with one. */ onBecame?: (cueId: string) => void; onClose: () => void }) {
   const { t, locale } = useI18n(); const router = useRouter(); const colors = useThemeColors(); const transitions = useTransitionCopy(show, set); const viewport = useWindowDimensions(); const simple = useSimpleMode()
   const { library, libraryState, runTask, clearError, busy, preview, previewState, pausePreview, resumePreview, scrub: scrubPreview, stopPreview, setPreviewLevels } = useApp()
   const mounted = useMounted()
@@ -120,6 +121,9 @@ export function SongEditor({ cue, show, set, section, onSection, onOpenSong, onM
   /** What was pressed while a save was running. It happens right after, and `always` even if the save fails. */
   const queued = useRef<{ run: () => void; always: boolean } | null>(null)
   const previousCue = useRef(cue)
+  /** A combined song makes a new recording after a change inside it. Play waits for that one. */
+  const latestBecame = useRef(onBecame); useEffect(() => { latestBecame.current = onBecame }); const became = useCallback((cueId: string) => latestBecame.current?.(cueId), [])
+  const mixSaves = useRef<MixSaves | null>(null); const [readying, setReadying] = useState(false)
 
   const trimEnd = draft.trimOutMs ?? duration; const playable = Boolean(mediaUri && duration > draft.trimInMs && trimEnd > draft.trimInMs)
   const legacy = set.transportMode !== 'oms'
@@ -146,7 +150,7 @@ export function SongEditor({ cue, show, set, section, onSection, onOpenSong, onM
   const clock = (milliseconds: number) => typedClock(Math.round(milliseconds / 100) * 100)
   const artwork = draft.artworkAssetId ? show.visualAssets?.[draft.artworkAssetId] : undefined
   const visual = draft.visualAssetId ? show.visualAssets?.[draft.visualAssetId] : undefined
-  const rules = (show.voiceRules ?? []).filter((rule) => rule.cueId === cue.id)
+  const rules = (show.voiceRules ?? []).filter((rule) => rule.cueId !== undefined && (rule.cueId === cue.id || cue.mix?.parts.some((part) => part.song.id === rule.cueId)))
 
   const own = useCallback((work: () => Promise<unknown>) => { setWorking((count) => count + 1); return runTask(work, { silent: true }).finally(() => setWorking((count) => count - 1)) }, [runTask])
   const save = useCallback((requested: Changes) => {
@@ -244,7 +248,10 @@ export function SongEditor({ cue, show, set, section, onSection, onOpenSong, onM
   useEffect(() => {
     const lifecycle = AppState.addEventListener('change', (state) => { if (state !== 'active') { latestCommit.current(); void stopPreview().catch(() => undefined) } })
     return () => { lifecycle.remove(); void stopPreview().catch(() => undefined) }
-  }, [stopPreview, mediaUri])
+  }, [stopPreview])
+  // A new recording ends what plays the old one, and leaves a join that is being listened to alone.
+  const auditioned = useRef(previewing); useEffect(() => { auditioned.current = previewing })
+  useEffect(() => () => { if (auditioned.current) void stopPreview().catch(() => undefined) }, [stopPreview, mediaUri])
   useEffect(() => () => { latestSettle.current(true) }, [])
   // Reconcile external cover/rule changes without losing an identity draft.
   useEffect(() => {
@@ -289,11 +296,13 @@ export function SongEditor({ cue, show, set, section, onSection, onOpenSong, onM
 
   const audition = (ending = false, from?: number) => {
     if (starting.current) return
+    const making = mixSaves.current?.finished()
+    if (making) { starting.current = true; setReadying(true); void making.then((ok) => { starting.current = false; if (!mounted.current) return; setReadying(false); if (ok) audition(ending, from) }); return }
     commit()
     // What was just cut or set is written first, so the audition plays exactly what the show would.
     afterSaves(() => {
-      const saved = library.getSnapshot().shows.find((candidate) => candidate.id === show.id)?.cues[cue.id]; const source = saved?.type === 'audio' ? saved : cue
-      const target = Math.round(Math.max(source.trimInMs, Math.min((source.trimOutMs ?? duration) - 1, from ?? auditionPosition(source, duration, ending))))
+      const now = library.getSnapshot().shows.find((candidate) => candidate.id === show.id); const saved = now?.cues[cue.id]; const source = saved?.type === 'audio' ? saved : cue; const whole = now?.media[source.mediaAssetId]?.durationMs ?? duration
+      const target = Math.round(Math.max(source.trimInMs, Math.min((source.trimOutMs ?? whole) - 1, from ?? auditionPosition(source, whole, ending))))
       starting.current = true; setPosition(target)
       void own(() => preview(source, target)).finally(() => { starting.current = false })
     }, true)
@@ -391,6 +400,10 @@ export function SongEditor({ cue, show, set, section, onSection, onOpenSong, onM
       {timing('fadeInMs', 'editor.fadeIn')}{timing('fadeOutMs', 'editor.fadeOut')}
       <AppText tone="label">{t('editor.curve')}</AppText><View style={uiStyles.wrap}>{(['smooth', 'linear', 'equalPower'] as const).map((curve) => <ChoiceChip key={curve} disabled={blocked} label={t(`editor.${curve}`)} selected={draft.fadeCurve === curve} onPress={() => save({ fadeCurve: curve })} />)}</View>
     </Disclosure>
+  const mixed = cue.mix ? <MixEditor onBecame={became} cue={cue} show={show} set={set} disabled={blocked} run={own} savesRef={mixSaves} level={{ scale: simple ? broad : scale, format: simple ? loudness : (value) => value <= SILENT_DB ? t('song.silent') : `${levels.format(value)} dB`, min: SILENT_DB, max: topLevel }}
+    onApart={() => { void runTask(async () => { await stopPreview(); await library.takeApart(show.id, cue.id); if (mounted.current) onClose() }, { message: 'mix.apartDone', undo: () => library.restoreRevision(show.id, show.revisionId) }) }} /> : null
+  /** The songs inside have cuts of their own. Only one that was cut as a whole, by the assistant, still shows that here. */
+  const whole = cue.mix !== undefined && !trimmed
   const inOrder = <TaskRow icon="rehearse" label={t('nav.rehearsal')} body={t('studio.rehearseHelp')} disabled={blocked} onPress={() => requestLeave(() => router.push('/rehearsal'))} />
   const nameField = <Field label={t('common.name')} value={draft.name} maxLength={256} returnKeyType="done" disabled={blocked} invalid={!nameFits} {...(nameFits ? {} : { helper: t('song.nameNeeded') })} onChange={(value) => setDraft((current) => ({ ...current, name: value }))} onSubmit={() => commit()} onBlur={() => commit()} />
   const notesField = <Field label={t('editor.notes')} value={draft.notes ?? ''} multiline maxLength={8192} disabled={blocked} onChange={(value) => setDraft((current) => ({ ...current, notes: value }))} onBlur={() => commit()} />
@@ -414,7 +427,7 @@ export function SongEditor({ cue, show, set, section, onSection, onOpenSong, onM
       <TaskRow icon="mic" label={t('editor.voice')} disabled={blocked} onPress={() => requestLeave(() => router.push({ pathname: '/voice' as never, params: { cueId: cue.id } }))} />
     </Disclosure>
   const format = asset ? <AppText tone="caption" muted>{`${asset.codec.toUpperCase()} · ${numbers.format(asset.sampleRate / 1000)} kHz`}</AppText> : null
-  const picture = <SongPicture cutting={!simple || cutting} draft={draft} duration={duration} resting={position} previewing={previewing} playing={playing} disabled={!playable || blocked} peaks={waveform?.peaks ?? noPeaks} reading={playable && !waveform} failed={waveform?.failed === true} onRetry={() => setWaveformVersion((value) => value + 1)} onSeek={seek} onMark={mark} />
+  const picture = <SongPicture cutting={!whole && (!simple || cutting)} draft={draft} duration={duration} resting={position} previewing={previewing} playing={playing} disabled={!playable || blocked} peaks={waveform?.peaks ?? noPeaks} reading={playable && !waveform} failed={waveform?.failed === true} onRetry={() => setWaveformVersion((value) => value + 1)} onSeek={seek} onMark={mark} />
   const trimNote = playable ? t('song.trimSummary', { start: clock(draft.trimInMs), end: clock(trimEnd), length: clock((trimEnd - draft.trimInMs) / rate) }) : ''
 
   // Large text stacks the tabs. They scroll away then, so the song keeps the screen.
@@ -434,23 +447,24 @@ export function SongEditor({ cue, show, set, section, onSection, onOpenSong, onM
     {/* On its own tab the field, or the row it is folded into, says what is wrong. A notice above it would push it away. */}
     {!simple && stuck && stuckSection !== section ? <StatusBanner title={t(typedTiming === null ? 'song.stuckTime' : 'song.nameNeeded')} tone="warning"><Button label={t('workflow.discard')} disabled={blocked} onPress={discard} /></StatusBanner> : null}
     {playable ? null : <StatusBanner title={t('studio.missingAudio')} body={t('song.missingHelp')} tone="warning" />}
-    <View style={uiStyles.row}><View style={uiStyles.grow}><Button label={t(playing ? 'song.pause' : endingCued && !previewing ? 'song.playEnding' : 'song.play')} icon={playing ? 'pause' : 'play'} variant="primary" disabled={!playable || blocked} onPress={() => { if (playing) void own(pausePreview); else if (previewing) void own(resumePreview); else audition(false, position) }} /></View><IconButton label={t('song.stop')} icon="stop" onPress={stop} /></View>
+    <View style={uiStyles.row}><View style={uiStyles.grow}><Button label={t(playing ? 'song.pause' : endingCued && !previewing ? 'song.playEnding' : 'song.play')} icon={playing ? 'pause' : 'play'} variant="primary" state={readying ? 'loading' : 'idle'} disabled={!playable || blocked} onPress={() => { if (playing) void own(pausePreview); else if (previewing) void own(resumePreview); else audition(false, position) }} /></View><IconButton label={t('song.stop')} icon="stop" onPress={stop} /></View>
     {simple ? <>
-      <View onLayout={(event) => { pictureTop.current = event.nativeEvent.layout.y }}>{picture}</View>{sound}
+      <View onLayout={(event) => { pictureTop.current = event.nativeEvent.layout.y }}>{picture}</View>{mixed}{sound}
       <View>
         {orderedSong ? <Disclosure title={t('transition.next')} summary={wrong('crossfadeMs') ? t('song.stuckTime') : contextual && transitions.nextId(cue.id) && transitions.after(cue.id)?.kind === 'wait' && !transitions.loops(cue.id) ? t('simple.endsHint') : transitions.ending(cue.id)}>{legacy ? <AppText tone="caption" muted>{t('studio.legacy')}</AppText> : picker}{repeats}</Disclosure> : null}
-        <Disclosure title={t('simple.startEnd')} onToggle={cutHere} summary={wrong('trimInMs', 'trimOutMs') ? t('song.stuckTime') : !playable ? '' : trimmed ? trimNote : t('simple.wholeSong', { length: clock(duration / rate) })}><AppText tone="caption" muted>{t('simple.cutHint')}</AppText>{cuts}</Disclosure>
+        {whole ? null : <Disclosure title={t('simple.startEnd')} onToggle={cutHere} summary={wrong('trimInMs', 'trimOutMs') ? t('song.stuckTime') : !playable ? '' : trimmed ? trimNote : t('simple.wholeSong', { length: clock(duration / rate) })}><AppText tone="caption" muted>{t('simple.cutHint')}</AppText>{cuts}</Disclosure>}
         <Disclosure title={t('simple.nameCover')} summary={nameFits ? '' : t('song.nameNeeded')}>{nameField}{notesField}{coverKeys}</Disclosure>
         <Disclosure title={t('simple.songMore')} summary={t(wrong('preWaitMs', 'fadeInMs', 'fadeOutMs') ? 'song.stuckTime' : 'simple.songMoreHelp')}>
           {speed}{orderedSong ? null : <><AppText tone="caption" muted>{t('use.editor.hitPlaybackHelp')}</AppText>{repeats}</>}{hit}{beginning}{fading}{audience}{marking}{spoken}{inOrder}
           {format}
         </Disclosure>
+        {onCombine ? <TaskRow label={t('mix.combineThis')} disabled={blocked} onPress={() => requestLeave(onCombine)} /> : null}
         {onManage ? <TaskRow label={t('simple.manage')} disabled={blocked} onPress={() => requestLeave(onManage)} /> : null}
       </View>
     </> : null}
     {!simple && section === 'audio' ? <>
-      {picture}{sound}
-      <Disclosure title={t('song.trim')} summary={wrong('trimInMs', 'trimOutMs') ? t('song.stuckTime') : playable ? trimNote : ''}>{cuts}</Disclosure>
+      {picture}{mixed}{sound}
+      {whole ? null : <Disclosure title={t('song.trim')} summary={wrong('trimInMs', 'trimOutMs') ? t('song.stuckTime') : playable ? trimNote : ''}>{cuts}</Disclosure>}
       {speed}
     </> : null}
     {!simple && section === 'playback' ? <>

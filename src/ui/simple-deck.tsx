@@ -8,7 +8,7 @@ import { type ClockSize, formatTime, isWaiting, RunningClock, stageClock } from 
 import { CoverChoiceContext, drawingOf } from './cover-choice'
 import { CueTitle } from './CueTitle'
 import { AppText, CoverTile, uiStyles } from './primitives'
-import { useOutlookLine, useRunCopy } from './run-copy'
+import { useInsideLine, useOutlookLine, useRunCopy } from './run-copy'
 import { StageCover } from './StageCover'
 import { showArtwork } from './studio-components'
 import { useSessionClock } from './use-session-clock'
@@ -35,11 +35,12 @@ export function stageCover({ height, width, figures, fontScale = 1 }: { height: 
 
 /** Only what will happen by itself stays beside a warning. "Waits for GO" is what GO is for. */
 function StageNote({ feedback, calm = false }: { feedback?: string | undefined; calm?: boolean }) {
-  const colors = useThemeColors(); const { text, automatic, loops } = useOutlookLine(useSessionClock())
+  const colors = useThemeColors(); const run = useSessionClock(); const { text, automatic, loops } = useOutlookLine(run); const inside = useInsideLine(run)
   const outlook = automatic || loops && !feedback
   // A screen reader hears the warning when it comes, not the seconds that count down above it.
   return <View style={styles.note}>
     {outlook ? <AppText testID="run-outlook" tone="eyebrow" {...small} adjustsFontSizeToFit style={[styles.centered, { color: automatic ? colors.accent : colors.textMuted }]}>{text}</AppText> : null}
+    {inside && !feedback ? <AppText testID="run-inside" tone="caption" {...small} muted style={styles.centered}>{inside}</AppText> : null}
     <View testID="stage-note" accessibilityLiveRegion="polite">{feedback ? <AppText tone="caption" maxFontSizeMultiplier={font.scale.stageMax} numberOfLines={outlook ? 1 : 2} adjustsFontSizeToFit minimumFontScale={0.72} style={[styles.centered, { color: calm ? colors.textMuted : colors.warning }]}>{feedback}</AppText> : null}</View>
   </View>
 }

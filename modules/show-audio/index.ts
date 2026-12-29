@@ -4,6 +4,9 @@ import type { AppLocale, ResolvedCue, RunSnapshot } from '../../src/domain';
 import type { BackgroundReliabilityStatus, BackgroundSettingsTarget, SettingsOpenResult } from '../../src/platform/background-reliability';
 import type { QuietModeStatus } from '../../src/platform/quiet-mode';
 export interface NativeMediaProbe { readonly durationMs: number; readonly codec: string; readonly channels: number; readonly sampleRate: number }
+/** One recording that native made out of several sounds, with a header any player reads. */
+export interface RenderedMix { readonly durationMs: number; readonly bytes: number; readonly sampleRate: number; readonly channels: number }
+export interface MixRequest { readonly jobId: string; readonly outputUri: string; readonly fromMs?: number; readonly toMs?: number; readonly parts: readonly object[] }
 
 type RawModule = {
   prepare(snapshotJson: string): Promise<void>;
@@ -19,6 +22,10 @@ type RawModule = {
   probeMedia(uri: string): Promise<NativeMediaProbe>;
   sha256File(uri: string): Promise<string>;
   waveform(uri: string, bucketCount: number): Promise<readonly number[]>;
+  renderMix?(requestJson: string): Promise<RenderedMix>;
+  mixProgress?(jobId: string): Promise<number>;
+  cancelMix?(jobId: string): Promise<void>;
+  releaseMixes?(): Promise<unknown>;
   previewCue(cueJson: string, positionMs: number, initialPaused: boolean): Promise<void>;
   seekPreview(positionMs: number): Promise<void>;
   pausePreview(): Promise<void>;
@@ -109,6 +116,17 @@ export default {
     const [oldest] = waves.keys(); if (waves.size > KEPT_WAVES && oldest !== undefined) waves.delete(oldest);
     return read;
   },
+  /** Puts several sounds together into one file, off the path of any show. Rejects with MIX_CANCELLED after `cancelMix`. */
+  renderMix: (request: MixRequest) => {
+    const native = required();
+    if (!native.renderMix) return Promise.reject(new Error('Combining songs requires the updated native app.'));
+    return native.renderMix(JSON.stringify(request));
+  },
+  /** From 0 to 1. */
+  mixProgress: (jobId: string) => required().mixProgress?.(jobId) ?? Promise.resolve(0),
+  cancelMix: (jobId: string) => required().cancelMix?.(jobId) ?? Promise.resolve(),
+  /** The decoded sounds take 10 MB a minute, and are only good for the next change of the same songs. */
+  releaseMixes: () => required().releaseMixes?.() ?? Promise.resolve(true),
   previewCue: (cue: ResolvedCue, positionMs = cue.type === 'audio' ? cue.trimInMs : 0, initialPaused = false) => required().previewCue(JSON.stringify(cue), positionMs, initialPaused),
   // Android's Double.toLong() turns NaN into 0 and jumps the audition to its
   // start; iOS refuses it. Refuse a non-finite position on both platforms.

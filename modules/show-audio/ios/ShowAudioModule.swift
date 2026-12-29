@@ -44,6 +44,8 @@ private final class Voice {
   let fadeOutMs: Double
   let fadeCurve: String
   let endBehavior: String
+  /// A combined song whose last fade is in its recording. Its own fade is then only for leaving early.
+  let endsAsRecorded: Bool
   let suppressAutoFollow: Bool
   let mainTransport: Bool
   let belongsToMainSequence: Bool
@@ -81,6 +83,7 @@ private final class Voice {
     belongsToMainSequence: Bool,
     baseGainDb: Float,
     playbackRate: Double = 1,
+    endsAsRecorded: Bool = false,
     rootEpoch: Int? = nil
   ) {
     self.cueId = cueId
@@ -98,6 +101,7 @@ private final class Voice {
     self.belongsToMainSequence = belongsToMainSequence
     self.baseGainDb = baseGainDb
     self.playbackRate = playbackRate
+    self.endsAsRecorded = endsAsRecorded
     self.rootEpoch = rootEpoch
   }
 }
@@ -201,6 +205,8 @@ public final class ShowAudioModule: Module {
   private let fileQueue = DispatchQueue(label: "app.showcontrol.audio.files", qos: .userInitiated)
   /// A picture never keeps an import or a check of a file waiting, and the one on the screen never waits for one that is drawn ahead.
   private let waveQueue = DispatchQueue(label: "app.showcontrol.audio.waves", qos: .userInitiated, attributes: .concurrent)
+  /// Putting songs together takes seconds too. One at a time: a newer version of the same song asks the older one to stop.
+  private let mixQueue = DispatchQueue(label: "app.showcontrol.audio.mixes", qos: .userInitiated)
   private let rootPreparationQueue = DispatchQueue(label: "app.showcontrol.audio.root-preparation", qos: .userInitiated)
   /// What may be wanted next is opened here, so the song that is wanted now never stands behind it.
   private let aheadQueue = DispatchQueue(label: "app.showcontrol.audio.ahead", qos: .utility)
@@ -291,6 +297,8 @@ public final class ShowAudioModule: Module {
     Events("onEngineEvent")
 
     AsyncFunction("prepare") { (snapshotJson: String) in
+      // A recording that was still being made belongs to a page that is gone. The show gets the whole phone.
+      MixRenderer.cancelAll()
       let preparation = NativeRemoteCoordinator.beginPreparation()
       defer { NativeRemoteCoordinator.endPreparation(preparation) }
       try self.commandQueue.sync {
@@ -418,6 +426,10 @@ public final class ShowAudioModule: Module {
     AsyncFunction("probeMedia") { (uri: String) in try self.probeMedia(uri) }.runOnQueue(self.fileQueue)
     AsyncFunction("sha256File") { (uri: String) in try self.hashFile(uri) }.runOnQueue(self.fileQueue)
     AsyncFunction("waveform") { (uri: String, buckets: Int) in try self.waveform(uri, buckets: buckets) }.runOnQueue(self.waveQueue)
+    AsyncFunction("renderMix") { (json: String) in try MixRenderer.render(json) { try self.inspectionURL($0) } }.runOnQueue(self.mixQueue)
+    AsyncFunction("mixProgress") { (jobId: String) in MixRenderer.progress(jobId) }
+    AsyncFunction("cancelMix") { (jobId: String) in MixRenderer.cancel(jobId) }
+    AsyncFunction("releaseMixes") { MixRenderer.release() }.runOnQueue(self.mixQueue)
     AsyncFunction("previewCue") { (json: String, positionMs: Double, initialPaused: Bool) in
       try self.commandQueue.sync {
         guard !self.prepared || self.previewMode else { throw self.error(20, "Disarm before auditioning edits") }
@@ -464,6 +476,7 @@ public final class ShowAudioModule: Module {
       }
     }
     OnCreate {
+      self.mixQueue.async { MixRenderer.release() }
       self.semanticObserver = NotificationCenter.default.addObserver(forName: NSNotification.Name("ShowControlSemanticCommand"), object: nil, queue: nil) { [weak self] notification in
         guard let self, let command = notification.userInfo?["command"] as? [String: Any] ?? notification.userInfo as? [String: Any] else { return }
         let type = command["type"] as? String ?? ""
@@ -1497,6 +1510,7 @@ public final class ShowAudioModule: Module {
         belongsToMainSequence: mainSequence ?? mainTransport,
         baseGainDb: baseGainDb,
         playbackRate: rate,
+        endsAsRecorded: cue["endsAsRecorded"] as? Bool ?? false,
         rootEpoch: rootEpoch
       )
       voices[voice.id] = voice
@@ -1601,7 +1615,7 @@ public final class ShowAudioModule: Module {
     _ voice: Voice,
     startingFrame: AVAudioFramePosition
   ) {
-    guard !paused, voice.endBehavior != "loop", voice.fadeOutMs > 0 else { return }
+    guard !paused, voice.endBehavior != "loop", !voice.endsAsRecorded, voice.fadeOutMs > 0 else { return }
     if let active = voice.envelope, active.to < active.from { return }
     let sampleRate = voice.file.processingFormat.sampleRate
     let outputRate = engine.outputNode.outputFormat(forBus: 0).sampleRate
@@ -1942,7 +1956,7 @@ public final class ShowAudioModule: Module {
 
   /// The level a song has reached in its own fade-out. That fade is planned once and then only rendered, so the gain unit cannot tell; the place in the song can.
   private func ownFadeLevel(_ voice: Voice) -> Float {
-    guard voice.endBehavior != "loop", voice.fadeOutMs > 0 else { return 1 }
+    guard voice.endBehavior != "loop", !voice.endsAsRecorded, voice.fadeOutMs > 0 else { return 1 }
     let song = Double(voice.trimEndFrame - voice.trimStartFrame) / voice.file.processingFormat.sampleRate
     let progress = ownFadeProgress(left: (song - placeMs(voice) / 1_000) / voice.playbackRate, fade: min(voice.fadeOutMs / 1_000, song / voice.playbackRate))
     return 1 - shapedProgress(progress, curve: voice.fadeCurve, fadingDown: true)

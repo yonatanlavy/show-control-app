@@ -20,6 +20,8 @@ class ShowAudioModule : Module() {
   private val files = Executors.newSingleThreadExecutor()
   /** A picture never keeps an import or a check of a file waiting, and the one on the screen never waits for one that is drawn ahead. */
   private val waves = Executors.newFixedThreadPool(2)
+  /** Putting songs together takes seconds too. One at a time: a newer version of the same song asks the older one to stop. */
+  private val mixes = Executors.newSingleThreadExecutor()
 
   /**
    * Drawing the wave of a long song or checking a big file takes seconds. Expo runs the functions of every module one after another on one queue, so
@@ -35,9 +37,9 @@ class ShowAudioModule : Module() {
     Events("onEngineEvent")
     OnCreate {
       // A previous process may have died while its show kept the phone quiet.
-      appContext.reactContext?.applicationContext?.let { context -> Thread({ ShowQuietMode.releaseAbandoned(context) }, "ShowQuietModeCleanup").start() }
+      appContext.reactContext?.applicationContext?.let { context -> Thread({ ShowQuietMode.releaseAbandoned(context); MixRenderer.release(context) }, "ShowAudioCleanup").start() }
     }
-    OnDestroy { emitterActive = false; ShowAudioRuntime.unbindEmitter(engineEmitter); files.shutdown(); waves.shutdown() }
+    OnDestroy { emitterActive = false; ShowAudioRuntime.unbindEmitter(engineEmitter); files.shutdown(); waves.shutdown(); mixes.shutdown() }
 
     AsyncFunction("prepare") { snapshotJson: String, promise: Promise ->
       val context = appContext.reactContext?.applicationContext
@@ -46,6 +48,8 @@ class ShowAudioModule : Module() {
         return@AsyncFunction
       }
 
+      // A recording that was still being made belongs to a page that is gone. The show gets the whole phone.
+      MixRenderer.cancelAll()
       ShowAudioRuntime.prepare(
         context = context,
         snapshotJson = snapshotJson,
@@ -92,6 +96,10 @@ class ShowAudioModule : Module() {
     AsyncFunction("probeMedia") { uri: String, promise: Promise -> readFile("probeMedia", promise) { AudioFileTools.probe(it, uri) } }
     AsyncFunction("sha256File") { uri: String, promise: Promise -> readFile("sha256File", promise) { AudioFileTools.hash(it, uri) } }
     AsyncFunction("waveform") { uri: String, buckets: Int, promise: Promise -> readFile("waveform", promise, waves) { AudioFileTools.waveform(it, uri, buckets) } }
+    AsyncFunction("renderMix") { json: String, promise: Promise -> readFile("renderMix", promise, mixes) { MixRenderer.render(it, json) } }
+    AsyncFunction("mixProgress") { jobId: String -> MixRenderer.progress(jobId) }
+    AsyncFunction("cancelMix") { jobId: String -> MixRenderer.cancel(jobId) }
+    AsyncFunction("releaseMixes") { promise: Promise -> readFile("releaseMixes", promise, mixes) { MixRenderer.release(it); true } }
     AsyncFunction("previewCue") { json: String, positionMs: Double, initialPaused: Boolean, promise: Promise -> ShowAudioRuntime.preview(requireNotNull(appContext.reactContext).applicationContext, json, positionMs.toLong(), initialPaused, engineEmitter, { promise.resolve(null) }, { code, message -> promise.reject(code, message, null) }) }
     AsyncFunction("seekPreview") { positionMs: Double, promise: Promise -> ShowAudioRuntime.seekPreview(positionMs.toLong(), { promise.resolve(null) }, { code, message -> promise.reject(code, message, null) }) }
     AsyncFunction("pausePreview") { promise: Promise -> ShowAudioRuntime.setPreviewPaused(true, { promise.resolve(null) }, { code, message -> promise.reject(code, message, null) }) }

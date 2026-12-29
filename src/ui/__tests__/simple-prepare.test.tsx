@@ -61,9 +61,9 @@ beforeEach(() => {
 })
 
 describe('the playlist in simple mode', () => {
-  it('shows the songs, and four keys around them', async () => {
+  it('shows the songs, and five keys around them', async () => {
     const screen = await mount(<BuilderScreen />); const songs = tenSongs.sets[0]!.cueOrder.map((id) => en['editor.open'] + ' · ' + tenSongs.cues[id]!.name)
-    expect([...controls(screen)].filter((name) => !songs.some((song) => song === name) && !name.includes(en['transition.title'].split('{')[0]!.trim()))).toEqual([en['simple.add'], en['simple.playlistMore'], en['simple.rehearse'], en['simple.run'], en['nav.library'], en['nav.builder'], en['nav.more']])
+    expect([...controls(screen)].filter((name) => !songs.some((song) => song === name) && !name.includes(en['transition.title'].split('{')[0]!.trim()))).toEqual([en['simple.add'], en['simple.playlistMore'], en['mix.combine'], en['simple.rehearse'], en['simple.run'], en['nav.library'], en['nav.builder'], en['nav.more']])
     // A show with one playlist goes by its own name.
     expect(screen.getByRole('header', { name: 'Mind Show' })).toBeTruthy(); expect(screen.queryByText('Main playlist')).toBeNull(); expect(screen.getByText(en['simple.listHint'])).toBeTruthy()
   })

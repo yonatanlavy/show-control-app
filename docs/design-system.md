@@ -224,6 +224,7 @@ All of this is automated evidence only; installed and physical-device verificati
 [The usability critique](../CRITIQUE.md) led to these rules:
 - **Song, not cue:** every string a performer reads says song. Cue stays in code, and for the advanced cue types.
 - **One transition, one choice:** what happens between two songs is set and shown on the line between them, with `TransitionPicker` and `useTransitionCopy`. It writes both songs together through `library.setTransition`. Do not add a separate autoplay or crossfade switch.
+- **One song on stage, several in the playlist's making:** songs that belong together are combined into one recording with `library.combineSongs` ([combined songs](combined-songs.md)). A join is one line with one choice, like a transition.
 - **Songs that are separated wait:** moving, removing, copying or duplicating a song clears an automatic transition whose two songs are no longer neighbours.
 - **Several files, one trip:** `library.importSongs` adds them in file-name order, with one progress line and a list of the files that failed.
 - **Notices say what changed**, or do not appear. A routine save that is already visible on screen is silent.

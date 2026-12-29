@@ -5,7 +5,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { strFromU8, strToU8 } from 'fflate';
 import ShowAudio from '../../modules/show-audio';
 import ShowVisual from '../../modules/show-visual';
-import type { ControllerProfile, MediaAsset, Show, VisualAsset } from '../domain';
+import type { ControllerProfile, MediaAsset, MixSong, Show, VisualAsset } from '../domain';
 import { reidentifiedShowDocument } from '../library/operations';
 import type { LibrarySnapshot } from '../library/types';
 import type { PickedMedia } from './contracts';
@@ -142,10 +142,12 @@ export async function importLibraryBackup(db: SQLiteDatabase, picked?: PickedMed
       const media: Record<string, MediaAsset> = Object.fromEntries(Object.entries(restored.media).map(([key, asset]) => [key, { ...asset, ...measuredAudio.get(value.media[key]!.bundlePath) }]));
       // Decoders on another device can measure a few milliseconds less. An end trim saved
       // at the old full length now ends at the measured end instead of failing the restore.
-      const cues = Object.fromEntries(Object.entries(restored.cues).map(([key, cue]) => {
-        const durationMs = cue.type === 'audio' && Object.prototype.hasOwnProperty.call(media, cue.mediaAssetId) ? media[cue.mediaAssetId]!.durationMs : undefined;
-        return [key, cue.type === 'audio' && durationMs !== undefined && cue.trimOutMs !== undefined && cue.trimOutMs > durationMs && cue.trimInMs < durationMs ? { ...cue, trimOutMs: durationMs } : cue];
-      }));
+      const fitting = <T extends MixSong>(cue: T): T => {
+        const durationMs = Object.prototype.hasOwnProperty.call(media, cue.mediaAssetId) ? media[cue.mediaAssetId]!.durationMs : undefined;
+        return durationMs !== undefined && cue.trimOutMs !== undefined && cue.trimOutMs > durationMs && cue.trimInMs < durationMs ? { ...cue, trimOutMs: durationMs } : cue;
+      };
+      const cues = Object.fromEntries(Object.entries(restored.cues).map(([key, cue]) => [key, cue.type !== 'audio' ? cue
+        : { ...fitting(cue), ...(cue.mix ? { mix: { ...cue.mix, parts: cue.mix.parts.map((part) => ({ ...part, song: fitting(part.song) })) } } : {}) }]));
       const inspected: Show = { ...restored, cues, media,
         visualAssets: Object.fromEntries(Object.entries(restored.visualAssets ?? {}).map(([key, asset]) => [key, { ...asset, ...measuredVisual.get(value.visualAssets[key]!.bundlePath) }])),
       };

@@ -3,22 +3,24 @@ import { Directory } from 'expo-file-system';
 import * as SQLite from 'expo-sqlite';
 import ShowAudio from '../../modules/show-audio';
 import ShowVisual from '../../modules/show-visual';
-import { applyTransition, keepNeighbourTransitions, type AudioCue, type ControllerProfile, type Cue, type Show, type SongTransition, type VisualAsset } from '../domain';
+import { applyTransition, arranged, keepNeighbourTransitions, MAX_MIX_MS, MAX_MIX_PARTS, mixMs, sameSound, type AudioCue, type ControllerProfile, type Cue, type MediaAsset, type Show, type SongMix, type SongTransition, type VisualAsset } from '../domain';
 import { exportLibraryBackup, importLibraryBackup, shareLibraryBackup } from '../storage/backup';
 import { setLibraryHome } from '../storage/library-home';
 import { roomForWaves, songWave, waveKept } from '../storage/waves';
 import { committedRestoreReloadError, isCommittedRestoreReloadRequired, type BackupExportOptions, type BackupOptions } from '../storage/backup-progress';
 import { importCancelled, MediaImportTransaction, type PickedMedia } from '../storage/contracts';
 import { inspectStagedFile } from '../storage/staged-inspection';
-import { cleanupAbandonedStaging, ensureLibraryDirectories, ExpoMediaFiles, libraryDatabaseBytes, libraryDirectory, pickMedia, pickMediaFiles, releasePickedCopy, requireFreeSpace, sweepPickedCopies } from '../storage/media-files';
-import { configureLibraryBusyTimeout, fileInUse, listProfiles, migrateLibrary, openingIsWhole, portableSettings, readSetting, retryLibraryRead, saveTogether, SqliteMediaRepository, SqlitePromptRepository, SqliteShowRepository, wholeLibrary, writeSetting } from '../storage/sqlite';
+import { cleanupAbandonedStaging, ensureLibraryDirectories, ExpoMediaFiles, libraryDatabaseBytes, libraryDirectory, mediaKept, pickMedia, pickMediaFiles, releasePickedCopy, removeUnused, requireFreeSpace, sweepPickedCopies } from '../storage/media-files';
+import { recordExcerpt, recordMix, type MixingOptions } from '../storage/mixes';
+import { configureLibraryBusyTimeout, fileInUse, forgetRecording, listProfiles, migrateLibrary, openingIsWhole, portableSettings, readSetting, retryLibraryRead, saveTogether, SqliteMediaRepository, SqlitePromptRepository, SqliteShowRepository, unusedRecordings, wholeLibrary, writeSetting } from '../storage/sqlite';
 import { checkedName, copyDocument, duplicateSetDocument, duplicateShowDocument, editSet, exactOrder, fittingFades, keepUnchanged, newAudioCue, newShow, removeCueCascade, revised } from './operations';
-import { DEFAULT_LIBRARY_SETTINGS, type AssistantPromptInput, type AssistantPromptRecord, type LibrarySettings, type LibrarySnapshot, type LibraryStore, type RevisionHistoryCursor, type RevisionHistoryPage, type SongImportFailure, type SongImportOptions, type SongImportResult, type SongsImportOptions } from './types';
+import { audioCue, combined, joined, MIX_ASSET, pieceName, rebased, recipe, remixed, rerecorded, takenApart, type Sounding, withoutOldRecordings } from './mixing';
+import { DEFAULT_LIBRARY_SETTINGS, type AssistantPromptInput, type AssistantPromptRecord, type LibrarySettings, type LibrarySnapshot, type LibraryStore, type MixExcerpt, type RevisionHistoryCursor, type RevisionHistoryPage, type SongImportFailure, type SongImportOptions, type SongImportResult, type SongsImportOptions } from './types';
 import { validateLocalShow } from './validate';
 import { phoneLocale } from '../i18n/phone-locale';
 import { isCriticalSessionActive } from '../runtime/critical-session-gate';
 import { categoryTags, categoryPreset, type MusicCategory } from '../music/categories';
-import { copiedLibraryName, copySuffix, freeName, importedSongName } from './names';
+import { copiedLibraryName, copySuffix, freeName, importedSongName, moreSongs, numberedFiles, songTitle } from './names';
 import { copySongToSection } from '../music/library';
 import { validateProfile } from '../controllers/normalize';
 
@@ -110,6 +112,7 @@ class PersistentLibraryStore implements LibraryStore {
         this.publish({ status: 'ready', saving: false, shows, controllerProfiles: profiles, settings: portableSettings(preferences), selectedShowId: selected?.id ?? null,
           selectedSetId: selected?.sets.find((set) => set.id === selection.setId)?.id ?? selected?.sets[0]?.id ?? null });
         this.whole = this.checkEverything(connection);
+        this.queue = this.queue.then(() => this.sweepRecordings(connection)).catch(() => undefined);
       } catch (error) {
         let failure = savingError(error);
         if (recovery) {
@@ -153,6 +156,20 @@ class PersistentLibraryStore implements LibraryStore {
     if (this.db === db && !isCriticalSessionActive()) this.publish({ ...this.snapshot, error: DAMAGED });
     return false;
   }
+  /** Every change of a combined song makes a new recording of 10 MB a minute. Those that only an older version names are cleared away when the app opens; going back to that version makes them again. */
+  private async sweepRecordings(db: SQLite.SQLiteDatabase): Promise<void> {
+    const unused = isCriticalSessionActive() ? [] : await unusedRecordings(db, MIX_ASSET);
+    if (!unused.length || !await this.whole) return;
+    for (const asset of unused) if (this.db === db && !isCriticalSessionActive() && removeUnused(asset)) await forgetRecording(db, asset.id);
+  }
+  private readonly older: string[] = [];
+  /** While a long piece is being changed, only the recording before the last change is kept, for going back to it. The ones before that would fill the phone. */
+  private async superseded(asset: MediaAsset | undefined): Promise<void> {
+    if (!asset?.id.startsWith(MIX_ASSET)) return;
+    this.older.push(asset.id); const db = this.database(); const done = new Set(this.older.splice(0, this.older.length - 1)); if (!done.size) return;
+    // Clearing up is never a reason for the change itself to fail.
+    try { for (const unused of await unusedRecordings(db, MIX_ASSET)) if (done.has(unused.id) && !isCriticalSessionActive() && removeUnused(unused, true)) await forgetRecording(db, unused.id); } catch { /* The next start clears what is left. */ }
+  }
   private serial<T>(work: () => Promise<T>, onlyReads = false): Promise<T> {
     if (isCriticalSessionActive()) return Promise.reject(new Error('library.armed'));
     const pending = this.queue.then(async () => {
@@ -168,7 +185,7 @@ class PersistentLibraryStore implements LibraryStore {
     this.queue = pending.catch(() => undefined); return pending;
   }
   private show(id: string): Show { const value = this.snapshot.shows.find((show) => show.id === id); if (!value) throw new Error('Show does not exist.'); return value; }
-  private async persist(value: Show, prompt?: string, signal?: AbortSignal, restoreDeleted = false, selection?: { readonly setId: string | null }): Promise<Show> {
+  private async persist(value: Show, prompt?: string, signal?: AbortSignal, restoreDeleted = false, selection?: { readonly setId: string | null }, buttons?: ControllerProfile): Promise<Show> {
     const saved = this.snapshot.shows.find((existing) => existing.id === value.id); const show = keepUnchanged(saved, revised(value, randomUUID, now));
     validateLocalShow(show, this.snapshot.controllerProfiles);
     cancelled(signal);
@@ -188,9 +205,10 @@ class PersistentLibraryStore implements LibraryStore {
       await repository.saveIn(tx, show, prompt, saved);
       if (restoreDeleted) await tx.runAsync('DELETE FROM deleted_shows WHERE id = ?', show.id);
       if (selects) await writeSetting(tx, 'selection', nextSelection);
+      if (buttons) await tx.runAsync('INSERT OR REPLACE INTO controller_profiles (id, profile_json) VALUES (?, ?)', buttons.id, JSON.stringify(buttons));
       cancelled(signal);
     });
-    this.publish({ ...this.snapshot, shows, selectedShowId: nextSelection.showId, selectedSetId: nextSelection.setId });
+    this.publish({ ...this.snapshot, ...(buttons ? { controllerProfiles: this.snapshot.controllerProfiles.map((profile) => profile.id === buttons.id ? buttons : profile) } : {}), shows, selectedShowId: nextSelection.showId, selectedSetId: nextSelection.setId });
     return copyDocument(show);
   }
   saveShow = (show: Show, prompt?: string, signal?: AbortSignal): Promise<Show> => {
@@ -253,9 +271,48 @@ class PersistentLibraryStore implements LibraryStore {
     const copied = { ...duplicate.cues[newId]!, name: freeName(copiedLibraryName(original.name, copySuffix(this.snapshot.settings.locale), 256), [...set.cueOrder, ...set.hitCueIds].map((id) => show.cues[id]?.name ?? ''), 256) };
     return keepNeighbourTransitions(show, { ...editSet({ ...duplicate, sets: show.sets }, setId, (target) => set.cueOrder.includes(cueId) ? { ...target, cueOrder: [...target.cueOrder, newId] } : { ...target, hitCueIds: [...target.hitCueIds, newId] }), cues: { ...duplicate.cues, [newId]: copied } }, setId);
   });
-  removeCue = (showId: string, cueId: string): Promise<Show> => this.change(showId, (show) => show.sets.reduce((changed, set) => keepNeighbourTransitions(show, changed, set.id), removeCueCascade(show, cueId)));
+  removeCue = (showId: string, cueId: string): Promise<Show> => this.change(showId, (show) => withoutOldRecordings(show.sets.reduce((changed, set) => keepNeighbourTransitions(show, changed, set.id), removeCueCascade(show, cueId))));
   reorderCues = (showId: string, setId: string, cueIds: readonly string[], asHits = false): Promise<Show> => this.change(showId, (show) => keepNeighbourTransitions(show, editSet(show, setId, (set) => asHits ? { ...set, hitCueIds: exactOrder(set.hitCueIds, cueIds) } : { ...set, cueOrder: exactOrder(set.cueOrder, cueIds) }), setId));
   setTransition = (showId: string, setId: string, fromCueId: string, transition: SongTransition): Promise<Show> => this.change(showId, (show) => applyTransition(show, setId, fromCueId, transition));
+  /** Whether a button of some remote starts exactly this piece. The song that takes its place then keeps its identity. */
+  private onAButton(cueId: string): boolean { return this.snapshot.controllerProfiles.some((profile) => profile.bindings.some(({ command }) => 'cueId' in command && command.cueId === cueId)); }
+  /** Making a recording leaves nothing behind when it fails or is called off. */
+  private recording<T>(options: MixingOptions, work: (record: (mix: SongMix, media: Show['media']) => ReturnType<typeof recordMix>) => Promise<T>): Promise<T> {
+    return this.serial(async () => {
+      const files = new ExpoMediaFiles(() => cancelled(options.signal));
+      return work((mix, media) => {
+        if (mix.parts.length > MAX_MIX_PARTS) throw new Error('MIX_TOO_MANY');
+        if (mixMs(mix, media) > MAX_MIX_MS) throw new Error('MIX_TOO_LONG');
+        // Long songs take a few seconds, and every page that waits for them can say what it waits for.
+        cancelled(options.signal); this.publish({ ...this.snapshot, mixing: true }); return recordMix(files, mix, media, options).finally(() => { const { mixing: _mixing, ...rest } = this.snapshot; this.publish(rest); });
+      }).catch(async (error: unknown) => { await files.takeBack((checksum) => fileInUse(this.database(), checksum)); throw error; });
+    });
+  }
+  combineSongs = (showId: string, setId: string, cueIds: readonly string[], options: MixingOptions = {}): Promise<string> => this.recording(options, async (record) => {
+    const show = this.show(showId); const order = show.sets.find((set) => set.id === setId)?.cueOrder ?? []; const mix = joined(show, setId, cueIds, randomUUID);
+    const asset = await record(mix, show.media); await this.catchUp(); const current = this.show(showId);
+    if (current.revisionId !== show.revisionId) throw new Error('STALE_REVISION');
+    const names = order.map((id) => show.cues[id]?.name ?? ''); const numbered = numberedFiles(names);
+    const titles = cueIds.map((id) => songTitle(show.cues[id]!.name, order.indexOf(id) + 1, numbered));
+    const piece = combined(copyDocument(show), setId, cueIds, mix, asset, pieceName(titles, moreSongs(this.snapshot.settings.locale)), randomUUID);
+    await this.persist(piece.show, undefined, options.signal); return piece.cueId;
+  });
+  saveMix = (showId: string, setId: string, cueId: string, mix: SongMix, options: MixingOptions & { readonly from?: Sounding } = {}): Promise<Show> => this.recording(options, async (record) => {
+    const show = this.show(showId); const cue = audioCue(show, cueId); if (!cue?.mix) throw new Error('Combined song does not exist.');
+    const wanted = arranged(options.from ? rebased(copyDocument(mix), options.from, cue, show.media) : copyDocument(mix), show.media); const alone = wanted.layout === 'row' && wanted.parts.length === 1;
+    const heard = alone || sameSound(recipe(cue, show.media), wanted, show.media) && cue.trimInMs === 0 && cue.trimOutMs === undefined;
+    const asset = heard ? undefined : await record(wanted, show.media);
+    await this.catchUp(); if (this.show(showId).revisionId !== show.revisionId) throw new Error('STALE_REVISION');
+    const saved = await this.persist(remixed(copyDocument(show), setId, cueId, wanted, asset, randomUUID, this.onAButton(cueId)), undefined, options.signal);
+    if (asset) await this.superseded(show.media[cue.mediaAssetId]); return saved;
+  });
+  takeApart = (showId: string, cueId: string): Promise<Show> => this.change(showId, (show) => takenApart(show, cueId, randomUUID, this.onAButton(cueId)).show);
+  excerpt = async (showId: string, mix: SongMix, range: { readonly fromMs: number; readonly toMs: number }, options: MixingOptions = {}): Promise<MixExcerpt> => {
+    requireIdleLibrary(); const show = this.show(showId); const files = new ExpoMediaFiles();
+    const asset = await recordExcerpt(files, arranged(mix, show.media), show.media, range, options);
+    return { asset, release: () => { void files.remove(asset.localUri).catch(() => undefined); } };
+  };
+  doneMixing = (): void => { void Promise.resolve().then(() => ShowAudio.releaseMixes()).catch(() => undefined); };
   copyLibrarySong = (sourceShowId: string, cueId: string, showId: string, setId: string, category?: MusicCategory): Promise<Show> => this.change(showId, (show) => {
     return keepNeighbourTransitions(show, copySongToSection(show, this.show(sourceShowId), cueId, setId, randomUUID, category), setId);
   });
@@ -333,7 +390,12 @@ class PersistentLibraryStore implements LibraryStore {
     // Versions saved before the buttons were first assigned carry no controller. Restoring one
     // restores content; it must not silently leave the next performance without its buttons.
     const keepController = revision.show.controllerProfileId === undefined && current.controllerProfileId !== undefined ? { controllerProfileId: current.controllerProfileId } : {};
-    return this.persist({ ...revision.show, id: showId, ...keepController }, 'restore');
+    let show: Show = { ...revision.show, id: showId, ...keepController };
+    const files = new ExpoMediaFiles(requireIdleLibrary);
+    try {
+      for (const cue of Object.values(show.cues)) if (cue.type === 'audio' && cue.mix && !mediaKept(show.media[cue.mediaAssetId]!)) show = rerecorded(show, cue.id, await recordMix(files, cue.mix, show.media));
+      return await this.persist(show, 'restore');
+    } catch (error) { await files.takeBack((checksum) => fileInUse(this.database(), checksum)); throw error; }
   });
   recordPrompt = (showId: string, entry: AssistantPromptInput): Promise<void> => this.serial(() => new SqlitePromptRepository(this.database()).record(showId, entry, randomUUID(), now(), requireIdleLibrary));
   listPrompts = (showId: string): Promise<readonly AssistantPromptRecord[]> => new SqlitePromptRepository(this.database()).list(showId);

@@ -159,6 +159,13 @@ describe('the stage in simple mode', () => {
     expect(stageCover({ height: 300, width: 380, figures: 4 })).toBeNull(); expect(stageCover({ height: 620, width: 200, figures: 4 })).toBeNull()
     for (let height = 300; height < 700; height += 10) { const cover = stageCover({ height, width: 380, figures: 4 }); expect(cover === null || cover >= size.coverLarge && cover <= size.coverHero).toBe(true) }
   })
+  it('says which song of a combined one is on, and gives the place to a warning', async () => {
+    const parts = { 'song-1': [{ name: '01 Walk-in', startMs: 0 }, { name: '02 Reveal', startMs: 20_000 }, { name: '03 Bows', startMs: 40_000 }] }; const at = (positionMs: number, changes: Partial<ShowSessionState> = {}) => playing(0, { snapshot: { ...mockSnapshot, mixParts: parts }, progressCueId: 'song-1', progressPositionMs: positionMs, progressDurationMs: 60_000, ...changes })
+    for (const [positionMs, line] of [[19_900, '1 of 3 · Walk-in'], [20_000, '2 of 3 · Reveal'], [59_000, '3 of 3 · Bows']] as const) for (const simple of [true, false]) { at(positionMs); const screen = await mount(simple); expect(screen.getByTestId('run-inside').props.children).toBe(line); screen.unmount() }
+    // A song that is one song says nothing about it, and neither does a place that is not known.
+    playing(0, { progressCueId: 'song-1', progressPositionMs: 30_000, progressDurationMs: 60_000 }); const plain = await mount(); expect(plain.queryByTestId('run-inside')).toBeNull(); plain.unmount()
+    at(30_000, { progressPositionMs: null }); expect((await mount()).queryByTestId('run-inside')).toBeNull()
+  })
   it('draws the whole stage without the app around it, so nothing is hidden by accident', async () => {
     playing(0); const screen = render(<SafeAreaInsetsContext.Provider value={{ top: 0, bottom: 0, left: 0, right: 0 }}><I18nProvider><Text>app</Text><RunScreen /></I18nProvider></SafeAreaInsetsContext.Provider>); await act(async () => undefined)
     expect(names(screen)).toContain(en['run.guard'])

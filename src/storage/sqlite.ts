@@ -155,6 +155,22 @@ export async function fileInUse(db: SQLConnection, checksum: string): Promise<bo
   try { return await db.getFirstAsync('SELECT 1 AS used FROM media_assets WHERE checksum_sha256 = ? UNION ALL SELECT 1 FROM shows WHERE instr(document_json, ?) > 0 UNION ALL SELECT 1 FROM deleted_shows WHERE instr(document_json, ?) > 0 LIMIT 1', checksum, checksum, checksum) !== null; }
   catch { return true; }
 }
+/**
+ * Recordings that the app can make again: no show uses them, and no older version has them as a song of their own. That
+ * happens when a combined song with a cut of its own became one part of another one: then nothing says how it was made.
+ */
+export async function unusedRecordings(db: SQLConnection, prefix: string): Promise<readonly MediaAsset[]> {
+  const rows = await db.getAllAsync<{ metadata_json: string }>('SELECT metadata_json FROM media_assets AS media WHERE substr(id, 1, ?) = ? AND NOT EXISTS (SELECT 1 FROM shows WHERE instr(document_json, media.checksum_sha256) > 0) AND NOT EXISTS (SELECT 1 FROM deleted_shows WHERE instr(document_json, media.checksum_sha256) > 0)', prefix.length, prefix);
+  const free: typeof rows = [];
+  for (const row of rows) {
+    const { id, checksumSha256 } = JSON.parse(row.metadata_json) as MediaAsset;
+    const kept = await db.getFirstAsync<{ kept: number }>(`SELECT 1 AS kept FROM show_revisions AS version, json_each(version.document_json, '$.cues') AS cue WHERE instr(version.document_json, ?) > 0 AND (
+      json_extract(cue.value, '$.mix') IS NULL AND json_extract(cue.value, '$.mediaAssetId') = ? OR EXISTS (SELECT 1 FROM json_each(cue.value, '$.mix.parts') AS part WHERE json_extract(part.value, '$.song.mediaAssetId') = ?)) LIMIT 1`, checksumSha256, id, id);
+    if (!kept) free.push(row);
+  }
+  return free.map((row) => atHome(JSON.parse(row.metadata_json) as MediaAsset));
+}
+export async function forgetRecording(db: SQLConnection, id: string): Promise<void> { await db.runAsync('DELETE FROM media_assets WHERE id = ?', id); }
 export class SqlitePromptRepository {
   constructor(private readonly db: SQLiteDatabase) {}
   async record(showId: string, entry: AssistantPromptInput, id: string, createdAt: string, commitGuard?: () => void): Promise<void> {

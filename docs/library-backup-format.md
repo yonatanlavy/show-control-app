@@ -12,6 +12,8 @@ Editable controller setup is distinct from playback eligibility. Backups retain 
 
 This is a schema-two validation clarification, not a new stored field or automatic mapping repair. Older readers that require runnable controllers can reject these draft-containing archives; use an updated build on both devices. Restore retains every saved semantic assignment and marks controls unbound. The strict runtime compiler still rejects incomplete or playlist-ineligible assignments; the operator must repair them or deliberately prepare with the existing touch-only fallback. Saving, exporting or restoring never starts playback or substitutes a default media action. See [the workflow verification record](portable-controller-workflow-2026-11-04.md).
 
+A combined song carries its recording and the files of every song in it, so it can still be changed on the other phone. App versions from before 29 December 2026 do not know combined songs and refuse such an archive as a whole; nothing on that phone changes. Update the app there first.
+
 ## Bounds
 
 There are at most 5,000 payloads plus the manifest (app versions before this change refuse more than 500), 4,000,000,000 expanded bytes including the manifest (one payload may use all of them; app versions before this change refuse a payload above 1,000,000,000 bytes), and 8,000,000 manifest bytes. Larger archives are rejected explicitly. These are archive safety/ZIP32 bounds, not limits on the number of local shows/songs. A library exceeding the bounds needs a future multipart/ZIP64 export before full-library transfer can be accepted; the implementation does not silently omit files.

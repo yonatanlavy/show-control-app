@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { compileRunSnapshot, PREPARATION_ONLY_ISSUES } from './compiler';
+import { brokenPart, LONGEST_JOIN_MS, MAX_MIX_MS, MAX_MIX_PARTS } from './mix';
 import type { ControllerProfile, Show } from './model';
 
 // Local documents follow domain bounds. ZIP entry counts and payload sizes belong
@@ -13,9 +14,12 @@ const strings = z.array(id);
 const curve = z.enum(['linear', 'smooth', 'equalPower']);
 const selector = z.discriminatedUnion('kind', [z.object({ kind: z.literal('all') }).strict(), z.object({ kind: z.literal('cueIds'), cueIds: strings }).strict(), z.object({ kind: z.literal('tags'), tags: strings }).strict()]);
 const cueBase = { id, name: label, tags: strings, colorToken: id.optional(), notes: z.string().optional() };
+const song = z.object({ ...cueBase, type: z.literal('audio'), mediaAssetId: id, trimInMs: integer, trimOutMs: integer.optional(), gainDb: z.number().finite(), fadeInMs: integer, fadeOutMs: integer, fadeCurve: curve, preWaitMs: integer,
+  endBehavior: z.enum(['stopAndReadyNext', 'autoFollow', 'loop']), playbackRate: z.number().finite().min(0.7).max(2).optional(), autoPlay: z.boolean().optional(), crossfadeEnabled: z.boolean().optional(), crossfadeMs: integer.optional(), artworkAssetId: id.optional(), visualAssetId: id.optional() }).strict();
+const join = z.discriminatedUnion('kind', [z.object({ kind: z.enum(['crossfade', 'fade']), ms: positive.max(LONGEST_JOIN_MS) }).strict(), z.object({ kind: z.literal('cut') }).strict()]);
+const mix = z.object({ layout: z.enum(['row', 'timeline']), parts: z.array(z.object({ song, startMs: integer.max(MAX_MIX_MS), join: join.optional(), copyOf: id.optional(), own: z.object({ fadeInMs: integer, fadeOutMs: integer, fadeCurve: curve }).strict().optional() }).strict()).min(1).max(MAX_MIX_PARTS) }).strict();
 const cue = z.discriminatedUnion('type', [
-  z.object({ ...cueBase, type: z.literal('audio'), mediaAssetId: id, trimInMs: integer, trimOutMs: integer.optional(), gainDb: z.number().finite(), fadeInMs: integer, fadeOutMs: integer, fadeCurve: curve, preWaitMs: integer,
-    endBehavior: z.enum(['stopAndReadyNext', 'autoFollow', 'loop']), playbackRate: z.number().finite().min(0.7).max(2).optional(), autoPlay: z.boolean().optional(), crossfadeEnabled: z.boolean().optional(), crossfadeMs: integer.optional(), artworkAssetId: id.optional(), visualAssetId: id.optional() }).strict(),
+  song.extend({ mix: mix.optional(), endsAsRecorded: z.boolean().optional() }).strict(),
   z.object({ ...cueBase, type: z.literal('group'), children: z.array(z.object({ cueId: id, offsetMs: integer }).strict()) }).strict(),
   z.object({ ...cueBase, type: z.literal('fade'), selector, durationMs: integer, curve, stopAtEnd: z.boolean() }).strict(),
   z.object({ ...cueBase, type: z.literal('stop'), selector }).strict(),
@@ -55,6 +59,7 @@ export function validateShowDocument(show: Show): void {
   for (const [key, definition] of Object.entries(show.cues)) {
     if (definition.id !== key) throw new Error('Local cue identity is inconsistent.');
     if (definition.type === 'audio' && !Object.prototype.hasOwnProperty.call(show.media, definition.mediaAssetId)) throw new Error('Local cue refers to missing audio.');
+    if (definition.type === 'audio' && definition.mix && brokenPart(definition.mix, show.media, show.visualAssets)) throw new Error('A combined song has an invalid part.');
     if (definition.type === 'group' && definition.children.some((child) => !Object.prototype.hasOwnProperty.call(show.cues, child.cueId))) throw new Error('Local group refers to a missing cue.');
   }
   // Saved assignments can be incomplete or refer to songs moved during editing.
