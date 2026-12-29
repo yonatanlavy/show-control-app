@@ -49,7 +49,7 @@ enum PcmMixer {
   static let block = 256
   /// How fast the level comes back after two loud songs met, per block.
   private static let release: Float = 0.03
-  private static let writeBytes = 256 * 1024
+  private static let writeSamples = 128 * 1024
 
   /// Writes the frames `from` until `to` of the combined song as a WAV file.
   ///
@@ -61,19 +61,28 @@ enum PcmMixer {
     guard bytes <= Int64(Int32.max) - 44 else { throw MixFailure("The combined song is too long.") }
     guard FileManager.default.createFile(atPath: output.path, contents: nil) else { throw MixFailure("The combined song could not be written.") }
     let out = try FileHandle(forWritingTo: output); defer { try? out.close() }
-    var encoded = wavHeader(sampleRate: sampleRate, channels: channels, bytes: Int(bytes)); encoded.reserveCapacity(writeBytes + block * 4)
+    try out.write(contentsOf: wavHeader(sampleRate: sampleRate, channels: channels, bytes: Int(bytes)))
+    // A quarter of an hour has eighty million samples, so they are written in place and not one by one into a growing file.
+    var packed = [Int16](repeating: 0, count: writeSamples + block * channels); var filled = 0
+    func flush() throws {
+      let count = filled * 2; filled = 0
+      if count > 0 { try out.write(contentsOf: packed.withUnsafeBytes { Data($0.prefix(count)) }) }
+    }
     let sources = try voices.filter { $0.endFrame > from && $0.startFrame < to }.map { try Source($0, channels: channels) }
     defer { sources.forEach { $0.close() } }
 
     func finish(_ samples: [Float], frames: Int, fromLevel: Float, toLevel: Float) throws {
-      for index in 0..<frames {
-        let now = fromLevel == 1 && toLevel == 1 ? 1 : fromLevel + (toLevel - fromLevel) * Float(index) / Float(frames)
-        for channel in 0..<channels {
-          let value = UInt16(bitPattern: encodedSample(samples[index * channels + channel] * now))
-          encoded.append(UInt8(truncatingIfNeeded: value)); encoded.append(UInt8(truncatingIfNeeded: value >> 8))
+      let start = filled
+      samples.withUnsafeBufferPointer { source in
+        packed.withUnsafeMutableBufferPointer { target in
+          for index in 0..<frames {
+            let now = fromLevel == 1 && toLevel == 1 ? 1 : fromLevel + (toLevel - fromLevel) * Float(index) / Float(frames)
+            for sample in (index * channels)..<((index + 1) * channels) { target[start + sample] = encodedSample(source[sample] * now).littleEndian }
+          }
         }
       }
-      if encoded.count >= writeBytes { try out.write(contentsOf: encoded); encoded.removeAll(keepingCapacity: true) }
+      filled = start + frames * channels
+      if filled >= writeSamples { try flush() }
     }
 
     var held: [Float]? = nil; var heldFrames = 0; var heldNeed: Float = 1; var level: Float = 1; var frame = from
@@ -81,8 +90,11 @@ enum PcmMixer {
       if (frame - from) % Int64(block * 64) == 0 { if isCancelled() { throw MixCancelled() }; onFrames(frame - from) }
       let frames = Int(min(Int64(block), to - frame)); var samples = [Float](repeating: 0, count: block * channels)
       for source in sources { try source.add(to: &samples, frame: frame, frames: frames) }
-      var peak: Float = 0
-      for index in 0..<(frames * channels) { peak = max(peak, abs(samples[index])) }
+      let peak = samples.withUnsafeBufferPointer { loud -> Float in
+        var most: Float = 0
+        for index in 0..<(frames * channels) { most = max(most, abs(loud[index])) }
+        return most
+      }
       let need: Float = peak > 32768 ? 32767 / peak : 1
       if let waiting = held {
         // Never louder than either block allows, and coming back only slowly.
@@ -92,7 +104,7 @@ enum PcmMixer {
       held = samples; heldFrames = frames; heldNeed = need; frame += Int64(frames)
     }
     if let waiting = held { try finish(waiting, frames: heldFrames, fromLevel: level, toLevel: min(level + release, heldNeed)) }
-    try out.write(contentsOf: encoded)
+    try flush()
     onFrames(to - from)
   }
 
@@ -122,14 +134,22 @@ enum PcmMixer {
       available = min(voice.frames, Int64(try file.seekToEnd()) / Int64(channels * 2))
     }
     func add(to samples: inout [Float], frame: Int64, frames: Int) throws {
+      let voice = self.voice; let channels = self.channels
       var at = max(frame, voice.startFrame); let end = min(frame + Int64(frames), voice.startFrame + available)
       while at < end {
         let inside = at - voice.startFrame
         if inside < first || inside >= last { try load(inside) }
         if last <= first { return }
-        let source = Int(inside - first) * channels; let target = Int(at - frame) * channels; let level = voice.level(at: inside)
-        for channel in 0..<channels { samples[target + channel] += Float(buffer[source + channel]) * level }
-        at += 1
+        let count = Int(min(end - at, last - inside)); let source = Int(inside - first) * channels; let target = Int(at - frame) * channels
+        buffer.withUnsafeBufferPointer { decoded in
+          samples.withUnsafeMutableBufferPointer { sum in
+            for index in 0..<count {
+              let level = voice.level(at: inside + Int64(index)); let place = index * channels
+              for channel in place..<(place + channels) { sum[target + channel] += Float(decoded[source + channel]) * level }
+            }
+          }
+        }
+        at += Int64(count)
       }
     }
     private func load(_ inside: Int64) throws {

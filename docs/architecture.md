@@ -135,6 +135,10 @@ Arming now hands the immutable profile to the native controller coordinator. Com
 
 [Capture lifecycle](controller-capture-lifecycle-2026-10-25.md) gives each native keyboard capture instance a bounded generation. Setup, cleanup and key callbacks retain their original generation; obsolete work cannot detach or dispatch through a newer capture. Requested capture is distinct from actually attached health. Reattaching the same active window/keyboard preserves held and typing state; real stop, suspension and reconnect deliberately reset it. State locks contain no UI, platform or runtime calls. This is per-instance ownership, not proof of process-wide module teardown or physical controller behavior.
 
+## Combined songs
+
+A [combined song](combined-songs.md) is one ordinary audio cue whose file the phone made itself from other songs, before the show. The recipe stays in the show (`cue.mix`); the run snapshot carries only the finished recording, so selection, GO, Back, fades, Hits, background playback and recovery know nothing new. Rendering is refused while a show is armed, and preparing a show stops one that is still running. Buttons, phrases, fades and stops keep naming the song they were made for; `src/domain/inside.ts` finds the combined song that holds it when a playlist is prepared.
+
 ## OMS native extensions
 
 Schema-v2 sets choose `oms` or `legacyCueStack`; migrated v1 sets retain legacy semantics. Audio defaults are rate 1, incoming autoplay off, outgoing crossfade off and 2,000-ms crossfade duration. Native engines own selection, countdown/transition phases, contextual GO, silent previous, immediate stop, delayed actions and native-state reconciliation. Source trim/seek positions are separate from real-time fade/delay clocks. Pitch preservation uses Media3's Sonic path on Android and AVAudioUnitTimePitch on iOS. Preview is a separate native playback session and is refused during an armed show.

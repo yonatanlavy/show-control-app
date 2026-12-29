@@ -26,6 +26,7 @@ Approved [OMS parity](docs/oms-parity.md) additions:
 
 - SQLite library with media import, an editor, and complete library ZIP backups
 - Contextual GO, pitch-preserving speed, crossfade, and recovery in the native engine
+- [Combined songs](docs/combined-songs.md): several songs or sounds as one, in a row with a crossfade or fade at each join, or on a timeline
 - Offline voice triggers via whisper.cpp
 - Image and video output to an audience-only display
 - Optional cloud editing, artwork, and music that use your own provider keys (BYOK)

@@ -21,6 +21,7 @@ export function HelpScreen() {
     { title: 'nav.run', icon: 'play', body: ['help.body', 'help.playback'], actions: [{ label: 'more.controllers', route: '/controllers' }] },
     { title: 'use.audio.title', icon: 'shield', body: ['use.audio.media', 'use.audio.dnd', 'use.audio.recovery'], actions: [{ label: 'more.preflight', route: '/preflight' }] },
     { title: 'background.help', icon: 'lock', body: ['background.helpBody'], actions: [{ label: 'more.preflight', route: '/preflight' }] },
+    { title: 'mix.combine', icon: 'waveform', body: ['mix.help', 'mix.helpTimeline'] },
     { title: 'editor.crossfade', icon: 'waveform', body: [simple ? 'simple.helpCrossfade' : 'help.crossfade'] },
     { title: 'simple.title', icon: 'sliders', body: ['simple.body'], actions: [{ label: 'more.settings', route: '/settings' }] },
     { title: 'visual.title', icon: 'display', body: ['visual.private', 'audience.precedence'], actions: [{ label: 'audience.refresh', route: '/audience-display' }] },

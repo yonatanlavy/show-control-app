@@ -33,11 +33,13 @@ The switch belongs to the phone, not to the show: it is not exported, and a rest
 | Import from the phone | The plus beside the name ("Add songs") |
 | Find the right music, overview, other playlists, revision history, search | The three dots beside the name. Search has its own key from 13 songs on |
 | What happens between two songs | On the song's page, "When this song ends". In the list only where something happens by itself |
+| Combine songs | The key under the list, the three dots, and "Combine with other songs" on a song's page |
 | Menu of a song (listen, duplicate, move, delete) | The song's page, "Move, copy or delete". Carrying a held song works in the list |
 | **Song page** | |
 | Tabs Sound, Playback, Details | One page: play, picture, volume, and four closed rows that say what they hold |
 | Start here, End here, 0.1 s steps, exact times | "Start and end". Its keys then stand under the picture |
 | Transition, crossfade, loop | "When this song ends" |
+| The songs inside a combined one | "What plays in it", in both modes: one after another, or Timeline |
 | Name, cover, notes, color | "Name, cover and notes", and color in "Speed, fades and extras" |
 | Speed, fades, wait before it starts, Hit bank, audience picture, spoken name, file details | "Speed, fades and extras" |
 | Volume in dB | In words, compared with a new song, in steps of 2 dB. The number is in full mode |

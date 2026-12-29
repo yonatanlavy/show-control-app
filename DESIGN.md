@@ -238,6 +238,7 @@ Use these. If a screen needs something they cannot do, extend the component, not
 | Time left in a song | `SongClock` | CueDeck |
 | Short work under way | `QuietProgress` | primitives |
 | What happens between two songs | `TransitionGap`, `TransitionPicker` | SongTransition |
+| Songs that are one song: their joins, their places | `MixEditor`, `MixTimeline`, `PickMark` | mix-editor, MixTimeline |
 | A song, playlist or show picture | `CoverTile` | primitives |
 | Less on a screen, nothing gone | `useSimpleMode` | simple-mode |
 
