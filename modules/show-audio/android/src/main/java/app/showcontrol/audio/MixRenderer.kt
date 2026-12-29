@@ -178,7 +178,7 @@ internal object MixRenderer {
     private val changer = if (rate == outputRate) null else RateChanger(rate, outputRate, channels)
     private val speed = if (sound.rate == 1.0) null else SonicAudioProcessor().apply {
       setSpeed(sound.rate.toFloat()); setPitch(1f)
-      configure(AudioProcessor.AudioFormat(rate, this@FrameWriter.channels, C.ENCODING_PCM_16BIT)); flush()
+      configure(AudioProcessor.AudioFormat(rate, this@FrameWriter.channels, C.ENCODING_PCM_16BIT)); flush(AudioProcessor.StreamMetadata.Builder().build())
     }
     private var bytes = ByteBuffer.allocateDirect(0)
 

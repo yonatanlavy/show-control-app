@@ -193,7 +193,7 @@ function PartControls({ part, name, mix, media, disabled, level, time, hearKey, 
   }
   const total = mixMs(mix, media)
   return <View style={uiStyles.gap}>
-    <View style={uiStyles.row}><View style={uiStyles.grow}>{free ? <AppText tone="label" numberOfLines={1}>{name}</AppText> : null}<AppText muted tone="caption" style={uiStyles.figures}>{listClock(length)}</AppText></View>{hearKey}</View>
+    <View style={uiStyles.row}><View style={uiStyles.grow}>{free ? <AppText tone="label" numberOfLines={1}>{name}</AppText> : null}<AppText muted tone="caption">{listClock(length)}</AppText></View>{hearKey}</View>
     {free ? <>
       <ValueSlider label={t('mix.begins')} value={part.startMs / 1000} min={0} max={Math.max(total, part.startMs + 10_000) / 1000} step={0.01} adjustmentStep={0.1} disabled={disabled} formatValue={(value) => typedClock(seconds(value))} onChange={(value) => onChange({ ...mix, parts: mix.parts.map((one) => one.song.id === song.id ? { ...one, startMs: seconds(value) } : one) })} />
       <View style={uiStyles.row} accessible={false}><AppText tone="label" style={uiStyles.grow}>{t('mix.times')}</AppText><View style={[uiStyles.row, styles.count]}><IconButton label={`${t('common.decrease')} · ${t('mix.times')}`} icon="minus" disabled={disabled || copies.length < 2} onPress={() => spread(copies.length - 1, every)} /><AppText tone="label" accessibilityLiveRegion="polite" style={[uiStyles.figures, styles.times]}>{counts.format(copies.length)}</AppText><IconButton label={`${t('common.increase')} · ${t('mix.times')}`} icon="plus" disabled={disabled || mix.parts.length >= MAX_MIX_PARTS} onPress={() => { spread(copies.length + 1, every); haptics.selection() }} /></View></View>

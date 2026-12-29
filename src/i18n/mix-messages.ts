@@ -39,7 +39,7 @@ const copy = [
   ['mix.apartDone', 'The songs are on their own again.', 'השירים שוב נפרדים.', 'Las canciones vuelven a estar sueltas.', 'Les morceaux sont de nouveau séparés.', 'Die Songs stehen wieder einzeln.', 'I brani sono di nuovo separati.', 'As músicas estão de novo separadas.', 'Треки снова по отдельности.', '曲がまた1曲ずつになりました。', 'عادت الأغاني منفصلة.'],
   // The timeline.
   ['mix.timelineHint', 'Tap a sound, then slide it to its place.', 'לחצו על צליל, ואז הזיזו אותו למקום.', 'Toca un sonido y deslízalo a su sitio.', 'Touchez un son, puis glissez-le à sa place.', 'Tippe einen Klang an und schiebe ihn an seinen Platz.', 'Tocca un suono, poi trascinalo al suo posto.', 'Toque num som e deslize-o para o lugar.', 'Коснитесь звука и сдвиньте его на место.', '音をタップしてから、好きな位置へ動かします。', 'المس صوتًا ثم اسحبه إلى مكانه.'],
-  ['mix.begins', 'Begins at', 'מתחיל ב־', 'Empieza en', 'Commence à', 'Beginnt bei', 'Inizia a', 'Começa em', 'Начало', '始まる位置', 'تبدأ عند'],
+  ['mix.begins', 'Begins at', 'זמן ההתחלה', 'Empieza en', 'Commence à', 'Beginnt bei', 'Inizia a', 'Começa em', 'Начало', '始まる位置', 'تبدأ عند'],
   ['mix.times', 'How many times', 'כמה פעמים', 'Cuántas veces', 'Combien de fois', 'Wie oft', 'Quante volte', 'Quantas vezes', 'Сколько раз', '回数', 'كم مرة'],
   ['mix.every', 'Every', 'כל', 'Cada', 'Toutes les', 'Alle', 'Ogni', 'A cada', 'Каждые', '間隔', 'كل'],
   ['mix.cutsFades', 'Cuts and fades', 'חיתוכים ודעיכות', 'Cortes y fundidos', 'Coupes et fondus', 'Schnitte und Blenden', 'Tagli e dissolvenze', 'Cortes e transições', 'Обрезка и затухание', 'カットとフェード', 'القص والتلاشي'],
