@@ -6,8 +6,10 @@ import android.util.Log
 import java.io.File
 import org.json.JSONArray
 
+private var begun = false
+
 class MixActivity : Activity() {
-  override fun onCreate(state: Bundle?) { super.onCreate(state); Thread { try { run() } catch (error: Throwable) { Log.e("MIXTRY", "BROKEN", error) } }.start() }
+  override fun onCreate(state: Bundle?) { super.onCreate(state); if (begun) return; begun = true; Thread { try { run() } catch (error: Throwable) { Log.e("MIXTRY", "BROKEN", error) } }.start() }
   private fun run() {
     val sounds = File(filesDir, "sounds").apply { mkdirs() }; val out = File(filesDir, "out").apply { deleteRecursively(); mkdirs() }; val log = StringBuilder()
     val names = requireNotNull(assets.list("sounds")); names.forEach { name -> assets.open("sounds/$name").use { input -> File(sounds, name).outputStream().use(input::copyTo) } }
