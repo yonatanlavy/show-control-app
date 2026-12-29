@@ -103,7 +103,7 @@ export function MixTimeline({ mix, show, selected, listening, disabled, title, o
     <View style={styles.ruler} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{Array.from({ length: Math.min(400, Math.floor(width / scale / step) + 1) }, (_, index) => index * step * scale + size.control <= width + 1 || index === 0 ? <View key={index} style={[styles.tick, { left: index * step * scale, borderColor: colors.border }]}><AppText tone="caption" muted maxFontSizeMultiplier={font.scale.goMax} style={uiStyles.figures}>{step < 1000 ? tenthClock(index * step) : listClock(index * step)}</AppText></View> : null)}</View>
   </View>
   return <View style={styles.whole}>
-    <View onLayout={(event) => setRoom(event.nativeEvent.layout.width)}>{onMove ? <ScrollView testID="mix-timeline" horizontal scrollEnabled={!held} showsHorizontalScrollIndicator={zoom > 1} keyboardShouldPersistTaps="handled">{picture}</ScrollView> : picture}</View>
+    <View testID="mix-picture" onLayout={(event) => setRoom(event.nativeEvent.layout.width)}>{onMove ? <ScrollView testID="mix-timeline" horizontal scrollEnabled={!held} showsHorizontalScrollIndicator={zoom > 1} keyboardShouldPersistTaps="handled">{picture}</ScrollView> : picture}</View>
     {onMove ? <View style={[uiStyles.row, styles.keys]}><IconButton label={t('mix.wider')} icon="minus" disabled={zoom <= 1} onPress={() => setZoom((value) => Math.max(1, value / 2))} /><IconButton label={t('mix.closer')} icon="plus" disabled={scale >= CLOSEST} onPress={() => setZoom((value) => value * 2)} /></View> : null}
   </View>
 }
