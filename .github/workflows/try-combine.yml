@@ -9,11 +9,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: try-combine
+  group: try-combine-${{ github.run_id }}
   cancel-in-progress: true
 
 jobs:
   sounds:
+    if: contains(github.event.head_commit.message, '[android-sound]') || contains(github.event.head_commit.message, '[iphone-sound]')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -22,6 +23,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: sounds, path: sounds, retention-days: 1 }
   iphone-sound:
+    if: contains(github.event.head_commit.message, '[iphone-sound]')
     needs: sounds
     runs-on: macos-26
     timeout-minutes: 20
@@ -35,6 +37,7 @@ jobs:
           swiftc -O -o mix modules/show-audio/ios/PcmMixer.swift modules/show-audio/ios/MixRenderer.swift try-mix/main.swift
           ./mix sounds made cases.json; cat made/log.txt; node try-mix/judge.mjs made sounds
   android-sound:
+    if: contains(github.event.head_commit.message, '[android-sound]')
     needs: sounds
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -48,7 +51,8 @@ jobs:
         run: |
           node try-mix/cases.mjs try-mix/android/src/main/assets/cases.json
           cp modules/show-audio/android/src/main/java/app/showcontrol/audio/{MixRenderer,PcmMixer,AudioFileTools}.kt try-mix/android/src/main/java/app/showcontrol/audio/
-          cd try-mix/android && gradle --no-daemon --console=plain assembleRelease lintRelease 2>&1 | tail -40; ls -l build/outputs/apk/release
+          mkdir -p /tmp/wrapper && cd /tmp/wrapper && touch settings.gradle && gradle -q wrapper --gradle-version 8.14.3 && cd - > /dev/null
+          cp -r /tmp/wrapper/gradle /tmp/wrapper/gradlew try-mix/android/; cd try-mix/android && set -o pipefail && ./gradlew --no-daemon --console=plain assembleRelease lintRelease 2>&1 | tail -40; ls -l build/outputs/apk/release
       - name: Start an Android phone
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
@@ -71,6 +75,7 @@ jobs:
           mkdir -p made && adb pull /data/data/app.showcontrol.mixtry/files/out/. made > /dev/null; ls -l made; cat made/log.txt
           node try-mix/judge.mjs made try-mix/android/src/main/assets/sounds
   android-app:
+    if: contains(github.event.head_commit.message, '[android-app]')
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env: { NODE_ENV: production, EXPO_NO_DOTENV: '1', EXPO_NO_TELEMETRY: '1', SHOW_CONTROL_INCLUDE_MUSIC: '0' }
@@ -91,6 +96,7 @@ jobs:
           ./gradlew projects --console=plain --no-daemon | grep -i show
           ./gradlew :show-audio:compileReleaseKotlin :show-audio:lintRelease --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g" 2>&1 | tail -60; exit ${PIPESTATUS[0]}
   iphone-app:
+    if: contains(github.event.head_commit.message, '[iphone-app]')
     runs-on: macos-26
     timeout-minutes: 120
     env: { NODE_ENV: production, EXPO_NO_DOTENV: '1', EXPO_NO_TELEMETRY: '1', SHOW_CONTROL_INCLUDE_MUSIC: '0' }
