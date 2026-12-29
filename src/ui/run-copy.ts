@@ -1,8 +1,9 @@
 import { useMemo } from 'react'
-import { transitionBetween } from '../domain'
+import { markAt, transitionBetween } from '../domain'
 import { useI18n } from '../i18n'
 import { numberedFiles, songTitle } from '../library/names'
 import { songOutlook, type ShowSessionState } from '../runtime'
+import { playbackReadout } from '../runtime/playback-readout'
 import { hasOnlyIndependentVoices } from '../runtime/show-session'
 import { getReadyLabel, goContinuesAt } from './resume-place'
 import { listClock } from './timing'
@@ -88,6 +89,15 @@ export function useRunCopy(session: ShowSessionState) {
 }
 
 /** What the end of this song does. It counts down while the song plays, so only the line that shows it reads this. */
+/** Which of the songs inside a combined one is on now, as "2 of 3 · name". Null for every other song. */
+export function useInsideLine(run: ShowSessionState): string | null {
+  const { t, locale } = useI18n(); const cue = run.snapshot?.cues[run.currentCueId || run.selectedCueId]; const marks = cue ? run.snapshot?.mixParts?.[cue.id] : undefined
+  const { positionMs } = playbackReadout(run)
+  if (cue?.type !== 'audio' || !marks || marks.length < 2 || positionMs === null) return null
+  const at = markAt(marks, cue.trimInMs + positionMs); const figures = new Intl.NumberFormat(locale)
+  return t('mix.now', { number: figures.format(at + 1), count: figures.format(marks.length), name: songTitle(marks[at]!.name, 0, numberedFiles(marks.map((mark) => mark.name))) })
+}
+
 export function useOutlookLine(run: ShowSessionState): { text: string; automatic: boolean; loops: boolean } {
   const { t } = useI18n(); const outlook = songOutlook(run)
   if (!outlook) return { text: '', automatic: false, loops: false }

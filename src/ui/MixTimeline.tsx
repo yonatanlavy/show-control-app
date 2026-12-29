@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { PanResponder, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { font, opacity, radius, size, space, useThemeColors } from '../design'
-import type { Show, SongMix } from '../domain'
+import type { MixSong, Show, SongMix } from '../domain'
 import { useI18n } from '../i18n'
 import { useApp } from './AppProvider'
 import { isolateName } from './CueTitle'
@@ -40,37 +40,37 @@ const Wave = memo(function Wave({ peaks, from, to, width, tint }: { peaks: reado
   })}</View>
 })
 
-interface Drawn { readonly block: Block; readonly name: string; readonly uri: string | undefined; readonly cover: string | undefined; readonly from: number; readonly to: number; readonly fadeInMs: number; readonly fadeOutMs: number }
+interface Drawn { readonly block: Block; readonly name: string; /** The drawn cover comes from the whole name. */ readonly art: string; readonly uri: string | undefined; readonly cover: string | undefined; readonly from: number; readonly to: number; readonly fadeInMs: number; readonly fadeOutMs: number }
 
 /** One sound. The chosen one follows the finger; the others leave a swipe to the page. */
 function Piece({ drawn, scale, selected, movable, disabled, wave, others, onPress, onMove, onHold }: { drawn: Drawn; scale: number; selected: boolean; movable: boolean; disabled: boolean; wave: readonly number[] | undefined; others: readonly Block[]; onPress: () => void; onMove: (startMs: number) => void; onHold: (held: boolean) => void }) {
   const { t, isRTL } = useI18n(); const colors = useThemeColors(); const { focused, focusHandlers } = useFocusRing()
   const [place, setPlace] = useState<number | null>(null); const { block } = drawn; const length = block.endMs - block.startMs
   const target = (dx: number) => settled(block.startMs + dx / scale, length, others, space.xs / scale)
-  const latest = useRef({ target, onMove, onHold, onPress, start: block.startMs }); useEffect(() => { latest.current = { target, onMove, onHold, onPress, start: block.startMs } })
+  const slid = useRef(false); const latest = useRef({ target, onMove, onHold, onPress, start: block.startMs }); useEffect(() => { latest.current = { target, onMove, onHold, onPress, start: block.startMs } })
   const pan = useMemo(() => {
     const end = (dx: number | null) => { latest.current.onHold(false); setPlace(null); if (!dx) return; const next = latest.current.target(dx); if (next !== latest.current.start) { latest.current.onMove(next); haptics.selection() } }
     // eslint-disable-next-line react-hooks/refs -- read when a finger moves, never while drawing.
     return PanResponder.create({
       onMoveShouldSetPanResponder: (_event, { dx, dy }) => Math.abs(dx) > space.xxs && Math.abs(dx) > Math.abs(dy), onMoveShouldSetPanResponderCapture: (_event, { dx, dy }) => Math.abs(dx) > space.xxs && Math.abs(dx) > Math.abs(dy),
-      onPanResponderGrant: () => latest.current.onHold(true),
+      onPanResponderGrant: () => { slid.current = true; latest.current.onHold(true) },
       onPanResponderMove: (_event, { dx }) => setPlace(latest.current.target(dx)),
       onPanResponderTerminationRequest: () => false, onShouldBlockNativeResponder: () => true,
       onPanResponderRelease: (_event, { dx }) => end(dx), onPanResponderTerminate: () => end(null),
     })
   }, [])
   const startMs = place ?? block.startMs; const width = Math.max(space.sm, length * scale)
-  const slides = selected && movable && !disabled; const cover = width >= size.coverLarge
+  const slides = selected && movable && !disabled; const cover = Math.min(LANE - space.md, width - space.md)
   const nudge = (step: number) => onMove(Math.max(0, block.startMs + step))
   const edge = (ms: number) => Math.min(width / 2, ms * scale)
   return <View {...(slides ? pan.panHandlers : {})} style={[styles.piece, { left: startMs * scale, top: block.lane * (LANE + GAP), width, zIndex: selected ? 1 : 0 }]}>
-    <Pressable accessibilityRole="button" accessibilityLabel={`${drawn.name}, ${t('mix.begins')} ${tenthClock(startMs)}, ${tenthClock(length)}`} accessibilityState={{ selected, disabled }} disabled={disabled} onPress={onPress} hitSlop={{ left: Math.max(0, (size.control - width) / 2), right: Math.max(0, (size.control - width) / 2) }} {...focusHandlers}
+    <Pressable accessibilityRole="button" accessibilityLabel={`${drawn.name}, ${t('mix.begins')} ${tenthClock(startMs)}, ${tenthClock(length)}`} accessibilityState={{ selected, disabled }} disabled={disabled} onPressIn={() => { slid.current = false }} onPress={() => { if (!slid.current) onPress() }} hitSlop={{ left: Math.max(0, (size.control - width) / 2), right: Math.max(0, (size.control - width) / 2) }} {...focusHandlers}
       {...(movable ? { accessibilityActions: [{ name: 'earlier', label: t('mix.earlier') }, { name: 'later', label: t('mix.later') }], onAccessibilityAction: (event) => nudge(event.nativeEvent.actionName === 'later' ? 100 : -100) } : {})}
       style={({ pressed }) => [styles.face, { backgroundColor: selected ? colors.accentSurface : colors.control, borderColor: selected ? colors.accent : colors.border }, pressed && { opacity: opacity.pressed }, focused && uiStyles.focusRing]}>
       {wave ? <Wave peaks={wave} from={drawn.from} to={drawn.to} width={width} tint={selected ? colors.accent : colors.borderStrong} /> : null}
       {drawn.fadeInMs > 0 ? <View pointerEvents="none" style={[styles.fade, { left: 0, width: edge(drawn.fadeInMs), backgroundColor: colors.canvas }]} /> : null}
       {drawn.fadeOutMs > 0 ? <View pointerEvents="none" style={[styles.fade, { right: 0, width: edge(drawn.fadeOutMs), backgroundColor: colors.canvas }]} /> : null}
-      <View pointerEvents="none" style={styles.words}>{cover ? <CoverTile title={drawn.name} uri={drawn.cover} extent={LANE - space.md} /> : null}{width >= size.control ? <View style={[styles.name, { backgroundColor: selected ? colors.accentSurface : colors.control }]}><AppText tone="caption" numberOfLines={1} maxFontSizeMultiplier={font.scale.goMax}>{place === null ? isolateName(drawn.name, isRTL) : tenthClock(place)}</AppText></View> : null}</View>
+      <View pointerEvents="none" style={styles.words}>{cover >= space.md ? <CoverTile title={drawn.art} uri={drawn.cover} extent={cover} /> : null}{width >= size.coverMedium ? <View style={[styles.name, { backgroundColor: selected ? colors.accentSurface : colors.control }]}><AppText tone="caption" numberOfLines={1} maxFontSizeMultiplier={font.scale.goMax}>{place === null ? isolateName(drawn.name, isRTL) : tenthClock(place)}</AppText></View> : null}</View>
     </Pressable>
   </View>
 }
@@ -85,12 +85,12 @@ function Playhead({ scale, height, shown }: { scale: number; height: number; sho
  * All sounds of a combined song to scale: longer is wider, and what is heard together lies under each other. Time runs from
  * left to right in every language, like on any player. `onMove` makes it a timeline whose sounds can be put anywhere.
  */
-export function MixTimeline({ mix, show, selected, listening, disabled, onSelect, onMove }: { mix: SongMix; show: Pick<Show, 'media' | 'visualAssets'>; selected: string | null; /** The finished song is playing, so its place can be shown. */ listening: boolean; disabled: boolean; onSelect: (id: string) => void; onMove?: (id: string, startMs: number) => void }) {
+export function MixTimeline({ mix, show, selected, listening, disabled, title, onSelect, onMove }: { mix: SongMix; show: Pick<Show, 'media' | 'visualAssets'>; selected: string | null; /** The finished song is playing, so its place can be shown. */ listening: boolean; disabled: boolean; /** The name as it reads in the playlist. */ title: (song: MixSong) => string; onSelect: (id: string) => void; onMove?: (id: string, startMs: number) => void }) {
   const { t } = useI18n(); const colors = useThemeColors(); const [room, setRoom] = useState(0); const [zoom, setZoom] = useState(1); const [held, setHeld] = useState(false)
   const blocks = useMemo(() => blocksOf(mix, show.media), [mix, show.media]); const total = Math.max(1, ...blocks.map((block) => block.endMs)); const lanes = Math.max(...blocks.map((block) => block.lane)) + 1
   const drawn = mix.parts.map(({ song }, index): Drawn => {
     const asset = show.media[song.mediaAssetId]; const whole = Math.max(1, asset?.durationMs ?? 1); const join = mix.layout === 'row' ? mix.parts[index]!.join : undefined; const before = mix.layout === 'row' ? mix.parts[index - 1]?.join : undefined
-    return { block: blocks[index]!, name: song.name, uri: asset?.localUri, cover: song.artworkAssetId ? show.visualAssets?.[song.artworkAssetId]?.localUri : undefined, from: song.trimInMs / whole, to: (song.trimOutMs ?? whole) / whole,
+    return { block: blocks[index]!, name: title(song), art: song.name, uri: asset?.localUri, cover: song.artworkAssetId ? show.visualAssets?.[song.artworkAssetId]?.localUri : undefined, from: song.trimInMs / whole, to: (song.trimOutMs ?? whole) / whole,
       fadeInMs: mix.layout === 'timeline' ? song.fadeInMs : before?.kind === 'crossfade' ? before.ms : before ? 0 : song.fadeInMs, fadeOutMs: mix.layout === 'timeline' ? song.fadeOutMs : join && join.kind !== 'cut' ? join.ms : join ? 0 : song.fadeOutMs }
   })
   const waves = useWaves(drawn.flatMap(({ uri }) => uri ?? []))

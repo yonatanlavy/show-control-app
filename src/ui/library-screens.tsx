@@ -263,7 +263,7 @@ function BuilderContent({ promotion }: { promotion?: ReactNode }) {
     const cue = show.cues[id]; if (!cue || !set) return null
     const artwork = cue.type === 'audio' && cue.artworkAssetId ? show.visualAssets?.[cue.artworkAssetId] : null
     const manage = () => { setDeletingId(null); setManageTarget({ id, asHit }) }
-    const speed = cue.type === 'audio' ? rate.format(cue.playbackRate ?? 1) : ''; const inside = cue.type === 'audio' ? cue.mix?.parts.length ?? 0 : 0
+    const speed = cue.type === 'audio' ? rate.format(cue.playbackRate ?? 1) : ''; const parts = cue.type === 'audio' ? cue.mix?.parts ?? [] : []; const sounds = new Set(parts.map((part) => part.song.mediaAssetId)).size; const inside = sounds > 1 ? sounds : parts.length
     const details = cue.type === 'audio' ? [listClock(playableDuration(cue, show.media[cue.mediaAssetId])), ...(inside > 1 ? [t('mix.count', { count: inside })] : []), ...(speed === rate.format(1) ? [] : [speed + '×'])].join(' · ') : undefined
     const tag = canonicalColor(cue.colorToken) === 'none' ? undefined : <SongColor token={cue.colorToken} />
     if (choosing) return <CollectionRow numbered indicator="none" selected={choosing.includes(id)} title={songTitle(cue.name, index + 1, numbered)} subtitle={details} leading={<View style={styles.rowLeading}><PickMark place={choosing.indexOf(id)} /><CoverTile title={cue.name} uri={artwork?.localUri} /></View>} label={cue.name + (choosing.includes(id) ? ` · ${choosing.indexOf(id) + 1}` : '')} last={visibleIndex === count - 1} disabled={cue.type !== 'audio' || combined !== null}
@@ -302,8 +302,7 @@ function BuilderContent({ promotion }: { promotion?: ReactNode }) {
       } finally { if (combining.current === stop) combining.current = null; if (mounted.current) setCombined(null) }
     }, { silent: true })
   }
-  const chosen = (choosing ?? []).map((id) => songTitle(show.cues[id]?.name ?? '', (set?.cueOrder.indexOf(id) ?? 0) + 1, numbered)).join(' + ')
-  const chooseKeys = combined === null ? <View style={styles.choose}><AppText tone="caption" muted numberOfLines={2} accessibilityLiveRegion="polite" style={styles.chosen}>{chosen || t('mix.chooseHelp')}</AppText><ActionPair><Button label={t('common.cancel')} fit disabled={busy} onPress={() => setChoosing(null)} /><Button label={choosing && choosing.length > 1 ? `${t('mix.go')} (${choosing.length})` : t('mix.go')} fit variant="primary" disabled={busy || !choosing || choosing.length < 2} onPress={combine} /></ActionPair></View>
+  const chooseKeys = combined === null ? <ActionPair><Button label={t('common.cancel')} fit disabled={busy} onPress={() => setChoosing(null)} /><Button label={choosing && choosing.length > 1 ? `${t('mix.go')} (${choosing.length})` : t('mix.go')} fit variant="primary" disabled={busy || !choosing || choosing.length < 2} onPress={combine} /></ActionPair>
     : <MixProgress label={t('mix.working')} share={combined} onCancel={() => combining.current?.abort()} />
   const combineKey = joinable && !filtering ? <Button label={t('mix.combine')} icon="waveform" disabled={busy} onPress={() => setChoosing([])} /> : null
   const header = choosing ? <View style={styles.page}><AppText tone="heading" accessibilityRole="header">{t('mix.choose')}</AppText><AppText muted>{t('mix.chooseHelp')}</AppText><OperationStatus suppressLoading /></View> : <View style={styles.page}>
@@ -359,7 +358,6 @@ const styles = StyleSheet.create({
   // A full target around the arrow, without making the line of the name any higher.
   titleKey: { marginVertical: (font.lineHeight.heading - size.control) / 2, marginStart: -space.xs },
   facts: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xxs }, listEnd: { paddingTop: space.lg, gap: space.md }, listHint: { textAlign: 'center' },
-  choose: { gap: space.xs }, chosen: { textAlign: 'center' },
   rowLeading: { flexDirection: 'row', alignItems: 'center', gap: space.xs }, 
   // The column stays 24 dp wide; three digits only borrow a little of the space around it.
   rowNumber: { width: size.segment, marginHorizontal: (size.icon - size.segment) / 2, fontVariant: ['tabular-nums'], textAlign: 'center' },

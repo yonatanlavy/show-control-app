@@ -12,7 +12,7 @@ import { useMounted } from './navigation'
 import { AppShell, AppText, BackLink, Badge, Button, CoverTile, Disclosure, SectionHeader, Segments, StatusBanner, Surface, uiStyles } from './primitives'
 import { PlaylistSummary, SongMetadata, playableDuration } from './song-metadata'
 import { listClock } from './timing'
-import { Outlook, RunningClock } from './CueDeck'
+import { InsideLine, Outlook, RunningClock } from './CueDeck'
 import { CollectionRow } from './workflow-components'
 import { CollectionSearch, collectionSearchMatches } from './CollectionSearch'
 import { CollectionViewport, type CollectionSection } from './CollectionViewport'
@@ -191,7 +191,7 @@ export function RehearsalScreen({ promotion }: { promotion?: ReactNode } = {}) {
         </View> : <View style={[styles.playback, compactClock && { gap: space.xs, paddingTop: 0 }]}>
           <View style={[styles.now, compactClock && { gap: space.sm }]}>
             <View style={uiStyles.row}><CoverTile title={current?.name ?? t('common.ready')} uri={audio?.artworkAssetId ? snapshot!.visualAssets?.[audio.artworkAssetId]?.localUri : undefined} /><View style={uiStyles.grow}>
-              <View style={uiStyles.row}><AppText tone="eyebrow" style={{ color: ['running', 'fading'].includes(session.phase) ? colors.accent : colors.textMuted }}>{t(['running', 'fading', 'paused'].includes(session.phase) ? 'run.now' : 'live.readyNow')}</AppText>{current ? <AppText tone="caption" muted style={uiStyles.figures}>{`\u2066${snapshot!.cueOrder.indexOf(current.id) + 1} / ${snapshot!.cueOrder.length}\u2069`}</AppText> : null}</View>
+              <View style={uiStyles.row}><AppText tone="eyebrow" style={{ color: ['running', 'fading'].includes(session.phase) ? colors.accent : colors.textMuted }}>{t(['running', 'fading', 'paused'].includes(session.phase) ? 'run.now' : 'live.readyNow')}</AppText>{current ? <AppText tone="caption" muted style={uiStyles.figures}>{`\u2066${snapshot!.cueOrder.indexOf(current.id) + 1} / ${snapshot!.cueOrder.length}\u2069`}</AppText> : null}<InsideLine /></View>
               <CueTitle name={current ? copy.bareTitle(current.id) : t('common.ready')} /></View></View>
             {audio ?
               <View style={styles.songClock}><RunningClock loop={loop} clock={compactClock ? 'time' : 'clockSmall'} /></View>
