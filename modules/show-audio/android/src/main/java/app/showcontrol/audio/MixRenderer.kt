@@ -6,6 +6,7 @@ import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.os.StatFs
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
@@ -68,7 +69,7 @@ internal object MixRenderer {
     val bytesPerMs = sampleRate.toLong() * channels * 2 / 1_000 + 1
     val room = missing.sumOf { soundingMs(it) * bytesPerMs } + (to - from) * channels * 2 + SPARE_BYTES
     keepRoom(cache, decoded.values.toSet())
-    if (min(cache.usableSpace, output.parentFile?.usableSpace ?: 0L) < room) error("Not enough free storage to put the songs together.")
+    if (min(StatFs(cache.path).availableBytes, StatFs(requireNotNull(output.parent)).availableBytes) < room) error("Not enough free storage to put the songs together.")
     val job = Job(missing.sumOf { framesOf(soundingMs(it)) } * DECODE_WEIGHT + (to - from)); jobs[id] = job
     try {
       if (stopped.remove(id)) throw MixCancelled()
