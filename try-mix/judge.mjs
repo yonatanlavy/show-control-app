@@ -12,6 +12,10 @@ const nameOf = (part) => part.uri.slice(1, -1)
 for (const [name, request] of Object.entries(cases)) {
   const file = path.join(folder, `${name}.wav`); if (!fs.existsSync(file)) { say(false, `${name}: no file`); continue }
   const w = wav(file); const offset = (request.fromMs ?? 0) / 1000; const end = Math.max(...request.parts.map((p) => p.startMs + p.lengthMs)); const length = (Math.min(end, request.toMs ?? end) - (request.fromMs ?? 0)) / 1000
+  if (name === 'straight') {
+    let run = 0; let longest = 0; let at = 0; for (let f = 0; f < w.frames; f += 1) { if (Math.abs(w.samples[f * w.channels]) < 80) { run += 1; if (run > longest) { longest = run; at = f / w.rate } } else run = 0 }
+    say(longest / w.rate < 0.012, `${name}: no hole where one song follows the other, longest ${(longest / w.rate * 1000).toFixed(1)} ms at ${at.toFixed(2)} s; ${(w.frames / w.rate).toFixed(3)} s of ${length} s`); continue
+  }
   say(Math.abs(w.frames / w.rate - length) < 0.002, `${name}: ${(w.frames / w.rate).toFixed(3)} s of ${length} s, ${w.rate} Hz, ${w.channels} channels`)
   if (name === 'untouched') { const s = wav(path.join(source, 'f.wav')); let worst = 0; for (let i = 0; i < Math.min(s.samples.length, w.samples.length); i += 1) worst = Math.max(worst, Math.abs(s.samples[i] - w.samples[i])); say(worst === 0 && s.samples.length === w.samples.length, `${name}: bit for bit the same as its file (worst ${worst})`) }
   // How loud every tone is, every 0.23 s, away from a change of pitch.

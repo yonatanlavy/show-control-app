@@ -8,7 +8,9 @@ export const cases = {
   effects: { parts: [0, 500, 1000, 1500, 3000, 3200].map((at) => part('e.wav', 0, 400, at, { fadeOutMs: 40, gain: 0.9 })) },
   speed: { parts: [part('d.flac', 5_000, 55_000, 0, { playbackRate: 1.25 }), part('d.flac', 5_000, 55_000, 41_000, { playbackRate: 0.8 })] },
   'jump-aac': { parts: [part('b.m4a', 90_000, 110_000, 0)] }, 'jump-mp3': { parts: [part('a.mp3', 80_000, 100_000, 0)] },
+  // A compressed file says that it is a little longer than it is. The next song still follows without a hole.
+  straight: { parts: [part('a.mp3', 170_000, 180_045, 0, { fadeOutMs: 6, fadeOutCurve: 'linear' }), part('b.m4a', 190_000, 200_020, 10_045, { follows: true, fadeInMs: 6, fadeInCurve: 'linear', fadeOutMs: 6, fadeOutCurve: 'linear' }), part('f.wav', 0, 10_000, 20_065, { follows: true, fadeInMs: 6, fadeInCurve: 'linear' })] },
   untouched: { parts: [part('f.wav', 0, 10_000, 0)] },
   long: { parts: long }, 'long-other-join': { parts: long.map((one, index) => index === 1 ? { ...one, fadeInMs: 1500 } : one) }, 'long-listen': { fromMs: 234_000, toMs: 244_000, parts: long },
 }
-if (process.argv[2]) fs.writeFileSync(process.argv[2], JSON.stringify(Object.entries(cases).map(([name, request]) => ({ name, request }))))
+if (process.argv[1].endsWith('cases.mjs') && process.argv[2]) fs.writeFileSync(process.argv[2], JSON.stringify(Object.entries(cases).map(([name, request]) => ({ name, request }))))
