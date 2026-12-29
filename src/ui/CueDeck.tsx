@@ -7,7 +7,7 @@ import { useApp } from './AppProvider'
 import { CueTitle } from './CueTitle'
 import { AppText, Progress, uiStyles } from './primitives'
 import { StageCover } from './StageCover'
-import { useOutlookLine, useRunCopy } from './run-copy'
+import { useInsideLine, useOutlookLine, useRunCopy } from './run-copy'
 import { useSessionClock } from './use-session-clock'
 
 /** Remaining time rounds up so a cue with 400 ms left never reads 00:00 and a fresh 3:00 cue reads 03:00. */
@@ -77,6 +77,12 @@ export function Outlook() {
   return <AppText testID="run-outlook" tone="caption" {...small} adjustsFontSizeToFit style={[styles.captionLine, { color: automatic ? colors.accent : colors.textMuted }]}>{text}</AppText>
 }
 
+/** The song of a combined one that is on now, beside its place in the show. */
+export function InsideLine() {
+  const line = useInsideLine(useSessionClock())
+  return line ? <AppText testID="run-inside" tone="caption" {...small} muted style={uiStyles.grow}>{line}</AppText> : null
+}
+
 /**
  * What is happening, how long is left and what comes next, straight on the dark room.
  * The song and the next line keep their heights, so nothing moves when their words change.
@@ -106,7 +112,7 @@ export function CueDeck({ height, width, fontScale = 1, feedback, finished = fal
   const tall = clock === 'clock' && stageClock({ height: height - font.lineHeight.title, width, fontScale, figures }) === 'clock'
   return <View style={[styles.deck, { gap: clock === 'clock' ? space.sm : line ? space.xxs : space.xs }]}>
     <View style={[uiStyles.row, tall && styles.nowTall]}><StageCover id={cue?.id} nextId={nextCueId} cues={names} order={order} assets={runShow?.visualAssets ?? show?.visualAssets} title={title} small={line} /><View style={uiStyles.grow}>
-      <View style={uiStyles.row}><AppText tone="eyebrow" {...small} style={{ color: !waiting ? colors.accent : colors.textMuted }}>{deckLabel}</AppText><AppText tone="caption" {...small} muted accessibilityLabel={`${displayedOrdinal} / ${order.length}`} style={uiStyles.figures}>{`\u2066${displayedOrdinal} / ${order.length}\u2069`}</AppText></View>
+      <View style={uiStyles.row}><AppText tone="eyebrow" {...small} style={{ color: !waiting ? colors.accent : colors.textMuted }}>{deckLabel}</AppText><AppText tone="caption" {...small} muted accessibilityLabel={`${displayedOrdinal} / ${order.length}`} style={uiStyles.figures}>{`\u2066${displayedOrdinal} / ${order.length}\u2069`}</AppText><InsideLine /></View>
       <CueTitle name={title} compact={!tall} style={tall ? styles.nowNameTall : styles.nowName} />
     </View></View>
     <RunningClock loop={loop} clock={clock} />
