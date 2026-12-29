@@ -70,7 +70,7 @@ function Piece({ drawn, scale, selected, movable, disabled, wave, others, onPres
       {wave ? <Wave peaks={wave} from={drawn.from} to={drawn.to} width={width} tint={selected ? colors.accent : colors.borderStrong} /> : null}
       {drawn.fadeInMs > 0 ? <View pointerEvents="none" style={[styles.fade, { left: 0, width: edge(drawn.fadeInMs), backgroundColor: colors.canvas }]} /> : null}
       {drawn.fadeOutMs > 0 ? <View pointerEvents="none" style={[styles.fade, { right: 0, width: edge(drawn.fadeOutMs), backgroundColor: colors.canvas }]} /> : null}
-      <View pointerEvents="none" style={styles.words}>{cover >= space.md ? <CoverTile title={drawn.art} uri={drawn.cover} extent={cover} /> : null}{width >= size.coverMedium ? <View style={[styles.name, { backgroundColor: selected ? colors.accentSurface : colors.control }]}><AppText tone="caption" numberOfLines={1} maxFontSizeMultiplier={font.scale.goMax}>{place === null ? isolateName(drawn.name, isRTL) : tenthClock(place)}</AppText></View> : null}</View>
+      <View pointerEvents="none" style={styles.words}>{cover >= space.md ? <CoverTile title={drawn.art} uri={drawn.cover} extent={cover} /> : null}{width - cover >= size.coverRow + space.sm ? <View style={[styles.name, { backgroundColor: selected ? colors.accentSurface : colors.control }]}><AppText tone="caption" numberOfLines={1} maxFontSizeMultiplier={font.scale.goMax}>{place === null ? isolateName(drawn.name, isRTL) : tenthClock(place)}</AppText></View> : null}</View>
     </Pressable>
   </View>
 }
