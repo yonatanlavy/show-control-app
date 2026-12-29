@@ -43,7 +43,7 @@ const text = (key: MessageKey, values: Record<string, string | number> = {}) => 
 const press = async (screen: Screen, name: string | RegExp) => { await act(async () => { fireEvent.press(screen.getByRole('button', { name })) }) }
 const has = (screen: Screen, name: string | RegExp) => screen.queryAllByRole('button', { name }).length > 0
 const order = () => mockShow.sets[0]!.cueOrder
-const piece = (cueId = 'song-1') => mockShow.cues[cueId] as AudioCue
+const piece = () => Object.values(mockShow.cues).find((cue): cue is AudioCue => cue.type === 'audio' && cue.mix !== undefined)!
 const open = async (screen: Screen, name: string) => press(screen, `${text('editor.open')} · ${name}`)
 /** The moment after which several presses count as one change. */
 const settle = async () => { await act(async () => { jest.advanceTimersByTime(800) }); await act(async () => undefined); await act(async () => undefined) }
@@ -69,7 +69,7 @@ describe('choosing songs in the playlist', () => {
     expect(screen.getByRole('button', { name: 'Song 2 · 1' }).props.accessibilityState.selected).toBe(true); expect(has(screen, 'Song 3 · 3')).toBe(true)
     await press(screen, `${text('mix.go')} (3)`)
     expect(mockLibrary.combineSongs.mock.calls[0]!.slice(0, 3)).toEqual([tenSongs.id, setId, ['song-2', 'song-1', 'song-3']])
-    await waitFor(() => expect(screen.getByText(text('mix.inside'))).toBeTruthy()); expect(order()).toHaveLength(8); expect(piece('song-2').mix!.parts).toHaveLength(3)
+    await waitFor(() => expect(screen.getByText(text('mix.inside'))).toBeTruthy()); expect(order()).toHaveLength(8); expect(piece().mix!.parts).toHaveLength(3)
   })
   it('takes a song out of the choice with a second tap, and the numbers close up', async () => {
     const screen = await mount(); await press(screen, text('mix.combine')); await press(screen, 'Song 4'); await press(screen, 'Song 5'); await press(screen, 'Song 4 · 1')
@@ -124,7 +124,9 @@ describe('the songs inside a combined one', () => {
   })
   it('gives a song that is taken out back to the playlist, and the last one left is an ordinary song again', async () => {
     const screen = await opened(['song-1', 'song-2']); await press(screen, `${text('editor.open')} · Song 2`); await press(screen, text('mix.takeOut')); await settle()
-    expect(order().slice(0, 3)).toEqual(['song-1', 'song-2', 'song-3']); expect(piece().mix).toBeUndefined(); expect(screen.queryByText(text('mix.inside'))).toBeNull()
+    expect(order().slice(0, 3)).toEqual(['song-1', 'song-2', 'song-3']); expect(piece()).toBeUndefined(); expect(screen.queryByText(text('mix.inside'))).toBeNull()
+    // The page stays with the song that is left.
+    expect(screen.getByRole('button', { name: text('workflow.backPlaylist') })).toBeTruthy(); expect(screen.getByText('Song 1')).toBeTruthy()
   })
   it('takes the whole piece apart after a question', async () => {
     const screen = await opened(); const ask = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined); await press(screen, text('mix.apart')); expect(mockLibrary.takeApart).not.toHaveBeenCalled()
@@ -136,9 +138,38 @@ describe('the songs inside a combined one', () => {
   })
 })
 
+describe('what a hurried hand does', () => {
+  const opened = async () => { publish(combine(tenSongs, ['song-1', 'song-2', 'song-3']).show); const screen = await mount(); await open(screen, 'Piece'); return screen }
+  const cut = async (screen: Screen) => { await press(screen, /^From Song 1 to Song 2/); fireEvent.press(screen.getByRole('radio', { name: new RegExp(`^${text('mix.cut')}`) })) }
+  it('goes on hearing a join while the new recording is saved behind it', async () => {
+    const screen = await opened(); await cut(screen); await press(screen, text('mix.hear')); mockApp.stopPreview.mockClear(); await settle(); expect(mockLibrary.saveMix).toHaveBeenCalledTimes(1); expect(mockApp.stopPreview).not.toHaveBeenCalled()
+  })
+  it('waits with Play for the recording that is on its way, instead of beginning it again', async () => {
+    let finish: () => void = () => undefined; const save = mockLibrary.saveMix.getMockImplementation()!; mockLibrary.saveMix.mockImplementation(async (...given: unknown[]) => { await new Promise<void>((resolve) => { finish = resolve }); return save(...given) })
+    const screen = await opened(); await cut(screen); await press(screen, text('common.close')); await settle(); await press(screen, text('song.play')); expect(mockLibrary.saveMix).toHaveBeenCalledTimes(1); expect(mockApp.preview).not.toHaveBeenCalled()
+    await act(async () => { finish() }); await act(async () => undefined); expect(mockLibrary.saveMix).toHaveBeenCalledTimes(1); expect(mockApp.preview).toHaveBeenCalledTimes(1); expect(mockApp.preview.mock.calls[0]![0].mediaAssetId).toBe(piece().mediaAssetId)
+  })
+  it('tries once more to save a change that failed when the page is left', async () => {
+    const screen = await opened(); mockLibrary.saveMix.mockRejectedValueOnce(new Error('ENOSPC')); await cut(screen); await press(screen, text('common.close')); await settle(); expect(screen.getByText(text('studio.notSaved'))).toBeTruthy()
+    await press(screen, text('workflow.backPlaylist')); await act(async () => undefined); expect(piece().mix!.parts[0]!.join).toEqual({ kind: 'cut' })
+  })
+  it('lets the first sound of a timeline begin later, after a moment of silence', async () => {
+    const screen = await opened(); await press(screen, text('mix.timeline')); fireEvent(screen.getByTestId('mix-picture'), 'layout', { nativeEvent: { layout: { width: 380 } } }); await press(screen, /^Song 1, /)
+    await press(screen, `${text('common.increase')} · ${text('mix.begins')}`); await settle(); expect(piece().mix!.parts.map((part) => part.startMs)).toEqual([100, 58_000, 116_000])
+  })
+  it('finds every song again when Combine is pressed on one that was searched for', async () => {
+    publish({ ...tenSongs, sets: [{ ...tenSongs.sets[0]!, cueOrder: [...tenSongs.sets[0]!.cueOrder] }] }); const screen = await mount(); await press(screen, text('simple.playlistMore')); await act(async () => { fireEvent.press(screen.getAllByRole('button', { name: text('use.library.findCue') }).at(-1)!) })
+    fireEvent.changeText(screen.getByLabelText(text('use.library.findCue')), 'Song 4'); await open(screen, 'Song 4'); await press(screen, text('mix.combineThis')); expect(screen.getAllByRole('button').map((key) => key.props.accessibilityLabel)).toEqual(expect.arrayContaining(['Song 1', 'Song 4 · 1', 'Song 5']))
+  })
+  it('is told that a song that repeats plays once inside', async () => {
+    publish({ ...tenSongs, cues: { ...tenSongs.cues, 'song-2': { ...tenSongs.cues['song-2'] as AudioCue, endBehavior: 'loop' } } }); const screen = await mount(); await press(screen, text('mix.combine')); await press(screen, 'Song 1'); await press(screen, 'Song 2'); await press(screen, `${text('mix.go')} (2)`)
+    expect(mockApp.runTask.mock.calls.at(-1)![1]).toEqual({ message: 'mix.loopsOnce', values: { name: 'Song 2' } })
+  })
+})
+
 describe('a volume that is changed beside an open change', () => {
   it('stays, together with the change', () => {
-    const { show } = combine(tenSongs, ['song-1', 'song-2']); const cue = show.cues['song-1'] as AudioCue; const read = recipe(cue, show.media); const louder: AudioCue = { ...cue, gainDb: cue.gainDb + 3, fadeOutMs: 5000 }
+    const { show, cueId } = combine(tenSongs, ['song-1', 'song-2']); const cue = show.cues[cueId] as AudioCue; const read = recipe(cue, show.media); const louder: AudioCue = { ...cue, gainDb: cue.gainDb + 3, fadeOutMs: 5000 }
     const changed: SongMix = { ...read, parts: read.parts.map((part, index) => index === 0 ? { ...part, join: { kind: 'cut' } } : part) }; const kept = rebased(changed, sounding(read, show.media), louder, show.media)
     expect(sounding(kept, show.media)).toMatchObject({ gainDb: louder.gainDb, fadeOutMs: 5000 }); expect(kept.parts[0]!.join).toEqual({ kind: 'cut' }); expect(rebased(changed, sounding(read, show.media), cue, show.media)).toEqual(arranged(changed, show.media))
   })

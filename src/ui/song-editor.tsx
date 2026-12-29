@@ -97,7 +97,7 @@ function SongPicture({ cutting = true, draft, duration, resting, previewing, pla
   </View>
 }
 /** The playlist owns the open tab, so moving to the next song keeps it. */
-export function SongEditor({ cue, show, set, section, onSection, onOpenSong, onManage, onCombine, onClose }: { cue: AudioCue; show: Show; set: ShowSet; section: EditorSection; onSection: (section: EditorSection) => void; onOpenSong: (cueId: string) => void; /** Its place in the list, a copy, or its removal: the playlist owns those. */ onManage?: () => void; /** Choose what it should be combined with, in the playlist. */ onCombine?: () => void; onClose: () => void }) {
+export function SongEditor({ cue, show, set, section, onSection, onOpenSong, onManage, onCombine, onBecame, onClose }: { cue: AudioCue; show: Show; set: ShowSet; section: EditorSection; onSection: (section: EditorSection) => void; onOpenSong: (cueId: string) => void; /** Its place in the list, a copy, or its removal: the playlist owns those. */ onManage?: () => void; /** Choose what it should be combined with, in the playlist. */ onCombine?: () => void; /** This song is another one now, because a combined song was left with one. */ onBecame?: (cueId: string) => void; onClose: () => void }) {
   const { t, locale } = useI18n(); const router = useRouter(); const colors = useThemeColors(); const transitions = useTransitionCopy(show, set); const viewport = useWindowDimensions(); const simple = useSimpleMode()
   const { library, libraryState, runTask, clearError, busy, preview, previewState, pausePreview, resumePreview, scrub: scrubPreview, stopPreview, setPreviewLevels } = useApp()
   const mounted = useMounted()
@@ -122,6 +122,7 @@ export function SongEditor({ cue, show, set, section, onSection, onOpenSong, onM
   const queued = useRef<{ run: () => void; always: boolean } | null>(null)
   const previousCue = useRef(cue)
   /** A combined song makes a new recording after a change inside it. Play waits for that one. */
+  const latestBecame = useRef(onBecame); useEffect(() => { latestBecame.current = onBecame }); const became = useCallback((cueId: string) => latestBecame.current?.(cueId), [])
   const mixSaves = useRef<MixSaves | null>(null); const [readying, setReadying] = useState(false)
 
   const trimEnd = draft.trimOutMs ?? duration; const playable = Boolean(mediaUri && duration > draft.trimInMs && trimEnd > draft.trimInMs)
@@ -399,7 +400,7 @@ export function SongEditor({ cue, show, set, section, onSection, onOpenSong, onM
       {timing('fadeInMs', 'editor.fadeIn')}{timing('fadeOutMs', 'editor.fadeOut')}
       <AppText tone="label">{t('editor.curve')}</AppText><View style={uiStyles.wrap}>{(['smooth', 'linear', 'equalPower'] as const).map((curve) => <ChoiceChip key={curve} disabled={blocked} label={t(`editor.${curve}`)} selected={draft.fadeCurve === curve} onPress={() => save({ fadeCurve: curve })} />)}</View>
     </Disclosure>
-  const mixed = cue.mix ? <MixEditor cue={cue} show={show} set={set} disabled={blocked} run={own} savesRef={mixSaves} level={{ scale: simple ? broad : scale, format: simple ? loudness : (value) => value <= SILENT_DB ? t('song.silent') : `${levels.format(value)} dB`, min: SILENT_DB, max: topLevel }}
+  const mixed = cue.mix ? <MixEditor onBecame={became} cue={cue} show={show} set={set} disabled={blocked} run={own} savesRef={mixSaves} level={{ scale: simple ? broad : scale, format: simple ? loudness : (value) => value <= SILENT_DB ? t('song.silent') : `${levels.format(value)} dB`, min: SILENT_DB, max: topLevel }}
     onApart={() => { void runTask(async () => { await stopPreview(); await library.takeApart(show.id, cue.id); if (mounted.current) onClose() }, { message: 'mix.apartDone', undo: () => library.restoreRevision(show.id, show.revisionId) }) }} /> : null
   /** The songs inside have cuts of their own. Only one that was cut as a whole, by the assistant, still shows that here. */
   const whole = cue.mix !== undefined && !trimmed

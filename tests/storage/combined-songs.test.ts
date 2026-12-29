@@ -1,4 +1,4 @@
-import type { AudioCue } from '../../src/domain'
+import { compileRunSnapshot, type AudioCue } from '../../src/domain'
 import { createLibraryStore } from '../../src/library/store'
 import { recipe } from '../../src/library/mixing'
 import type { LibraryStore } from '../../src/library'
@@ -76,13 +76,27 @@ it('is the same song after the app is closed and opened, and after it was copied
   const other = await store.createShow('Second show'); const copied = await store.copyLibrarySong(show.id, id, other.id, other.sets[0]!.id); const cue = Object.values(copied.cues)[0] as AudioCue
   expect(Object.keys(copied.media)).toHaveLength(3); expect((await store.takeApart(other.id, cue.id)).sets[0]!.cueOrder).toHaveLength(2)
 })
-it('points a button for one of the songs at the piece, in the same save', async () => {
-  const page = await playlist('Rain', 'Thunder', 'Finale'); const [rain, thunder, finale] = page.ids(); const profile = `profile-${page.showId}`
-  const bind = (inputKey: string, command: object) => ({ inputKey, command }) as never
-  await page.store.saveControllerProfile({ id: profile, name: 'Buttons', bindings: [bind('a', { type: 'GO' }), bind('b', { type: 'PANIC_FADE' }), bind('c', { type: 'PLAY', cueId: thunder }), bind('d', { type: 'PLAY', cueId: finale })] }, page.showId)
-  await page.store.combineSongs(page.showId, page.setId, [rain!, thunder!])
-  const commands = async (store: LibraryStore) => store.getSnapshot().controllerProfiles[0]!.bindings.map((binding) => 'cueId' in binding.command ? binding.command.cueId : binding.command.type)
-  expect(await commands(page.store)).toEqual(['GO', 'PANIC_FADE', rain, finale]); expect(await commands(await reopened())).toEqual(['GO', 'PANIC_FADE', rain, finale])
+it('leaves the buttons of a remote as they are, so an older version needs no repair', async () => {
+  const page = await playlist('Rain', 'Thunder', 'Finale'); const [rain, thunder] = page.ids(); const profile = `profile-${page.showId}`; const bind = (inputKey: string, command: object) => ({ inputKey, command }) as never
+  await page.store.saveControllerProfile({ id: profile, name: 'Buttons', bindings: [bind('a', { type: 'GO' }), bind('b', { type: 'PANIC_FADE' }), bind('c', { type: 'PLAY', cueId: thunder })] }, page.showId); const before = page.now().revisionId
+  const started = () => { const result = compileRunSnapshot(page.now(), page.setId, page.store.getSnapshot().controllerProfiles); return result.ok ? result.snapshot.controllerProfile!.bindings[2]!.command : result.issues }
+  const id = await page.store.combineSongs(page.showId, page.setId, [rain!, thunder!]); expect(started()).toEqual({ type: 'PLAY', cueId: id })
+  await page.store.restoreRevision(page.showId, before); expect(started()).toEqual({ type: 'PLAY', cueId: thunder })
+})
+it('keeps one recording to go back to while a piece is being changed, not one for every change', async () => {
+  const page = await playlist('Rain', 'Thunder'); const id = await page.store.combineSongs(page.showId, page.setId, page.ids()); const { mix } = page.song(id)
+  const versions: string[] = []; for (const ms of [500, 1000, 1500, 2500]) { versions.push(page.now().revisionId); await page.store.saveMix(page.showId, page.setId, id, { ...mix!, parts: [{ ...mix!.parts[0]!, join: { kind: 'fade', ms } }, mix!.parts[1]!] }) }
+  expect(wavs()).toHaveLength(2); expect(wavs()).toContain(`${page.now().media[page.song(id).mediaAssetId]!.checksumSha256}.wav`)
+  // An older version still comes back whole: its recording is made again.
+  await page.store.restoreRevision(page.showId, versions[1]!); expect(page.song(id).mix!.parts[0]!.join).toEqual({ kind: 'fade', ms: 500 }); expect(stored('media')).toContain(`${page.now().media[page.song(id).mediaAssetId]!.checksumSha256}.wav`)
+})
+it('never clears away a recording that an older version has as a song of its own', async () => {
+  const page = await playlist('Rain', 'Thunder', 'Finale'); const id = await page.store.combineSongs(page.showId, page.setId, page.ids().slice(0, 2)); const first = page.now().media[page.song(id).mediaAssetId]!
+  // With its beginning cut off, only the recording says how the piece sounds. It goes into the next one as it is.
+  await page.store.updateCue(page.showId, id, { trimInMs: 5000 }); const again = await page.store.combineSongs(page.showId, page.setId, page.ids()); expect(page.song(again).mix!.parts).toHaveLength(2); const before = page.now().revisionId
+  await page.store.removeCue(page.showId, again); expect(page.now().media[first.id]).toBeUndefined()
+  const later = await nextRun(); await later.select(null).catch(() => undefined); expect(stored('media')).toContain(`${first.checksumSha256}.wav`)
+  await expect(later.restoreRevision(page.showId, before)).resolves.toBeTruthy()
 })
 it('travels in a backup together with its songs, and can be changed on the other phone', async () => {
   const page = await playlist('Rain', 'Thunder'); const id = await page.store.combineSongs(page.showId, page.setId, page.ids())

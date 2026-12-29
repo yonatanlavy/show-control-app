@@ -46,7 +46,7 @@ export function MixProgress({ label, share, onCancel }: { label: string; share: 
 }
 
 /** The songs inside a combined one: how each hands over to the next, or where each lies on a timeline. */
-export function MixEditor({ cue, show, set, disabled, level, run, savesRef, onApart }: { cue: AudioCue; show: Show; set: ShowSet; disabled: boolean; /** The same loudness control as on any song. */ level: { scale: SliderScale; format: (value: number) => string; min: number; max: number }; run: Run; savesRef: RefObject<MixSaves | null>; onApart: () => void }) {
+export function MixEditor({ cue, show, set, disabled, level, run, savesRef, onApart, onBecame }: { cue: AudioCue; show: Show; set: ShowSet; disabled: boolean; /** The same loudness control as on any song. */ level: { scale: SliderScale; format: (value: number) => string; min: number; max: number }; run: Run; savesRef: RefObject<MixSaves | null>; onApart: () => void; /** One song was left, and it goes by its own name again. */ onBecame: (cueId: string) => void }) {
   const { t, locale, isRTL } = useI18n(); const { library, clearError, previewState, stopPreview, preview } = useApp(); const mounted = useMounted(); const { media } = show
   const saved = useMemo(() => recipe(cue, media), [cue, media]); const [draft, setDraft] = useState<SongMix | null>(null); const mix = draft ?? saved
   const [share, setShare] = useState<number | null>(null); const [failure, setFailure] = useState<string | null>(null)
@@ -63,7 +63,7 @@ export function MixEditor({ cue, show, set, disabled, level, run, savesRef, onAp
     job.current?.stop.abort(); const stop = new AbortController(); let kept = false; let reason = ''
     if (!leaving) { setFailure(null); setShare(0) }
     const mine: Job = { target, stop, done: run(async () => {
-      try { await library.saveMix(show.id, set.id, cue.id, target, { signal: stop.signal, ...(from.current ? { from: from.current } : {}), onProgress: (value) => { if (mounted.current && job.current?.stop === stop) setShare(value) } }); kept = true; from.current = sounding(target, media); return undefined }
+      try { const saved = await library.saveMix(show.id, set.id, cue.id, target, { signal: stop.signal, ...(from.current ? { from: from.current } : {}), onProgress: (value) => { if (mounted.current && job.current?.stop === stop) setShare(value) } }); kept = true; from.current = sounding(target, media); if (!saved.cues[cue.id]) onBecame(rootOf(target.parts[0]!)); return undefined }
       catch (error) { if (stop.signal.aborted) return null; reason = error instanceof Error ? error.message : String(error); if (!mounted.current) throw error; clearError(); return null }
     }).then((): boolean | Promise<boolean> => {
       // Something newer is on its way: whoever waits for this one waits for that one too.
@@ -73,7 +73,7 @@ export function MixEditor({ cue, show, set, disabled, level, run, savesRef, onAp
       return kept
     }) }
     job.current = mine; return mine.done
-  }, [clearError, cue.id, library, media, mounted, run, set.id, show.id])
+  }, [clearError, cue.id, library, media, mounted, onBecame, run, set.id, show.id])
   const latestSave = useRef(save); useEffect(() => { latestSave.current = save })
   useEffect(() => {
     savesRef.current = { finished: () => wanted.current || job.current ? latestSave.current() : null }

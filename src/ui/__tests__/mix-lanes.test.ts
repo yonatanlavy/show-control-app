@@ -23,9 +23,9 @@ describe('sounds on a timeline', () => {
     expect(settled(59_700, 60_000, others, 500)).toBe(60_000); expect(settled(40_300, 60_000, others, 500)).toBe(40_000); expect(settled(-900, 60_000, others, 500)).toBe(0)
     expect(settled(72_347, 60_000, others, 500)).toBe(72_300); expect(settled(72_347, 60_000, others, 50)).toBe(72_350)
   })
-  it('are copies of each other only with the same file and the same cuts', () => {
-    const shorter = part(2, 200_000, 'cut'); const mix = timeline(part(1, 0), part(2, 60_000), part(2, 130_000), { ...shorter, song: { ...shorter.song, trimOutMs: 10_000 } })
-    expect(copiesOf(mix, '2@60000').map((one) => one.startMs)).toEqual([60_000, 130_000]); expect(copiesOf(mix, 'gone')).toEqual([])
+  it('are copies of each other when one was repeated, whatever their names are', () => {
+    const again = { ...part(2, 130_000), copyOf: '2@60000' }; const mix = timeline(part(1, 0), part(2, 60_000), again, part(2, 200_000, 'another with this name'))
+    expect(copiesOf(mix, '2@60000').map((one) => one.startMs)).toEqual([60_000, 130_000]); expect(copiesOf(mix, again.song.id)).toHaveLength(2); expect(copiesOf(mix, 'another with this name')).toHaveLength(1); expect(copiesOf(mix, 'gone')).toEqual([])
   })
   it('have times below them that stay apart at every length', () => {
     for (const total of [800, 12_000, 240_000, 3_600_000]) { const scale = 360 / total; expect(rulerStep(scale, 56) * scale).toBeGreaterThanOrEqual(56) }

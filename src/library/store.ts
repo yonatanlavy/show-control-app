@@ -14,7 +14,7 @@ import { cleanupAbandonedStaging, ensureLibraryDirectories, ExpoMediaFiles, libr
 import { recordExcerpt, recordMix, type MixingOptions } from '../storage/mixes';
 import { configureLibraryBusyTimeout, fileInUse, forgetRecording, listProfiles, migrateLibrary, openingIsWhole, portableSettings, readSetting, retryLibraryRead, saveTogether, SqliteMediaRepository, SqlitePromptRepository, SqliteShowRepository, unusedRecordings, wholeLibrary, writeSetting } from '../storage/sqlite';
 import { checkedName, copyDocument, duplicateSetDocument, duplicateShowDocument, editSet, exactOrder, fittingFades, keepUnchanged, newAudioCue, newShow, removeCueCascade, revised } from './operations';
-import { audioCue, combined, joined, MIX_ASSET, pieceName, rebased, recipe, remixed, rerecorded, takenApart, type Sounding } from './mixing';
+import { audioCue, combined, joined, MIX_ASSET, pieceName, rebased, recipe, remixed, rerecorded, takenApart, type Sounding, withoutOldRecordings } from './mixing';
 import { DEFAULT_LIBRARY_SETTINGS, type AssistantPromptInput, type AssistantPromptRecord, type LibrarySettings, type LibrarySnapshot, type LibraryStore, type MixExcerpt, type RevisionHistoryCursor, type RevisionHistoryPage, type SongImportFailure, type SongImportOptions, type SongImportResult, type SongsImportOptions } from './types';
 import { validateLocalShow } from './validate';
 import { phoneLocale } from '../i18n/phone-locale';
@@ -271,7 +271,7 @@ class PersistentLibraryStore implements LibraryStore {
     const copied = { ...duplicate.cues[newId]!, name: freeName(copiedLibraryName(original.name, copySuffix(this.snapshot.settings.locale), 256), [...set.cueOrder, ...set.hitCueIds].map((id) => show.cues[id]?.name ?? ''), 256) };
     return keepNeighbourTransitions(show, { ...editSet({ ...duplicate, sets: show.sets }, setId, (target) => set.cueOrder.includes(cueId) ? { ...target, cueOrder: [...target.cueOrder, newId] } : { ...target, hitCueIds: [...target.hitCueIds, newId] }), cues: { ...duplicate.cues, [newId]: copied } }, setId);
   });
-  removeCue = (showId: string, cueId: string): Promise<Show> => this.change(showId, (show) => show.sets.reduce((changed, set) => keepNeighbourTransitions(show, changed, set.id), removeCueCascade(show, cueId)));
+  removeCue = (showId: string, cueId: string): Promise<Show> => this.change(showId, (show) => withoutOldRecordings(show.sets.reduce((changed, set) => keepNeighbourTransitions(show, changed, set.id), removeCueCascade(show, cueId))));
   reorderCues = (showId: string, setId: string, cueIds: readonly string[], asHits = false): Promise<Show> => this.change(showId, (show) => keepNeighbourTransitions(show, editSet(show, setId, (set) => asHits ? { ...set, hitCueIds: exactOrder(set.hitCueIds, cueIds) } : { ...set, cueOrder: exactOrder(set.cueOrder, cueIds) }), setId));
   setTransition = (showId: string, setId: string, fromCueId: string, transition: SongTransition): Promise<Show> => this.change(showId, (show) => applyTransition(show, setId, fromCueId, transition));
   /** Whether a button of some remote starts exactly this piece. The song that takes its place then keeps its identity. */
