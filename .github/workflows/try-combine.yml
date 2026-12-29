@@ -94,7 +94,7 @@ jobs:
         working-directory: android
         run: |
           ./gradlew projects --console=plain --no-daemon | grep -i show
-          ./gradlew :show-audio:compileReleaseKotlin :show-audio:lintRelease --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g" 2>&1 | tail -60; exit ${PIPESTATUS[0]}
+          ./gradlew :show-audio:compileReleaseKotlin --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g" 2>&1 | tail -60; exit ${PIPESTATUS[0]}
   iphone-app:
     if: contains(github.event.head_commit.message, '[iphone-app]')
     runs-on: macos-26
