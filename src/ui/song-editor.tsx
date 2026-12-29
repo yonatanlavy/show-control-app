@@ -149,7 +149,7 @@ export function SongEditor({ cue, show, set, section, onSection, onOpenSong, onM
   const clock = (milliseconds: number) => typedClock(Math.round(milliseconds / 100) * 100)
   const artwork = draft.artworkAssetId ? show.visualAssets?.[draft.artworkAssetId] : undefined
   const visual = draft.visualAssetId ? show.visualAssets?.[draft.visualAssetId] : undefined
-  const rules = (show.voiceRules ?? []).filter((rule) => rule.cueId === cue.id)
+  const rules = (show.voiceRules ?? []).filter((rule) => rule.cueId !== undefined && (rule.cueId === cue.id || cue.mix?.parts.some((part) => part.song.id === rule.cueId)))
 
   const own = useCallback((work: () => Promise<unknown>) => { setWorking((count) => count + 1); return runTask(work, { silent: true }).finally(() => setWorking((count) => count - 1)) }, [runTask])
   const save = useCallback((requested: Changes) => {
@@ -247,7 +247,10 @@ export function SongEditor({ cue, show, set, section, onSection, onOpenSong, onM
   useEffect(() => {
     const lifecycle = AppState.addEventListener('change', (state) => { if (state !== 'active') { latestCommit.current(); void stopPreview().catch(() => undefined) } })
     return () => { lifecycle.remove(); void stopPreview().catch(() => undefined) }
-  }, [stopPreview, mediaUri])
+  }, [stopPreview])
+  // A new recording ends what plays the old one, and leaves a join that is being listened to alone.
+  const auditioned = useRef(previewing); useEffect(() => { auditioned.current = previewing })
+  useEffect(() => () => { if (auditioned.current) void stopPreview().catch(() => undefined) }, [stopPreview, mediaUri])
   useEffect(() => () => { latestSettle.current(true) }, [])
   // Reconcile external cover/rule changes without losing an identity draft.
   useEffect(() => {

@@ -3,7 +3,7 @@ import { Directory } from 'expo-file-system';
 import * as SQLite from 'expo-sqlite';
 import ShowAudio from '../../modules/show-audio';
 import ShowVisual from '../../modules/show-visual';
-import { applyTransition, arranged, keepNeighbourTransitions, MAX_MIX_MS, MAX_MIX_PARTS, mixMs, sameSound, type AudioCue, type ControllerProfile, type Cue, type Show, type SongMix, type SongTransition, type VisualAsset } from '../domain';
+import { applyTransition, arranged, keepNeighbourTransitions, MAX_MIX_MS, MAX_MIX_PARTS, mixMs, sameSound, type AudioCue, type ControllerProfile, type Cue, type MediaAsset, type Show, type SongMix, type SongTransition, type VisualAsset } from '../domain';
 import { exportLibraryBackup, importLibraryBackup, shareLibraryBackup } from '../storage/backup';
 import { setLibraryHome } from '../storage/library-home';
 import { roomForWaves, songWave, waveKept } from '../storage/waves';
@@ -162,6 +162,14 @@ class PersistentLibraryStore implements LibraryStore {
     if (!unused.length || !await this.whole) return;
     for (const asset of unused) if (this.db === db && !isCriticalSessionActive() && removeUnused(asset)) await forgetRecording(db, asset.id);
   }
+  private readonly older: string[] = [];
+  /** While a long piece is being changed, only the recording before the last change is kept, for going back to it. The ones before that would fill the phone. */
+  private async superseded(asset: MediaAsset | undefined): Promise<void> {
+    if (!asset?.id.startsWith(MIX_ASSET)) return;
+    this.older.push(asset.id); const db = this.database(); const done = new Set(this.older.splice(0, this.older.length - 1)); if (!done.size) return;
+    // Clearing up is never a reason for the change itself to fail.
+    try { for (const unused of await unusedRecordings(db, MIX_ASSET)) if (done.has(unused.id) && !isCriticalSessionActive() && removeUnused(unused, true)) await forgetRecording(db, unused.id); } catch { /* The next start clears what is left. */ }
+  }
   private serial<T>(work: () => Promise<T>, onlyReads = false): Promise<T> {
     if (isCriticalSessionActive()) return Promise.reject(new Error('library.armed'));
     const pending = this.queue.then(async () => {
@@ -266,14 +274,8 @@ class PersistentLibraryStore implements LibraryStore {
   removeCue = (showId: string, cueId: string): Promise<Show> => this.change(showId, (show) => show.sets.reduce((changed, set) => keepNeighbourTransitions(show, changed, set.id), removeCueCascade(show, cueId)));
   reorderCues = (showId: string, setId: string, cueIds: readonly string[], asHits = false): Promise<Show> => this.change(showId, (show) => keepNeighbourTransitions(show, editSet(show, setId, (set) => asHits ? { ...set, hitCueIds: exactOrder(set.hitCueIds, cueIds) } : { ...set, cueOrder: exactOrder(set.cueOrder, cueIds) }), setId));
   setTransition = (showId: string, setId: string, fromCueId: string, transition: SongTransition): Promise<Show> => this.change(showId, (show) => applyTransition(show, setId, fromCueId, transition));
-  /** A piece takes the place of its songs everywhere, also on the buttons that started one of them. */
-  private persistPiece(before: Show, after: Show, cueId: string, signal?: AbortSignal): Promise<Show> {
-    const gone = new Set(Object.keys(before.cues).filter((id) => !Object.prototype.hasOwnProperty.call(after.cues, id)));
-    const profile = this.snapshot.controllerProfiles.find((value) => value.id === (before.controllerProfileId ?? `profile-${before.id}`));
-    const points = (binding: ControllerProfile['bindings'][number]) => 'cueId' in binding.command && gone.has(binding.command.cueId);
-    const buttons = profile?.bindings.some(points) ? { ...profile, bindings: profile.bindings.map((binding) => points(binding) ? { ...binding, command: { ...binding.command, cueId } as typeof binding.command } : binding) } : undefined;
-    return this.persist(after, undefined, signal, false, undefined, buttons);
-  }
+  /** Whether a button of some remote starts exactly this piece. The song that takes its place then keeps its identity. */
+  private onAButton(cueId: string): boolean { return this.snapshot.controllerProfiles.some((profile) => profile.bindings.some(({ command }) => 'cueId' in command && command.cueId === cueId)); }
   /** Making a recording leaves nothing behind when it fails or is called off. */
   private recording<T>(options: MixingOptions, work: (record: (mix: SongMix, media: Show['media']) => ReturnType<typeof recordMix>) => Promise<T>): Promise<T> {
     return this.serial(async () => {
@@ -281,7 +283,8 @@ class PersistentLibraryStore implements LibraryStore {
       return work((mix, media) => {
         if (mix.parts.length > MAX_MIX_PARTS) throw new Error('MIX_TOO_MANY');
         if (mixMs(mix, media) > MAX_MIX_MS) throw new Error('MIX_TOO_LONG');
-        cancelled(options.signal); return recordMix(files, mix, media, options);
+        // Long songs take a few seconds, and every page that waits for them can say what it waits for.
+        cancelled(options.signal); this.publish({ ...this.snapshot, mixing: true }); return recordMix(files, mix, media, options).finally(() => { const { mixing: _mixing, ...rest } = this.snapshot; this.publish(rest); });
       }).catch(async (error: unknown) => { await files.takeBack((checksum) => fileInUse(this.database(), checksum)); throw error; });
     });
   }
@@ -292,7 +295,7 @@ class PersistentLibraryStore implements LibraryStore {
     const names = order.map((id) => show.cues[id]?.name ?? ''); const numbered = numberedFiles(names);
     const titles = cueIds.map((id) => songTitle(show.cues[id]!.name, order.indexOf(id) + 1, numbered));
     const piece = combined(copyDocument(show), setId, cueIds, mix, asset, pieceName(titles, moreSongs(this.snapshot.settings.locale)), randomUUID);
-    await this.persistPiece(show, piece.show, piece.cueId, options.signal); return piece.cueId;
+    await this.persist(piece.show, undefined, options.signal); return piece.cueId;
   });
   saveMix = (showId: string, setId: string, cueId: string, mix: SongMix, options: MixingOptions & { readonly from?: Sounding } = {}): Promise<Show> => this.recording(options, async (record) => {
     const show = this.show(showId); const cue = audioCue(show, cueId); if (!cue?.mix) throw new Error('Combined song does not exist.');
@@ -300,9 +303,10 @@ class PersistentLibraryStore implements LibraryStore {
     const heard = alone || sameSound(recipe(cue, show.media), wanted, show.media) && cue.trimInMs === 0 && cue.trimOutMs === undefined;
     const asset = heard ? undefined : await record(wanted, show.media);
     await this.catchUp(); if (this.show(showId).revisionId !== show.revisionId) throw new Error('STALE_REVISION');
-    return this.persistPiece(show, remixed(copyDocument(show), setId, cueId, wanted, asset, randomUUID), cueId, options.signal);
+    const saved = await this.persist(remixed(copyDocument(show), setId, cueId, wanted, asset, randomUUID, this.onAButton(cueId)), undefined, options.signal);
+    if (asset) await this.superseded(show.media[cue.mediaAssetId]); return saved;
   });
-  takeApart = (showId: string, cueId: string): Promise<Show> => this.change(showId, (show) => takenApart(show, cueId, randomUUID).show);
+  takeApart = (showId: string, cueId: string): Promise<Show> => this.change(showId, (show) => takenApart(show, cueId, randomUUID, this.onAButton(cueId)).show);
   excerpt = async (showId: string, mix: SongMix, range: { readonly fromMs: number; readonly toMs: number }, options: MixingOptions = {}): Promise<MixExcerpt> => {
     requireIdleLibrary(); const show = this.show(showId); const files = new ExpoMediaFiles();
     const asset = await recordExcerpt(files, arranged(mix, show.media), show.media, range, options);

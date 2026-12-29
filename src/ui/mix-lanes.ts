@@ -1,5 +1,6 @@
 import type { Show, SongMix } from '../domain'
 import { partMs } from '../domain'
+import { rootOf } from '../library/mixing'
 
 export interface Block { readonly id: string; readonly startMs: number; readonly endMs: number; readonly lane: number }
 
@@ -30,6 +31,5 @@ export function settled(startMs: number, lengthMs: number, others: readonly Bloc
 
 /** The copies of one sound, in the order in which they play. */
 export function copiesOf(mix: SongMix, id: string): SongMix['parts'] {
-  const one = mix.parts.find((part) => part.song.id === id)?.song; if (!one) return []
-  return mix.parts.filter(({ song }) => song.name === one.name && song.mediaAssetId === one.mediaAssetId && song.trimInMs === one.trimInMs && song.trimOutMs === one.trimOutMs && (song.playbackRate ?? 1) === (one.playbackRate ?? 1))
+  const one = mix.parts.find((part) => part.song.id === id); return one ? mix.parts.filter((part) => rootOf(part) === rootOf(one)) : []
 }

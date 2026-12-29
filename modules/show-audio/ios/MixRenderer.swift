@@ -33,6 +33,7 @@ enum MixRenderer {
 
   static func progress(_ id: String) -> Double { lock.lock(); defer { lock.unlock() }; return jobs[id]?.share ?? 0 }
   static func cancel(_ id: String) { lock.lock(); stopped.insert(id); let job = jobs[id]; lock.unlock(); job?.cancel() }
+  static func cancelAll() { lock.lock(); let running = Array(jobs.values); lock.unlock(); running.forEach { $0.cancel() } }
   private static func folder() throws -> URL {
     try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("show-control-mix", isDirectory: true)
   }
@@ -77,15 +78,20 @@ enum MixRenderer {
     do {
       try decodeAll(Array(missing), decoded, sampleRate: sampleRate, channels: channels, job: job)
       if job.isCancelled { throw MixCancelled() }
+      // A compressed file is often some hundredths of a second shorter than it says. Its fade ends where its sound does, and a song that follows it without a pause begins there.
+      var earlier: Int64 = 0; var missingEnd: Int64 = 0
       let voices = items.indices.map { index -> MixVoice in
-        let item = items[index]; let start = frames(starts[index])
-        return MixVoice(pcm: decoded[sounds[index]]!, startFrame: start, frames: frames(starts[index] + lengths[index]) - start, gain: Float(min(1, max(0, number(item, "gain")))),
+        let item = items[index]; if item["follows"] as? Bool == true { earlier += missingEnd }
+        let planned = frames(starts[index]); let length = frames(starts[index] + lengths[index]) - planned; let start = max(0, planned - earlier); let pcm = decoded[sounds[index]]!
+        let size = (try? FileManager.default.attributesOfItem(atPath: pcm.path)[.size] as? NSNumber)?.int64Value; let short = size.map { length - $0 / Int64(channels * 2) } ?? 0
+        missingEnd = short >= 1 && short <= Int64(sampleRate) / 4 ? short : 0
+        return MixVoice(pcm: pcm, startFrame: start, frames: length - missingEnd, gain: Float(min(1, max(0, number(item, "gain")))),
           fadeInFrames: frames(Int64(number(item, "fadeInMs"))), fadeInCurve: MixCurve(named: item["fadeInCurve"] as? String ?? ""),
           fadeOutFrames: frames(Int64(number(item, "fadeOutMs"))), fadeOutCurve: MixCurve(named: item["fadeOutCurve"] as? String ?? ""))
       }
-      let decodedShare = job.frames
-      try PcmMixer.writeWav(voices, sampleRate: sampleRate, channels: channels, from: from, to: to, output: output, onFrames: { job.reach(decodedShare + $0) }, isCancelled: { job.isCancelled })
-      return ["durationMs": (to - from) * 1_000 / Int64(sampleRate), "bytes": (to - from) * Int64(channels) * 2 + 44, "sampleRate": sampleRate, "channels": channels]
+      let decodedShare = job.frames; let end = request["toMs"] != nil ? to : max(from + 1, voices.map { $0.startFrame + $0.frames }.max() ?? to)
+      try PcmMixer.writeWav(voices, sampleRate: sampleRate, channels: channels, from: from, to: end, output: output, onFrames: { job.reach(decodedShare + $0) }, isCancelled: { job.isCancelled })
+      return ["durationMs": (end - from) * 1_000 / Int64(sampleRate), "bytes": (end - from) * Int64(channels) * 2 + 44, "sampleRate": sampleRate, "channels": channels]
     } catch { try? FileManager.default.removeItem(at: output); throw error }
   }
 

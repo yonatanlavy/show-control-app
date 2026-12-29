@@ -30,6 +30,8 @@ export interface PlannedPart {
   readonly fadeInCurve: FadeCurve;
   readonly fadeOutMs: number;
   readonly fadeOutCurve: FadeCurve;
+  /** It begins the moment the part before it ends, also when that file turns out a little shorter than it says. */
+  readonly follows?: true;
 }
 
 /** How long a part sounds, at its own speed and between its own cuts. */
@@ -62,11 +64,10 @@ export function soundingJoins(mix: SongMix, media: Media): readonly MixJoin[] {
   });
 }
 
-/** Every part at its place: a row is laid out again from its first part, and a timeline begins with its first sound. */
+/** Every part at its place: a row is laid out again from its first part, and a timeline is in the order in which it is heard. */
 export function arranged(mix: SongMix, media: Media): SongMix {
   if (mix.layout === 'timeline') {
-    const first = Math.min(...mix.parts.map((part) => part.startMs));
-    const parts = mix.parts.map(({ song, startMs }) => ({ song, startMs: Math.max(0, Math.round(startMs - first)) }));
+    const parts = mix.parts.map(({ join: _join, ...part }) => ({ ...part, startMs: Math.max(0, Math.round(part.startMs)) }));
     return { layout: 'timeline', parts: parts.map((part, index) => ({ part, index })).sort((a, b) => a.part.startMs - b.part.startMs || a.index - b.index).map(({ part }) => part) };
   }
   const joins = soundingJoins(mix, media); let at = 0;
@@ -74,7 +75,7 @@ export function arranged(mix: SongMix, media: Media): SongMix {
     const startMs = at; const join = joins[index];
     at += partMs(part.song, media) - (join?.kind === 'crossfade' ? join.ms : 0);
     // The chosen length stays as it was chosen: it comes back when the songs get longer again.
-    return { song: part.song, startMs, ...(join ? { join: part.join ?? join } : {}) };
+    return { song: part.song, startMs, ...(part.copyOf ? { copyOf: part.copyOf } : {}), ...(part.own ? { own: part.own } : {}), ...(join ? { join: part.join ?? join } : {}) };
   }) };
 }
 
@@ -90,27 +91,40 @@ function lastPart(mix: SongMix, media: Media): number {
   const end = (part: MixPart) => part.startMs + partMs(part.song, media);
   return mix.parts.reduce((last, part, index) => end(part) > end(mix.parts[last]!) ? index : last, 0);
 }
+/**
+ * Whether something else is heard while the first part still fades in, or while the last one fades out. A fade of the
+ * finished song would then fade that too, so it goes into the recording instead, where it is only on its own part.
+ */
+export function sharedEdges(mix: SongMix, media: Media): { readonly start: boolean; readonly end: boolean } {
+  const end = (part: MixPart) => part.startMs + partMs(part.song, media);
+  const first = mix.parts[firstPart(mix)]!; const last = mix.parts[lastPart(mix, media)]!;
+  return {
+    start: first.startMs > 0 || mix.parts.some((part) => part !== first && part.startMs < first.startMs + Math.min(first.song.fadeInMs, partMs(first.song, media))),
+    end: mix.parts.some((part) => part !== last && end(part) > end(last) - Math.min(last.song.fadeOutMs, partMs(last.song, media))),
+  };
+}
 /** The very beginning and the very end are the finished song's own fades, where the performer can change them like any song's. */
 export function outerFades(mix: SongMix, media: Media): Pick<AudioCue, 'fadeInMs' | 'fadeOutMs' | 'fadeCurve'> {
   const last = mix.parts[lastPart(mix, media)]!.song;
-  return { fadeInMs: mix.parts[firstPart(mix)]!.song.fadeInMs, fadeOutMs: last.fadeOutMs, fadeCurve: last.fadeCurve };
+  return { fadeInMs: sharedEdges(mix, media).start ? 0 : mix.parts[firstPart(mix)]!.song.fadeInMs, fadeOutMs: last.fadeOutMs, fadeCurve: last.fadeCurve };
 }
 
 /** Exactly what is played into the recording. `mix` has to be `arranged`. */
 export function mixPlan(mix: SongMix, media: Media): readonly PlannedPart[] {
   const level = mixLevel(mix); const joins = mix.layout === 'row' ? soundingJoins(mix, media) : [];
-  const first = firstPart(mix); const last = lastPart(mix, media);
+  const first = firstPart(mix); const last = lastPart(mix, media); const shared = sharedEdges(mix, media);
   return mix.parts.map(({ song, startMs }, index): PlannedPart => {
     const lengthMs = partMs(song, media); const before = joins[index - 1]; const after = joins[index];
-    const fadeIn = index === first ? { ms: 0, curve: song.fadeCurve }
+    const fadeIn = index === first ? { ms: shared.start ? song.fadeInMs : 0, curve: song.fadeCurve }
       : mix.layout === 'timeline' || before?.kind === 'fade' ? { ms: song.fadeInMs, curve: song.fadeCurve }
         : before?.kind === 'crossfade' ? { ms: before.ms, curve: 'equalPower' as const } : { ms: SEAM_MS, curve: 'linear' as const };
-    const fadeOut = index === last ? { ms: 0, curve: song.fadeCurve }
+    const fadeOut = index === last ? { ms: shared.end ? song.fadeOutMs : 0, curve: song.fadeCurve }
       : mix.layout === 'timeline' ? { ms: song.fadeOutMs, curve: song.fadeCurve }
         : after?.kind === 'crossfade' ? { ms: after.ms, curve: 'equalPower' as const } : after?.kind === 'fade' ? { ms: after.ms, curve: 'smooth' as const } : { ms: SEAM_MS, curve: 'linear' as const };
     return {
       mediaAssetId: song.mediaAssetId, trimInMs: song.trimInMs, trimOutMs: song.trimOutMs ?? media[song.mediaAssetId]!.durationMs, playbackRate: song.playbackRate ?? 1,
       gainDb: song.gainDb - level, startMs, lengthMs,
+      ...(before?.kind === 'cut' ? { follows: true } : {}),
       fadeInMs: Math.min(fadeIn.ms, lengthMs), fadeInCurve: fadeIn.curve, fadeOutMs: Math.min(fadeOut.ms, lengthMs), fadeOutCurve: fadeOut.curve,
     };
   });
@@ -125,19 +139,20 @@ export function sameSound(a: SongMix, b: SongMix, media: Media): boolean {
 export function onTimeline(mix: SongMix, media: Media): SongMix {
   if (mix.layout === 'timeline') return mix;
   const row = arranged(mix, media); const plan = mixPlan(row, media); const last = row.parts.length - 1;
-  return arranged({ layout: 'timeline', parts: row.parts.map(({ song, startMs }, index) => {
-    const part = plan[index]!; const inner = part.fadeInCurve === 'equalPower' || part.fadeOutCurve === 'equalPower';
-    return { startMs, song: { ...song, fadeCurve: inner ? 'equalPower' : song.fadeCurve, fadeInMs: index === 0 ? song.fadeInMs : part.fadeInMs, fadeOutMs: index === last ? song.fadeOutMs : part.fadeOutMs } };
+  return arranged({ layout: 'timeline', parts: row.parts.map(({ join: _join, ...part }, index): MixPart => {
+    const { song } = part; const played = plan[index]!; const inner = played.fadeInCurve === 'equalPower' || played.fadeOutCurve === 'equalPower';
+    return { ...part, own: part.own ?? { fadeInMs: song.fadeInMs, fadeOutMs: song.fadeOutMs, fadeCurve: song.fadeCurve },
+      song: { ...song, fadeCurve: inner ? 'equalPower' : song.fadeCurve, fadeInMs: index === 0 ? song.fadeInMs : played.fadeInMs, fadeOutMs: index === last ? song.fadeOutMs : played.fadeOutMs } };
   }) }, media);
 }
 /** Back into a row, in the order in which the parts begin. Where two overlapped, that becomes their crossfade. */
 export function inARow(mix: SongMix, media: Media): SongMix {
   if (mix.layout === 'row') return mix;
   const { parts } = arranged(mix, media);
-  return arranged({ layout: 'row', parts: parts.map(({ song, startMs }, index): MixPart => {
-    const next = parts[index + 1]; if (!next) return { song, startMs };
+  return arranged({ layout: 'row', parts: parts.map(({ own, ...part }, index): MixPart => {
+    const { song, startMs } = part; const next = parts[index + 1]; const kept: MixPart = { ...part, song: { ...song, ...own } }; if (!next) return kept;
     const overlap = startMs + partMs(song, media) - next.startMs;
-    return { song, startMs, join: overlap >= 100 ? { kind: 'crossfade', ms: Math.min(overlap, LONGEST_JOIN_MS) } : song.fadeOutMs >= 100 ? { kind: 'fade', ms: Math.min(song.fadeOutMs, LONGEST_JOIN_MS) } : { kind: 'cut' } };
+    return { ...kept, join: overlap >= 100 ? { kind: 'crossfade', ms: Math.min(overlap, LONGEST_JOIN_MS) } : song.fadeOutMs >= 100 ? { kind: 'fade', ms: Math.min(song.fadeOutMs, LONGEST_JOIN_MS) } : { kind: 'cut' } };
   }) }, media);
 }
 

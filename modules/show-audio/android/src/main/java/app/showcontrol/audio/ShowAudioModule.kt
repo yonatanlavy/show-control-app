@@ -48,6 +48,8 @@ class ShowAudioModule : Module() {
         return@AsyncFunction
       }
 
+      // A recording that was still being made belongs to a page that is gone. The show gets the whole phone.
+      MixRenderer.cancelAll()
       ShowAudioRuntime.prepare(
         context = context,
         snapshotJson = snapshotJson,

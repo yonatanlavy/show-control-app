@@ -44,6 +44,8 @@ private final class Voice {
   let fadeOutMs: Double
   let fadeCurve: String
   let endBehavior: String
+  /// A combined song whose last fade is in its recording. Its own fade is then only for leaving early.
+  let endsAsRecorded: Bool
   let suppressAutoFollow: Bool
   let mainTransport: Bool
   let belongsToMainSequence: Bool
@@ -81,6 +83,7 @@ private final class Voice {
     belongsToMainSequence: Bool,
     baseGainDb: Float,
     playbackRate: Double = 1,
+    endsAsRecorded: Bool = false,
     rootEpoch: Int? = nil
   ) {
     self.cueId = cueId
@@ -98,6 +101,7 @@ private final class Voice {
     self.belongsToMainSequence = belongsToMainSequence
     self.baseGainDb = baseGainDb
     self.playbackRate = playbackRate
+    self.endsAsRecorded = endsAsRecorded
     self.rootEpoch = rootEpoch
   }
 }
@@ -293,6 +297,8 @@ public final class ShowAudioModule: Module {
     Events("onEngineEvent")
 
     AsyncFunction("prepare") { (snapshotJson: String) in
+      // A recording that was still being made belongs to a page that is gone. The show gets the whole phone.
+      MixRenderer.cancelAll()
       let preparation = NativeRemoteCoordinator.beginPreparation()
       defer { NativeRemoteCoordinator.endPreparation(preparation) }
       try self.commandQueue.sync {
@@ -1504,6 +1510,7 @@ public final class ShowAudioModule: Module {
         belongsToMainSequence: mainSequence ?? mainTransport,
         baseGainDb: baseGainDb,
         playbackRate: rate,
+        endsAsRecorded: cue["endsAsRecorded"] as? Bool ?? false,
         rootEpoch: rootEpoch
       )
       voices[voice.id] = voice
@@ -1608,7 +1615,7 @@ public final class ShowAudioModule: Module {
     _ voice: Voice,
     startingFrame: AVAudioFramePosition
   ) {
-    guard !paused, voice.endBehavior != "loop", voice.fadeOutMs > 0 else { return }
+    guard !paused, voice.endBehavior != "loop", !voice.endsAsRecorded, voice.fadeOutMs > 0 else { return }
     if let active = voice.envelope, active.to < active.from { return }
     let sampleRate = voice.file.processingFormat.sampleRate
     let outputRate = engine.outputNode.outputFormat(forBus: 0).sampleRate
@@ -1949,7 +1956,7 @@ public final class ShowAudioModule: Module {
 
   /// The level a song has reached in its own fade-out. That fade is planned once and then only rendered, so the gain unit cannot tell; the place in the song can.
   private func ownFadeLevel(_ voice: Voice) -> Float {
-    guard voice.endBehavior != "loop", voice.fadeOutMs > 0 else { return 1 }
+    guard voice.endBehavior != "loop", !voice.endsAsRecorded, voice.fadeOutMs > 0 else { return 1 }
     let song = Double(voice.trimEndFrame - voice.trimStartFrame) / voice.file.processingFormat.sampleRate
     let progress = ownFadeProgress(left: (song - placeMs(voice) / 1_000) / voice.playbackRate, fade: min(voice.fadeOutMs / 1_000, song / voice.playbackRate))
     return 1 - shapedProgress(progress, curve: voice.fadeCurve, fadingDown: true)
