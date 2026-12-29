@@ -32,11 +32,11 @@ The price is storage and a short wait after a change:
 | --- | --- |
 | A combined song on the phone | about 10 MB for each minute in stereo |
 | While it is being made or changed | the same again for its sounds, in the cache; freed when the editor closes |
-| Three songs of about five minutes, first time | 8.6 s |
-| The same after one join was changed | 1.2 s |
-| Playing one change | 30 to 45 ms until it is ready |
+| Three songs of four minutes, first time | 8.9 s |
+| The same after one join was changed | 1.3 s |
+| Playing one change | 28 to 52 ms until it is ready |
 
-The times are from an Android 15 emulator on a build server, one run each. A real phone will differ.
+The times are from an Android 15 emulator on a build server, the middle one of three runs. A real phone will differ.
 
 ## Rules that keep a show safe
 
@@ -59,5 +59,6 @@ The times are from an Android 15 emulator on a build server, one run each. A rea
 ## Checked, and not checked
 
 - **By tests:** the arithmetic of rows and timelines, joining, changing and taking apart, saving, undo, backup and restore, the screens, and the mixer of both platforms against the same numbers (`tests/domain/mix.test.ts`, `tests/domain/mixing.test.ts`, `tests/storage/combined-songs.test.ts`, `src/ui/__tests__/combine-songs.test.tsx`, `tests/native/mix-source-regression.mjs`).
-@@RESULTS@@
-- **Not checked:** how the joins sound to an ear, a real phone in a hand, and an iPhone's real sound. On iPhone a sound with a changed speed may begin a few hundredths of a second late, because the system's speed changer has a delay that has not been measured yet.
+- **By measuring, Android:** the production `MixRenderer` made twelve recordings on the emulator, from MP3, M4A, FLAC and WAV files whose every moment can be calculated. Each song sat at its place within half a millisecond over twelve minutes (1.5 ms where the speed was changed). Every level along crossfades and fades was within 0.7 % of full level. One song straight after another left no hole (0.3 ms at most), also after an MP3. An untouched song came out bit for bit the same, and "hear this change" was the same sound as the finished song. A cancel left no file.
+- **By measuring, iPhone:** the production `MixRenderer.swift` made the same twelve on a Mac, with the sound classes that an iPhone has. The places, the straight change, the untouched song and the cancel came out the same. A sound that was slowed down to 0.8 sat 30 ms early at its middle; sped up to 1.25 it was exact.
+- **Not checked:** how the joins sound to an ear, a real phone in a hand, and an iPhone's own hardware.
