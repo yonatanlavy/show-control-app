@@ -1,0 +1,121 @@
+name: Try combined songs
+
+# Only for this helper branch: compiles the native code and measures the recordings it makes. Nothing is published.
+on:
+  push:
+    branches: ['try/combine']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: try-combine
+  cancel-in-progress: true
+
+jobs:
+  sounds:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null && bash try-mix/fixtures.sh sounds
+      - uses: actions/upload-artifact@v4
+        with: { name: sounds, path: sounds, retention-days: 1 }
+  iphone-sound:
+    needs: sounds
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: sounds, path: sounds }
+      - run: node tests/native/mix-source-regression.mjs --swift --no-kotlin
+      - run: |
+          mkdir -p made && node try-mix/cases.mjs cases.json
+          swiftc -O -o mix modules/show-audio/ios/PcmMixer.swift modules/show-audio/ios/MixRenderer.swift try-mix/main.swift
+          ./mix sounds made cases.json; cat made/log.txt; node try-mix/judge.mjs made sounds
+  android-sound:
+    needs: sounds
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/download-artifact@v4
+        with: { name: sounds, path: try-mix/android/src/main/assets/sounds }
+      - name: Build
+        run: |
+          node try-mix/cases.mjs try-mix/android/src/main/assets/cases.json
+          cp modules/show-audio/android/src/main/java/app/showcontrol/audio/{MixRenderer,PcmMixer,AudioFileTools}.kt try-mix/android/src/main/java/app/showcontrol/audio/
+          cd try-mix/android && gradle --no-daemon --console=plain assembleRelease lintRelease 2>&1 | tail -40; ls -l build/outputs/apk/release
+      - name: Start an Android phone
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          "$sdk/sdkmanager" --install "emulator" "platform-tools" "system-images;android-35;default;x86_64" < /dev/null | grep -v "=\]" | tail -5
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$sdk/avdmanager" create avd -n phone -k "system-images;android-35;default;x86_64" -d pixel_6 > /dev/null
+          echo "disk.dataPartition.size=6G" >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -memory 4096 -cores 4 > emulator.log 2>&1 &
+          timeout 150 "$ANDROID_HOME/platform-tools/adb" wait-for-device || { tail -40 emulator.log; exit 1; }
+          for i in $(seq 1 120); do [ "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done
+      - name: Make and measure
+        run: |
+          adb root || true; adb wait-for-device; adb install -r try-mix/android/build/outputs/apk/release/*.apk
+          adb logcat -c; adb shell am start -W -n app.showcontrol.mixtry/app.showcontrol.audio.MixActivity
+          for i in $(seq 1 200); do adb logcat -d -s MIXTRY:* | grep -qE "FINISHED|BROKEN" && break; sleep 2; done
+          adb logcat -d -s MIXTRY:* AndroidRuntime:E | tail -40
+          mkdir -p made && adb pull /data/data/app.showcontrol.mixtry/files/out/. made > /dev/null; ls -l made; cat made/log.txt
+          node try-mix/judge.mjs made try-mix/android/src/main/assets/sounds
+  android-app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env: { NODE_ENV: production, EXPO_NO_DOTENV: '1', EXPO_NO_TELEMETRY: '1', SHOW_CONTROL_INCLUDE_MUSIC: '0' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.13.0 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - env: { NODE_ENV: development }
+        run: |
+          npm install --global corepack@latest && corepack enable && corepack prepare pnpm@11.16.0 --activate
+          pnpm install --frozen-lockfile
+      - run: npx expo prebuild --platform android --no-install
+      - name: Compile and lint the sound engine
+        working-directory: android
+        run: |
+          ./gradlew projects --console=plain --no-daemon | grep -i show
+          ./gradlew :show-audio:compileReleaseKotlin :show-audio:lintRelease --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g" 2>&1 | tail -60; exit ${PIPESTATUS[0]}
+  iphone-app:
+    runs-on: macos-26
+    timeout-minutes: 120
+    env: { NODE_ENV: production, EXPO_NO_DOTENV: '1', EXPO_NO_TELEMETRY: '1', SHOW_CONTROL_INCLUDE_MUSIC: '0' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.13.0 }
+      - env: { NODE_ENV: development }
+        run: |
+          npm install --global corepack@latest && corepack enable && corepack prepare pnpm@11.16.0 --activate
+          pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        id: speech
+        with: { path: modules/show-voice/vendor, key: speech-d1be6fde11ac }
+      - run: node scripts/prepare-whisper.mjs --ios > whisper.log 2>&1 || { tail -60 whisper.log; exit 1; }
+      - uses: actions/cache/save@v4
+        if: steps.speech.outputs.cache-hit != 'true'
+        with: { path: modules/show-voice/vendor, key: speech-d1be6fde11ac }
+      - run: |
+          npx expo prebuild --platform ios --no-install
+          cd ios && pod install
+      - name: Compile
+        working-directory: ios
+        run: |
+          set -o pipefail
+          workspace=$(ls -d *.xcworkspace)
+          xcodebuild -workspace "$workspace" -scheme "${workspace%.xcworkspace}" -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -derivedDataPath build COMPILER_INDEX_STORE_ENABLE=NO -IDEBuildingContinueBuildingAfterErrors=YES > ../xcode.log 2>&1 || { grep -E "error:|fatal error|BUILD FAILED" ../xcode.log | sort -u | head -80; exit 1; }
+          tail -3 ../xcode.log; grep -E "warning:" ../xcode.log | grep "modules/show" | sort -u | head -40

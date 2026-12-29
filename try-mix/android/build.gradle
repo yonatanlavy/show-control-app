@@ -1,0 +1,11 @@
+plugins { id 'com.android.application' version '8.12.0'; id 'org.jetbrains.kotlin.android' version '2.1.20' }
+android {
+  namespace 'app.showcontrol.audio'; compileSdk 36
+  defaultConfig { applicationId 'app.showcontrol.mixtry'; minSdk 24; targetSdk 36; versionCode 1; versionName '1' }
+  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+  kotlinOptions { jvmTarget = '17' }
+  androidResources { noCompress 'mp3', 'm4a', 'wav', 'flac' }
+  buildTypes { release { signingConfig signingConfigs.debug } }
+  lint { abortOnError true; warningsAsErrors true; checkReleaseBuilds false; checkOnly 'UnsafeOptInUsageError', 'NewApi', 'UsableSpace', 'WrongConstant' }
+}
+dependencies { implementation 'androidx.media3:media3-common:1.10.1'; implementation 'androidx.media3:media3-exoplayer:1.10.1'; implementation 'androidx.core:core-ktx:1.16.0' }
