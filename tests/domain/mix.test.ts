@@ -44,9 +44,9 @@ describe('songs in a row', () => {
 
 describe('sounds on a timeline', () => {
   const hit = (id: string, startMs: number) => ({ song: song(id, { mediaAssetId: 'short', trimOutMs: 400, fadeInMs: 0, fadeOutMs: 40 }), startMs })
-  it('plays one sound several times at its own places, beginning with the first', () => {
+  it('plays one sound several times at its own places, with the silence that was left before the first', () => {
     const mix = arranged({ layout: 'timeline', parts: [hit('c', 3000), hit('a', 1000), hit('b', 2000)] }, sounds)
-    expect(mix.parts.map((part) => [part.song.id, part.startMs])).toEqual([['a', 0], ['b', 1000], ['c', 2000]]); expect(mixMs(mix, sounds)).toBe(2400)
+    expect(mix.parts.map((part) => [part.song.id, part.startMs])).toEqual([['a', 1000], ['b', 2000], ['c', 3000]]); expect(mixMs(mix, sounds)).toBe(3400)
     expect(mixPlan(mix, sounds).map((part) => part.fadeOutMs)).toEqual([40, 40, 0])
   })
   it('sounds the same after changing from a row to a timeline and back, until something is moved', () => {

@@ -120,7 +120,7 @@ function renamed(show: Show, from: Id, to: (use: 'first' | 'last') => Id): Show 
   return { ...show, cues, ...(voiceRules ? { voiceRules } : {}) };
 }
 /** Recordings of earlier versions of a piece are not named any more. Songs the performer added always stay on record. */
-function withoutOldRecordings(show: Show): Show {
+export function withoutOldRecordings(show: Show): Show {
   const used = new Set(Object.values(show.cues).flatMap((cue) => cue.type === 'audio' ? [cue.mediaAssetId, ...(cue.mix?.parts ?? []).map((part) => part.song.mediaAssetId)] : []));
   return { ...show, media: Object.fromEntries(Object.entries(show.media).filter(([key]) => used.has(key) || !key.startsWith(MIX_ASSET))) };
 }
