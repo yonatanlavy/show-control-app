@@ -45,6 +45,30 @@ export interface AudioCue extends CueBase {
   readonly crossfadeMs?: number;
   readonly artworkAssetId?: Id;
   readonly visualAssetId?: Id;
+  /** Several sounds that were put together into this one. `mediaAssetId` is the finished recording, always made from exactly these parts. */
+  readonly mix?: SongMix;
+}
+
+/** What happens where one sound hands over to the next: both at once, one after the other in silence, or at once without a fade. */
+export type MixJoin =
+  | { readonly kind: 'crossfade' | 'fade'; readonly ms: number }
+  | { readonly kind: 'cut' };
+
+/** A song inside another one. It never holds a combined song itself. */
+export type MixSong = Omit<AudioCue, 'mix'>;
+
+export interface MixPart {
+  /** The song with its own cuts, volume and speed. Taking the combined song apart gives it back. */
+  readonly song: MixSong;
+  /** Where it begins in the combined song. In a row this follows from the parts before it. */
+  readonly startMs: number;
+  /** How it hands over to the next part. Only a row has joins; on a timeline every part has its own place and fades. */
+  readonly join?: MixJoin;
+}
+
+export interface SongMix {
+  readonly layout: 'row' | 'timeline';
+  readonly parts: readonly MixPart[];
 }
 
 export interface VisualAsset {
@@ -174,4 +198,8 @@ export interface RunSnapshot {
   readonly visualAssets?: Readonly<Record<Id, VisualAsset>>;
   readonly fallbackVisualAssetId?: Id;
   readonly voiceRules?: readonly VoiceRule[];
+  /** What is inside a combined song and where it begins, for the stage to read out. The sound itself is one ordinary recording. */
+  readonly mixParts?: Readonly<Record<Id, readonly MixMark[]>>;
 }
+
+export interface MixMark { readonly name: string; readonly startMs: number }

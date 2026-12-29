@@ -33,6 +33,14 @@ export function copiedLibraryName(name: string, suffix = ' copy', maxLength = LI
 const copyWord: Readonly<Record<AppLocale, string>> = { en: 'copy', he: 'עותק', es: 'copia', fr: 'copie', de: 'Kopie', it: 'copia', pt: 'cópia', ru: 'копия', ja: 'コピー', ar: 'نسخة' };
 export const copySuffix = (locale: AppLocale): string => ` ${copyWord[locale]}`;
 
+/** The name of a combined song whose songs do not all fit: it is saved in the show and read out loud, like a copy's. */
+const andMore: Readonly<Record<AppLocale, (first: string, count: number) => string>> = {
+  en: (first, count) => `${first} + ${count} more`, he: (first, count) => `${first} ועוד ${count}`, es: (first, count) => `${first} y ${count} más`, fr: (first, count) => `${first} et ${count} autres`,
+  de: (first, count) => `${first} und ${count} weitere`, it: (first, count) => `${first} e altri ${count}`, pt: (first, count) => `${first} e mais ${count}`, ru: (first, count) => `${first} и ещё ${count}`,
+  ja: (first, count) => `${first} ほか${count}曲`, ar: (first, count) => `${first} و${count} أخرى`,
+};
+export const moreSongs = (locale: AppLocale) => andMore[locale];
+
 /** The same name, with a number behind it when another show, playlist or song already has it. */
 export function freeName(name: string, taken: readonly string[], maxLength = LIBRARY_NAME_MAX_LENGTH): string {
   let free = name;

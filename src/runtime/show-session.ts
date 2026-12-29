@@ -208,7 +208,7 @@ function restoredSnapshot(json: string): { snapshot: RunSnapshot; purpose: Sessi
   validateLocalShow(show, raw.controllerProfile ? [raw.controllerProfile] : []);
   const compiled = compileRunSnapshot(show, raw.setId, raw.controllerProfile ? [raw.controllerProfile] : []);
   if (!compiled.ok || Object.keys(compiled.snapshot.cues).length !== Object.keys(cues).length) throw new Error('Native snapshot cannot be compiled exactly');
-  return { snapshot: compiled.snapshot, purpose };
+  return { snapshot: raw.mixParts ? { ...compiled.snapshot, mixParts: raw.mixParts } : compiled.snapshot, purpose };
 }
 
 function validateRestoredState(value: PreparedNativeSession, snapshot: RunSnapshot, purpose: SessionPurpose): void {

@@ -156,8 +156,14 @@ export class ExpoMediaFiles implements MediaImportPort {
     return asset;
   }
   private handOut(uri: string): void { handedOut.set(uri, (handedOut.get(uri) ?? 0) + 1); }
-  async commit(stagedUri: string, managedName: string): Promise<MediaCommitResult> {
-    const committed = await this.promote(stagedUri, managedName);
+  /** A place in staging for a file that the phone writes itself. It is swept like any other that was left behind. */
+  reserve(): string {
+    ensureLibraryDirectories();
+    const uri = new File(libraryDirectory(), 'staging', `${randomUUID()}.stage`).uri; activeStaging.add(uri); return uri;
+  }
+  /** `written` by the app itself into staging: it needs no second copy, only its lasting name. */
+  async commit(stagedUri: string, managedName: string, written = false): Promise<MediaCommitResult> {
+    const committed = await this.promote(stagedUri, managedName, written);
     this.handOut(committed.uri); if (committed.created) this.added.set(committed.uri, committed.checksumSha256);
     return committed;
   }
@@ -169,21 +175,21 @@ export class ExpoMediaFiles implements MediaImportPort {
     } catch { /* A leftover costs room, never a show. The job's own error is the one to report. */ }
     this.added.clear();
   }
-  private async promote(stagedUri: string, managedName: string): Promise<MediaCommitResult> {
+  private async promote(stagedUri: string, managedName: string, written: boolean): Promise<MediaCommitResult> {
     if (!/^(media|visuals)\/[a-f0-9]{64}\.[a-z0-9]{1,8}$/.test(managedName)) throw new Error('Managed file name is invalid.');
     const source = new File(stagedUri); const bytes = source.size; const checksum = this.measured.get(stagedUri) ?? await this.sha256(stagedUri);
     if (managedName.split('/')[1]?.split('.')[0] !== checksum) throw new Error('Managed file checksum does not match its name.');
     const target = new File(libraryDirectory(), managedName);
     const verified = async () => target.exists && target.size === bytes && await this.sha256(target.uri) === checksum;
     if (await verified()) return { uri: target.uri, bytes, checksumSha256: checksum, managedName, created: false, ownership: 'app-owned' };
-    this.commitGuard?.(); requireFreeSpace(bytes);
-    const pendingUri = new File(libraryDirectory(), 'staging', `${randomUUID()}.stage`).uri;
+    this.commitGuard?.(); requireFreeSpace(written ? 0 : bytes);
+    const pendingUri = written ? stagedUri : new File(libraryDirectory(), 'staging', `${randomUUID()}.stage`).uri;
     const pending = new File(pendingUri); activeStaging.add(pendingUri);
     try {
       // Never expose a partial checksum-named file. Copy and verify first, then
       // rename on the same volume. A failed copy is safe to retry immediately.
-      await source.copy(pending);
-      if (pending.size !== bytes || await this.sha256(pendingUri) !== checksum) throw new Error('The managed copy failed integrity verification.');
+      if (!written) await source.copy(pending);
+      if (!written && (pending.size !== bytes || await this.sha256(pendingUri) !== checksum)) throw new Error('The managed copy failed integrity verification.');
       return await serializeCanonicalPromotion<MediaCommitResult>(target.uri, async () => {
         this.commitGuard?.();
         // Recheck inside a per-path lease. Two completed copies must never both
@@ -224,6 +230,14 @@ export class ExpoMediaFiles implements MediaImportPort {
     if (!uri.startsWith(stagingPrefix) || !new RegExp(`^${uuid}\\.stage$`).test(uri.slice(stagingPrefix.length))) throw new Error('Only staged files may be removed by import cleanup.');
     try { const file = new File(uri); if (file.exists) file.delete(); } finally { activeStaging.delete(uri); this.measured.delete(uri); }
   }
+}
+/** Whether the library still holds the file of this recording. */
+export function mediaKept(asset: Pick<MediaAsset, 'localUri' | 'bytes'>): boolean { const file = new File(asset.localUri); return file.exists && file.size === asset.bytes; }
+/** Removes a recording that no show names any more. Never one that a job in this run of the app has in its hands. */
+export function removeUnused(asset: Pick<MediaAsset, 'localUri' | 'checksumSha256'>): boolean {
+  const prefix = new Directory(libraryDirectory(), 'media').uri.replace(/\/$/, '') + '/';
+  if (handedOut.has(asset.localUri) || asset.localUri !== `${prefix}${asset.checksumSha256}.wav`) return false;
+  const file = new File(asset.localUri); if (file.exists) file.delete(); return true;
 }
 export function fileReader(file: File): ZipReader {
   const size = file.size;

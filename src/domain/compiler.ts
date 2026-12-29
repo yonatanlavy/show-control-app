@@ -4,6 +4,7 @@ import type {
   CueSelector,
   Id,
   MediaAsset,
+  MixMark,
   ResolvedCue,
   RunSnapshot,
   Show,
@@ -337,13 +338,17 @@ export function compileRunSnapshot(show: Show, setId: Id, profiles: readonly Con
     }
   }
 
-  const cues: Record<Id, ResolvedCue> = {};
+  const cues: Record<Id, ResolvedCue> = {}; const mixParts: Record<Id, readonly MixMark[]> = {};
   for (const id of reachableIds) {
     const cue = own(show.cues, id);
     if (!cue) continue;
     issues.push(...validateCue(cue, id, show, reachableIds));
     const mediaAsset = cue.type === 'audio' ? own(show.media, cue.mediaAssetId) : undefined;
-    cues[id] = cue.type === 'audio' && mediaAsset ? { ...cue, mediaAsset } : cue;
+    // On stage a combined song is one recording. How it was made stays in the show; only the names inside it are read out.
+    if (cue.type === 'audio' && cue.mix) {
+      const { mix, ...song } = cue; cues[id] = mediaAsset ? { ...song, mediaAsset } : song;
+      mixParts[id] = mix.parts.map((part) => ({ name: part.song.name, startMs: part.startMs }));
+    } else cues[id] = cue.type === 'audio' && mediaAsset ? { ...cue, mediaAsset } : cue;
   }
 
   const controllerProfile = profiles.find((profile) => profile.id === show.controllerProfileId);
@@ -386,6 +391,7 @@ export function compileRunSnapshot(show: Show, setId: Id, profiles: readonly Con
       (rule.action.type !== 'PLAY' || set.cueOrder.includes(rule.action.cueId))) } : {}),
     ...(show.fallbackVisualAssetId ? { fallbackVisualAssetId: show.fallbackVisualAssetId } : {}),
     ...(controllerProfile ? { controllerProfile } : {}),
+    ...(Object.keys(mixParts).length ? { mixParts } : {}),
   };
   return { ok: true, snapshot: deepFreeze(cloneJson(snapshot)) };
 }

@@ -13,19 +13,23 @@ import kotlin.math.max
 
 /** Bounded streaming inspection, hashing and PCM peak extraction. No media leaves the device. */
 internal object AudioFileTools {
-  private fun file(context: Context, uri: String): File {
+  private fun owned(context: Context, uri: String): File {
     val parsed = uri.toUri()
     require(parsed.scheme == "file") { "A local file is required." }
     require(parsed.authority.isNullOrEmpty() || parsed.authority == "localhost") { "Remote file authorities are not local media." }
     val file = File(requireNotNull(parsed.path)).canonicalFile
-    require(file.isFile && listOf(context.filesDir, context.cacheDir).any { file.path.startsWith(it.canonicalPath + File.separator) }) { "Media must be app owned." }
+    require(listOf(context.filesDir, context.cacheDir).any { file.path.startsWith(it.canonicalPath + File.separator) }) { "Media must be app owned." }
     return file
   }
+  fun file(context: Context, uri: String): File = owned(context, uri).also { require(it.isFile) { "Media must be app owned." } }
+  /** A place inside the app's own storage where nothing is yet, so making a file can never replace one. */
+  fun newFile(context: Context, uri: String): File = owned(context, uri).also { require(!it.exists() && it.parentFile?.isDirectory == true) { "The new file needs a free place in app-owned storage." } }
 
-  private fun extractor(context: Context, uri: String): Pair<MediaExtractor, MediaFormat> {
+  private fun extractor(context: Context, uri: String): Pair<MediaExtractor, MediaFormat> = open(file(context, uri))
+  fun open(file: File): Pair<MediaExtractor, MediaFormat> {
     val extractor = MediaExtractor()
     try {
-      extractor.setDataSource(file(context, uri).path)
+      extractor.setDataSource(file.path)
       val track = (0 until extractor.trackCount).firstOrNull { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true } ?: error("No decodable audio track.")
       val format = extractor.getTrackFormat(track)
       extractor.selectTrack(track)

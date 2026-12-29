@@ -20,6 +20,8 @@ export const phone = {
   /** Let something else happen while a file is being copied or moved. */
   during: async (_step: string): Promise<void> => undefined,
   probe: { durationMs: 30_000, codec: 'pcm', channels: 1, sampleRate: 44_100 },
+  /** Every recording of a combined song that was asked for, and those that were called off. */
+  mixes: [] as MixJob[], stopped: new Set<string>(),
 }
 const path = (uri: string) => fileURLToPath(uri)
 const joined = (parts: readonly (string | { uri: string })[]) => parts.map((part) => typeof part === 'string' ? part : part.uri).reduce((base, part) => `${base.replace(/\/$/, '')}/${part}`, '').slice(1)
@@ -87,15 +89,26 @@ export const sqlite = () => ({
   backupDatabaseAsync: ({ destDatabase }: { destDatabase: { execAsync(sql: string): Promise<void> } }) => phone.backup(destDatabase),
   deleteDatabaseAsync: async (name: string, directory: string) => { fs.unlinkSync(join(path(directory), name)) },
 })
+interface MixJob { jobId: string; outputUri: string; fromMs?: number; toMs?: number; parts: { uri: string; startMs: number; lengthMs: number }[] }
 export const audio = () => ({ __esModule: true, default: {
-  probeMedia: async () => phone.probe,
+  probeMedia: async (uri: string) => { const made = /^MIX (\d+)\n/.exec(fs.readFileSync(path(uri), 'latin1').slice(0, 40)); return made ? { durationMs: Number(made[1]), codec: 'audio/raw', channels: 2, sampleRate: 48_000 } : phone.probe },
+  /** The recording says what was asked for, so the same songs give the same file and any other mix another one. */
+  renderMix: async (job: MixJob) => {
+    phone.mixes.push(job); await phone.during('mix'); phone.fail('mix', job.outputUri); if (phone.stopped.has(job.jobId)) throw new Error('MIX_CANCELLED')
+    if (job.parts.some((part) => !fs.existsSync(path(part.uri)))) throw new Error('A part is missing.')
+    const end = Math.max(...job.parts.map((part) => part.startMs + part.lengthMs)); const durationMs = Math.min(end, job.toMs ?? end) - (job.fromMs ?? 0)
+    fs.writeFileSync(path(job.outputUri), `MIX ${durationMs}\n${JSON.stringify({ ...job, jobId: '', outputUri: '' })}`); return { durationMs, bytes: fs.statSync(path(job.outputUri)).size, channels: 2, sampleRate: 48_000 }
+  },
+  mixProgress: async () => 0.5,
+  cancelMix: async (jobId: string) => { phone.stopped.add(jobId) },
+  releaseMixes: async () => true,
   sha256File: async (uri: string) => { phone.hashed.push(uri); return createHash('sha256').update(fs.readFileSync(path(uri))).digest('hex') },
 } })
 
 export function startPhone() {
   phone.root = fs.mkdtempSync(join(tmpdir(), 'show-phone-')); phone.documents = pathToFileURL(join(phone.root, 'documents')).href; phone.cache = pathToFileURL(join(phone.root, 'cache')).href
   fs.mkdirSync(join(phone.root, 'documents')); fs.mkdirSync(join(phone.root, 'cache', 'DocumentPicker'), { recursive: true }); fs.mkdirSync(join(phone.root, 'music'))
-  phone.freeSpace = 10_000_000_000; phone.copies = 0; phone.hashed = []; phone.sql = []; phone.fail = () => undefined; phone.full = false; phone.during = async () => undefined
+  phone.freeSpace = 10_000_000_000; phone.copies = 0; phone.hashed = []; phone.sql = []; phone.fail = () => undefined; phone.full = false; phone.during = async () => undefined; phone.mixes = []; phone.stopped.clear()
   phone.probe = { durationMs: 30_000, codec: 'pcm', channels: 1, sampleRate: 44_100 }
 }
 export function stopPhone() {

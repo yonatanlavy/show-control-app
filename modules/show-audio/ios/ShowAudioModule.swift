@@ -201,6 +201,8 @@ public final class ShowAudioModule: Module {
   private let fileQueue = DispatchQueue(label: "app.showcontrol.audio.files", qos: .userInitiated)
   /// A picture never keeps an import or a check of a file waiting, and the one on the screen never waits for one that is drawn ahead.
   private let waveQueue = DispatchQueue(label: "app.showcontrol.audio.waves", qos: .userInitiated, attributes: .concurrent)
+  /// Putting songs together takes seconds too. One at a time: a newer version of the same song asks the older one to stop.
+  private let mixQueue = DispatchQueue(label: "app.showcontrol.audio.mixes", qos: .userInitiated)
   private let rootPreparationQueue = DispatchQueue(label: "app.showcontrol.audio.root-preparation", qos: .userInitiated)
   /// What may be wanted next is opened here, so the song that is wanted now never stands behind it.
   private let aheadQueue = DispatchQueue(label: "app.showcontrol.audio.ahead", qos: .utility)
@@ -418,6 +420,10 @@ public final class ShowAudioModule: Module {
     AsyncFunction("probeMedia") { (uri: String) in try self.probeMedia(uri) }.runOnQueue(self.fileQueue)
     AsyncFunction("sha256File") { (uri: String) in try self.hashFile(uri) }.runOnQueue(self.fileQueue)
     AsyncFunction("waveform") { (uri: String, buckets: Int) in try self.waveform(uri, buckets: buckets) }.runOnQueue(self.waveQueue)
+    AsyncFunction("renderMix") { (json: String) in try MixRenderer.render(json) { try self.inspectionURL($0) } }.runOnQueue(self.mixQueue)
+    AsyncFunction("mixProgress") { (jobId: String) in MixRenderer.progress(jobId) }
+    AsyncFunction("cancelMix") { (jobId: String) in MixRenderer.cancel(jobId) }
+    AsyncFunction("releaseMixes") { MixRenderer.release() }.runOnQueue(self.mixQueue)
     AsyncFunction("previewCue") { (json: String, positionMs: Double, initialPaused: Bool) in
       try self.commandQueue.sync {
         guard !self.prepared || self.previewMode else { throw self.error(20, "Disarm before auditioning edits") }
@@ -464,6 +470,7 @@ public final class ShowAudioModule: Module {
       }
     }
     OnCreate {
+      self.mixQueue.async { MixRenderer.release() }
       self.semanticObserver = NotificationCenter.default.addObserver(forName: NSNotification.Name("ShowControlSemanticCommand"), object: nil, queue: nil) { [weak self] notification in
         guard let self, let command = notification.userInfo?["command"] as? [String: Any] ?? notification.userInfo as? [String: Any] else { return }
         let type = command["type"] as? String ?? ""

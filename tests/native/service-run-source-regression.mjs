@@ -38,7 +38,7 @@ try {
   const runs = fs.readdirSync(doubles).filter((name) => name.endsWith('Run.kt')).map((name) => path.basename(name, '.kt')).sort();
   assert.ok(runs.length > 0, 'No service run was found');
   // The Expo bridge, file inspection, quiet mode and phone-status readings are not what plays the show.
-  const outside = ['ShowAudioModule.kt', 'AudioFileTools.kt', 'ShowQuietMode.kt', 'BackgroundReliability.kt'];
+  const outside = ['ShowAudioModule.kt', 'MixRenderer.kt', 'AudioFileTools.kt', 'ShowQuietMode.kt', 'BackgroundReliability.kt'];
   const production = fs.readdirSync(androidRoot).filter((name) => name.endsWith('.kt') && !outside.includes(name)).map((name) => path.join(androidRoot, name));
   const available = jarsIn(library).filter((jar) => !/sources|javadoc/.test(jar)).sort();
   const jars = ['kotlin-compiler-embeddable-', 'kotlin-stdlib-2', 'kotlin-script-runtime-', 'kotlin-reflect-', 'trove4j-', 'annotations-', 'kotlinx-coroutines-core-jvm-'].map((name) => {

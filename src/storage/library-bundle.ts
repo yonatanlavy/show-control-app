@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ControllerProfile, MediaAsset, Show, VisualAsset } from '../domain';
+import { MAX_MIX_PARTS, type ControllerProfile, type MediaAsset, type Show, type VisualAsset } from '../domain';
 import { validateControllerProfileDefinitions, validateShowDocument } from '../domain/validate-show';
 import { copyDocument } from '../library/operations';
 import type { DevicePreference, LibrarySettings } from '../library/types';
@@ -33,9 +33,11 @@ const stringIds = z.array(id).max(10000);
 const selector = z.discriminatedUnion('kind', [z.object({ kind: z.literal('all') }).strict(), z.object({ kind: z.literal('cueIds'), cueIds: stringIds }).strict(), z.object({ kind: z.literal('tags'), tags: z.array(text).max(1000) }).strict()]);
 const curve = z.enum(['linear', 'smooth', 'equalPower']);
 const base = { id, name: text, tags: z.array(text).max(1000), notes: z.string().max(100000).optional(), colorToken: text.optional() };
+const song = z.object({ ...base, type: z.literal('audio'), mediaAssetId: id, trimInMs: time, trimOutMs: time.optional(), gainDb: z.number().finite().min(-96).max(12), fadeInMs: time, fadeOutMs: time, fadeCurve: curve, preWaitMs: time,
+  endBehavior: z.enum(['stopAndReadyNext', 'autoFollow', 'loop']), playbackRate: z.number().finite().min(0.7).max(2).optional(), autoPlay: z.boolean().optional(), crossfadeEnabled: z.boolean().optional(), crossfadeMs: time.optional(), artworkAssetId: id.optional(), visualAssetId: id.optional() }).strict();
+const join = z.discriminatedUnion('kind', [z.object({ kind: z.enum(['crossfade', 'fade']), ms: time.min(1) }).strict(), z.object({ kind: z.literal('cut') }).strict()]);
 const cue = z.discriminatedUnion('type', [
-  z.object({ ...base, type: z.literal('audio'), mediaAssetId: id, trimInMs: time, trimOutMs: time.optional(), gainDb: z.number().finite().min(-96).max(12), fadeInMs: time, fadeOutMs: time, fadeCurve: curve, preWaitMs: time,
-    endBehavior: z.enum(['stopAndReadyNext', 'autoFollow', 'loop']), playbackRate: z.number().finite().min(0.7).max(2).optional(), autoPlay: z.boolean().optional(), crossfadeEnabled: z.boolean().optional(), crossfadeMs: time.optional(), artworkAssetId: id.optional(), visualAssetId: id.optional() }).strict(),
+  song.extend({ mix: z.object({ layout: z.enum(['row', 'timeline']), parts: z.array(z.object({ song, startMs: time, join: join.optional() }).strict()).min(1).max(MAX_MIX_PARTS) }).strict().optional() }).strict(),
   z.object({ ...base, type: z.literal('group'), children: z.array(z.object({ cueId: id, offsetMs: time }).strict()).max(10000) }).strict(),
   z.object({ ...base, type: z.literal('fade'), selector, durationMs: time, curve, stopAtEnd: z.boolean() }).strict(),
   z.object({ ...base, type: z.literal('stop'), selector }).strict(),
@@ -105,7 +107,7 @@ export function makeLibraryManifest(shows: readonly Show[], profiles: readonly C
     };
     // A show keeps the file record of a deleted song for its older versions. Those are not in a backup, so neither is
     // the file: it would only make the archive bigger, and a missing one would stop the whole backup.
-    const songs = Object.values(value.cues).flatMap((cue) => cue.type === 'audio' ? [cue] : []);
+    const songs = Object.values(value.cues).flatMap((cue) => cue.type === 'audio' ? [cue, ...(cue.mix?.parts ?? []).map((part) => part.song)] : []);
     const used = new Set([value.fallbackVisualAssetId, ...songs.flatMap((cue) => [cue.mediaAssetId, cue.artworkAssetId, cue.visualAssetId])]);
     const portable = <T extends MediaAsset | VisualAsset>(assets: Readonly<Record<string, T>>, directory: 'media' | 'visuals') => Object.fromEntries(Object.entries(assets).filter(([key]) => used.has(key)).map(([key, asset]) => [key, mapAsset(asset, directory)]));
     return { ...copyDocument(value), media: portable(value.media, 'media'), visualAssets: portable(value.visualAssets ?? {}, 'visuals') };

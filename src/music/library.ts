@@ -1,4 +1,4 @@
-import type { AudioCue, MediaAsset, Show, VisualAsset } from '../domain';
+import type { AudioCue, MediaAsset, MixSong, Show, VisualAsset } from '../domain';
 import { categoryTags, songCategories, type MusicCategory } from './categories';
 import { compareFileNames, searchText } from '../library/names';
 import { copyDocument, editSet, type IdFactory } from '../library/operations';
@@ -27,23 +27,29 @@ export function filterLibrarySongs(songs: readonly LibrarySong[], query: string,
 /** Reconcile identifiers rather than overwriting media already referenced by a show. */
 export function copySongToSection(show: Show, source: Show, cueId: string, setId: string, id: IdFactory, category?: MusicCategory): Show {
   const original = source.cues[cueId]; if (original?.type !== 'audio') throw new Error('Library song is no longer available');
-  const sourceAudio = source.media[original.mediaAssetId]; if (!sourceAudio) throw new Error('Library song is no longer available');
   const importAsset = <T extends MediaAsset | VisualAsset>(asset: T, existing: Readonly<Record<string, T>>): T => {
     const same = Object.values(existing).find((value) => value.checksumSha256.toLowerCase() === asset.checksumSha256.toLowerCase() && value.bytes === asset.bytes);
     if (same) return copyDocument(same);
     let assetId = asset.id; while (existing[assetId]) assetId = id();
     return { ...copyDocument(asset), id: assetId };
   };
-  const audio = importAsset(sourceAudio, show.media); const visuals = { ...show.visualAssets };
-  const copied = { ...copyDocument(original), id: id(), mediaAssetId: audio.id,
-    ...(category ? { tags: categoryTags(original.tags, [category]) } : {}) };
-  for (const key of ['artworkAssetId', 'visualAssetId'] as const) {
-    const assetId = original[key]; if (!assetId) continue;
-    const asset = source.visualAssets?.[assetId]; if (!asset) throw new Error('Library visual is no longer available');
-    const visual = importAsset(asset, visuals); visuals[visual.id] = visual; copied[key] = visual.id;
-  }
+  const media = { ...show.media }; const visuals = { ...show.visualAssets };
+  const withAssets = <T extends MixSong>(song: T): T => {
+    const audio = source.media[song.mediaAssetId]; if (!audio) throw new Error('Library song is no longer available');
+    const kept = importAsset(audio, media); media[kept.id] = kept;
+    const pictures = (['artworkAssetId', 'visualAssetId'] as const).flatMap((key) => {
+      const assetId = song[key]; if (!assetId) return [];
+      const asset = source.visualAssets?.[assetId]; if (!asset) throw new Error('Library visual is no longer available');
+      const visual = importAsset(asset, visuals); visuals[visual.id] = visual; return [[key, visual.id] as const];
+    });
+    return { ...copyDocument(song), mediaAssetId: kept.id, ...Object.fromEntries(pictures) };
+  };
+  const song = withAssets(original);
+  const copied: AudioCue = { ...song, id: id(), ...(category ? { tags: categoryTags(original.tags, [category]) } : {}),
+    // A combined song comes with the songs it was made from, so it can be changed there too.
+    ...(song.mix ? { mix: { ...song.mix, parts: song.mix.parts.map((part) => ({ ...part, song: withAssets(part.song) })) } } : {}) };
   return { ...editSet(show, setId, (set) => ({ ...set, cueOrder: [...set.cueOrder, copied.id] })), cues: { ...show.cues, [copied.id]: copied },
-    media: { ...show.media, [audio.id]: audio }, visualAssets: visuals,
+    media, visualAssets: visuals,
     voiceRules: [...(show.voiceRules ?? []), ...(source.voiceRules ?? []).filter((rule) => rule.cueId === cueId && (rule.action.type !== 'PLAY' || rule.action.cueId === cueId)).map((rule) => ({
       ...copyDocument(rule), id: id(), cueId: copied.id,
       action: rule.action.type === 'PLAY' && rule.action.cueId === cueId ? { ...rule.action, cueId: copied.id } : rule.action,

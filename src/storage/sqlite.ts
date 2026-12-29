@@ -155,6 +155,12 @@ export async function fileInUse(db: SQLConnection, checksum: string): Promise<bo
   try { return await db.getFirstAsync('SELECT 1 AS used FROM media_assets WHERE checksum_sha256 = ? UNION ALL SELECT 1 FROM shows WHERE instr(document_json, ?) > 0 UNION ALL SELECT 1 FROM deleted_shows WHERE instr(document_json, ?) > 0 LIMIT 1', checksum, checksum, checksum) !== null; }
   catch { return true; }
 }
+/** Recordings of combined songs that no show names any more, not even a deleted one. Older versions of a show name them, and can have them made again. */
+export async function unusedRecordings(db: SQLConnection, prefix: string): Promise<readonly MediaAsset[]> {
+  const rows = await db.getAllAsync<{ metadata_json: string }>('SELECT metadata_json FROM media_assets AS media WHERE substr(id, 1, ?) = ? AND NOT EXISTS (SELECT 1 FROM shows WHERE instr(document_json, media.checksum_sha256) > 0) AND NOT EXISTS (SELECT 1 FROM deleted_shows WHERE instr(document_json, media.checksum_sha256) > 0)', prefix.length, prefix);
+  return rows.map((row) => atHome(JSON.parse(row.metadata_json) as MediaAsset));
+}
+export async function forgetRecording(db: SQLConnection, id: string): Promise<void> { await db.runAsync('DELETE FROM media_assets WHERE id = ?', id); }
 export class SqlitePromptRepository {
   constructor(private readonly db: SQLiteDatabase) {}
   async record(showId: string, entry: AssistantPromptInput, id: string, createdAt: string, commitGuard?: () => void): Promise<void> {
